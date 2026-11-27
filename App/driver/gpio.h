@@ -1,6 +1,7 @@
 /* Copyright 2025 muzkr https://github.com/muzkr
  * Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -28,9 +29,11 @@
 
 enum GPIO_PINS
 {
-    GPIO_PIN_PTT            = GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_10),
+    // UV-K10 Pro: PTT moved from PB10 (now USART3/BLE) to PC13, confirmed by
+    // continuity from the side-key FPC PTT pad to MCU pin 2 (PC13). The K10 has
+    // no flashlight, so PC13 (flashlight on the UV-K1) is free for the PTT.
+    GPIO_PIN_PTT            = GPIO_MAKE_PIN(GPIOC, LL_GPIO_PIN_13),
     GPIO_PIN_BACKLIGHT      = GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_8),
-    GPIO_PIN_FLASHLIGHT     = GPIO_MAKE_PIN(GPIOC, LL_GPIO_PIN_13),
     GPIO_PIN_AUDIO_PATH     = GPIO_MAKE_PIN(GPIOA, LL_GPIO_PIN_8),
 };
 

@@ -1,6 +1,7 @@
 /* Copyright 2025 muzkr https://github.com/muzkr
  * Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -95,9 +96,9 @@ void BOARD_GPIO_Init(void)
     InitStruct.Pin = LL_GPIO_PIN_15 | LL_GPIO_PIN_14 | LL_GPIO_PIN_13 | LL_GPIO_PIN_12;
     LL_GPIO_Init(GPIOB, &InitStruct);
 
-    // PTT: PB10
-    InitStruct.Pin = LL_GPIO_PIN_10;
-    LL_GPIO_Init(GPIOB, &InitStruct);
+    // PTT: PC13 (UV-K10 Pro; PB10 is USART3/BLE on the K10). Input, pull-up.
+    InitStruct.Pin = LL_GPIO_PIN_13;
+    LL_GPIO_Init(GPIOC, &InitStruct);
 
     // -----------------------
     //  Output pins
@@ -123,10 +124,8 @@ void BOARD_GPIO_Init(void)
     InitStruct.Pin = LL_GPIO_PIN_9 | LL_GPIO_PIN_8 | LL_GPIO_PIN_2;
     LL_GPIO_Init(GPIOB, &InitStruct);
 
-    // TODO: conditional compile per ENABLE_FLASHLIGHT
-    // Flashlight: PC13
-    InitStruct.Pin = LL_GPIO_PIN_13;
-    LL_GPIO_Init(GPIOC, &InitStruct);
+    // UV-K10 Pro: no flashlight. PC13 is the PTT input (configured above), so
+    // it is NOT driven as an output here.
 
 #ifdef ENABLE_FMRADIO
     // BK1080 SCK: PF5

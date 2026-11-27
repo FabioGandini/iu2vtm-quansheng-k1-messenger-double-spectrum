@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -1426,7 +1427,9 @@ void APP_Update(void)
             if (gEeprom.BACKLIGHT_TIME == 0) {
                 if (gBlinkCounter == 0 || gBlinkCounter == 250)
                 {
+#ifdef ENABLE_FLASHLIGHT
                     GPIO_TogglePin(GPIO_PIN_FLASHLIGHT);
+#endif
                 }
             }
             else
