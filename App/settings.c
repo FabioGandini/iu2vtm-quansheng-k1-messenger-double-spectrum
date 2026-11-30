@@ -1,6 +1,7 @@
 /* Copyright 2025 muzkr https://github.com/muzkr
  * Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -595,8 +596,11 @@ void SETTINGS_LoadCalibration(void)
     // service -> reset (reboot loop). Fall back to a nominal value (RAM only).
     // Bounds match the MENU_BATCAL accepted range [1500, 3500] so a legitimate
     // calibration is never overwritten.
+    // UV-K10 Pro: its battery divider differs from the UV-K1. Measured: ADC
+    // IN8 raw 2624 at 8.054 V (BP1826SA 2S pack) -> 2624 * 760 / 805 = 2476.
+    // The UV-K1 value (2000) read 9.97 V and blocked TX ("voltage high").
     if (gBatteryCalibration[3] < 1500 || gBatteryCalibration[3] > 3500)
-        gBatteryCalibration[3] = 2000;
+        gBatteryCalibration[3] = 2476;
     gBatteryCalibration[5] = 2300;
 
     #ifdef ENABLE_VOX

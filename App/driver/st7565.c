@@ -33,7 +33,7 @@
 #define SPIx SPI1
 
 #define PIN_CS GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_2)
-#define PIN_A0 GPIO_MAKE_PIN(GPIOA, LL_GPIO_PIN_6)
+#define PIN_A0 GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_2)   // UV-K10 Pro: LCD A0 is PF2 (PA6 on the UV-K1)
 
 uint8_t gStatusLine[LCD_WIDTH];
 uint8_t gFrameBuffer[FRAME_LINES][LCD_WIDTH];

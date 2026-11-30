@@ -48,6 +48,7 @@
 #include "driver/backlight.h"
 #include "driver/bk4819.h"
 #include "driver/gpio.h"
+#include "driver/st7565.h"
 #include "driver/system.h"
 #include "driver/systick.h"
 #include "driver/py25q16.h"
@@ -94,6 +95,14 @@ void Main(void)
     SYSTICK_Init();
     BOARD_Init();
 
+    // K10 bring-up: clear any leftover bootloader content before the app draws.
+    // OPEN ISSUE: on the K10 LCD only one 8 px page renders (bottom of the
+    // panel) although 8 pages are written: the 0xB0|page page-select does not
+    // advance the physical page as the ST7565 driver assumes. Page/row
+    // addressing must be adapted to the K10 controller (extract the stock blit).
+    ST7565_FillScreen(0x00);
+    ST7565_BlitFullScreen();
+
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
     /* Resolve the active settings bank BEFORE any EEPROM/settings access
      * below. This also adopts a normally-flashed firmware as slot 0 (discreet
@@ -133,6 +142,13 @@ void Main(void)
 #else
     SETTINGS_InitEEPROM();
 #endif
+
+    // K10 bring-up HACK: the external SPI flash still holds the stock codeplug,
+    // so F4HWN reads garbage config (channels/VFO invalid -> sparse UI). Force a
+    // factory reset to write clean F4HWN defaults into the SPI config/channel
+    // region. REMOVE once the external flash carries a valid F4HWN layout (this
+    // resets the config on every boot).
+    SETTINGS_FactoryReset(true);
 
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     RXTX_LOG_Init();

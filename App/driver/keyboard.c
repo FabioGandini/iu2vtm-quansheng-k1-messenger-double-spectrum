@@ -2,6 +2,7 @@
  * Copyright 2023 Manuel Jinger
  * Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -173,54 +174,89 @@ bool KEYBOARD_ProcessProtocolByte(ParseState_t *state, uint8_t b)
 }
 #endif
 
-#define GPIOx               GPIOB
-#define PIN_MASK_COLS       (LL_GPIO_PIN_6 | LL_GPIO_PIN_5 | LL_GPIO_PIN_4 | LL_GPIO_PIN_3)
-#define PIN_COLS            GPIO_MAKE_PIN(GPIOx, PIN_MASK_COLS)
-#define PIN_COL(n)          GPIO_MAKE_PIN(GPIOx, 1u << (6 - (n)))
+// UV-K10 Pro keypad matrix, from the stock scan (FUN_08018ad8, init FUN_08018a18).
+// It differs from the UV-K1 (cols PB6:3, rows PB15:12):
+//   columns (outputs, active low): PF8, PB4, PB3, PA14
+//   rows    (inputs, pull-up)    : PB15, PB14, PB13, PB12, PA8
+//   zero column (all columns high): side keys on PB15, PB14, PB13
+// PB5/PB6 drive the RGB backlight, PF8 is a column (not a backlight), and PA14
+// is SWCLK: with ENABLE_SWD the PA14 column does not work.
+typedef struct { GPIO_TypeDef *port; uint32_t pin; } KbdPin_t;
 
-#define PIN_MASK_ROWS       (LL_GPIO_PIN_15 | LL_GPIO_PIN_14 | LL_GPIO_PIN_13 | LL_GPIO_PIN_12)
-#define PIN_MASK_ROW(n)     (1u << (15 - (n)))
+static const KbdPin_t kCols[4] = {
+    {GPIOF, LL_GPIO_PIN_8}, {GPIOB, LL_GPIO_PIN_4}, {GPIOB, LL_GPIO_PIN_3}, {GPIOA, LL_GPIO_PIN_14},
+};
+static const KbdPin_t kRows[5] = {
+    {GPIOB, LL_GPIO_PIN_15}, {GPIOB, LL_GPIO_PIN_14}, {GPIOB, LL_GPIO_PIN_13},
+    {GPIOB, LL_GPIO_PIN_12}, {GPIOA, LL_GPIO_PIN_8},
+};
 
-static inline uint32_t read_rows()
+static inline void cols_all_high(void)
 {
-    return PIN_MASK_ROWS & LL_GPIO_ReadInputPort(GPIOx);
+    for (unsigned int c = 0; c < 4; c++)
+        LL_GPIO_SetOutputPin(kCols[c].port, kCols[c].pin);
 }
 
-static const KEY_Code_t keyboard[5][4] = {
-    {   // Zero col
-        // Set to zero to handle special case of nothing pulled down
-        KEY_SIDE1, 
-        KEY_SIDE2, 
+// Bit i set = row i released (pull-up), clear = pressed.
+static inline uint32_t read_rows(void)
+{
+    uint32_t r = 0;
+    for (unsigned int i = 0; i < 5; i++)
+        if (LL_GPIO_IsInputPinSet(kRows[i].port, kRows[i].pin))
+            r |= 1u << i;
+    return r;
+}
 
-        // Duplicate to fill the array with valid values
-        KEY_INVALID, 
-        KEY_INVALID, 
-    },
-    {   // First col
-        KEY_MENU, 
-        KEY_1, 
-        KEY_4, 
-        KEY_7, 
-    },
-    {   // Second col
-        KEY_UP, 
-        KEY_2 , 
-        KEY_5 , 
-        KEY_8 , 
-    },
-    {   // Third col
-        KEY_DOWN, 
-        KEY_3   , 
-        KEY_6   , 
-        KEY_9   , 
-    },
-    {   // Fourth col
-        KEY_EXIT, 
-        KEY_STAR, 
-        KEY_0   , 
-        KEY_F   , 
-    }
+// Stage 1: matrix position -> stock K10 key code (from FUN_08018ad8).
+// 0xFF = no key at this position. Rows: PB15, PB14, PB13, PB12, PA8.
+#define K10_NOKEY 0xFFu
+static const uint8_t kStockCode[5][5] = {
+    { 0x18, 0x17, 0x19, K10_NOKEY, K10_NOKEY },   // zero col (side keys)
+    { 0x11, 1,    4,    7,         0x0a      },   // col PF8
+    { 0x0c, 2,    5,    8,         0x0b      },   // col PB4
+    { 0x0d, 3,    6,    9,         K10_NOKEY },   // col PB3
+    { 0x12, 0x0e, 0,    0x0f,      0x10      },   // col PA14
 };
+
+// Stage 2: stock code -> F4HWN key. Physical keys identified on the radio
+// (30/11/2026, K10_KEYPAD_DIAG build):
+//   row PB15: MENU 0x11, LEFT 0x0c, RIGHT 0x0d, EXIT 0x12
+//   row PA8 : VFO A/B 0x0a, VFO/MEM 0x0b, BAND 0x10
+//   * 0x0e, # 0x0f, digits 0..9, side keys 0x18 / 0x17 / 0x19 (blue)
+// RIGHT = UP (increases the frequency), LEFT = DOWN, # = F.
+// VFO A/B, VFO/MEM, BAND and the blue key have no UV-K1 key yet.
+// Build with K10_KEYPAD_DIAG to re-identify keys: every non-digit key then
+// types a distinct digit instead.
+static KEY_Code_t K10_StockToKey(uint8_t code)
+{
+    if (code <= 9)
+        return (KEY_Code_t)(KEY_0 + code);
+
+    switch (code)
+    {
+#ifdef K10_KEYPAD_DIAG
+        case 0x0b: return KEY_1;
+        case 0x0c: return KEY_2;
+        case 0x0e: return KEY_3;
+        case 0x0f: return KEY_4;
+        case 0x10: return KEY_5;
+        case 0x11: return KEY_6;
+        case 0x12: return KEY_7;
+        case 0x0a: return KEY_8;
+        case 0x0d: return KEY_9;
+#else
+        case 0x11: return KEY_MENU;
+        case 0x0d: return KEY_UP;     // RIGHT
+        case 0x0c: return KEY_DOWN;   // LEFT
+        case 0x12: return KEY_EXIT;
+        case 0x0e: return KEY_STAR;
+        case 0x0f: return KEY_F;      // #
+#endif
+        case 0x18: return KEY_SIDE1;
+        case 0x17: return KEY_SIDE2;
+        default:   return KEY_INVALID;  // VFO A/B, VFO/MEM, BAND, blue: TODO
+    }
+}
 
 KEY_Code_t KEYBOARD_Poll(void)
 {
@@ -252,12 +288,12 @@ KEY_Code_t KEYBOARD_Poll(void)
         uint32_t match_count = 0;  // Count consecutive matching reads
 
         // Set all columns high first
-        GPIO_SetOutputPin(PIN_COLS);
+        cols_all_high();
 
         // Clear the specific column we are selecting
         if (j > 0)
         {
-            GPIO_ResetOutputPin(PIN_COL(j - 1));
+            LL_GPIO_ResetOutputPin(kCols[j - 1].port, kCols[j - 1].pin);
         }
 
         // Debounce: Read rows multiple times and look for stable reads
@@ -298,12 +334,13 @@ KEY_Code_t KEYBOARD_Poll(void)
         }
 
         // Debounce successful, check which row is pressed in this column
-        for (unsigned int i = 0; i < 4; i++)
+        for (unsigned int i = 0; i < 5; i++)
         {
-            if (!(reg & PIN_MASK_ROW(i)))
+            if (!(reg & (1u << i)) && kStockCode[j][i] != K10_NOKEY)
             {
-                Key = keyboard[j][i];
-                break;
+                Key = K10_StockToKey(kStockCode[j][i]);
+                if (Key != KEY_INVALID)
+                    break;
             }
         }
 
@@ -315,7 +352,7 @@ KEY_Code_t KEYBOARD_Poll(void)
 
     // CRITICAL FIX #4: Always clean up GPIO state - set all columns high at end
     // This ensures GPIO pins are in a known state even if function exited early due to noise
-    GPIO_SetOutputPin(PIN_COLS);
+    cols_all_high();
 
     return Key;
 }

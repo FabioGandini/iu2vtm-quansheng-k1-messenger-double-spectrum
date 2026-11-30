@@ -1,6 +1,7 @@
 /* Copyright 2025 muzkr https://github.com/muzkr
  * Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -55,6 +56,65 @@ static int16_t targetBrightness = 0;
 static int16_t fadeStep = 0;
 
 static void BACKLIGHT_SetHardwareBrightness(uint8_t brightness);
+
+// UV-K10 Pro RGB LCD backlight, mirrored from the stock firmware
+// (init FUN_0801a478, setter FUN_0801a594):
+//   red   = PB6  -> TIM1_CH3 (AF11)
+//   green = PA15 -> TIM2_CH1 (AF2)
+//   blue  = PB5  -> TIM3_CH2 (AF1)
+// PWM: PSC 15 (48 MHz -> 3 MHz), ARR 2499 (~1.2 kHz), compare = percent * 25.
+// The colour is fixed for now (pastel yellow) and scaled by the F4HWN
+// brightness, so fade, timeout and off keep working.
+#define K10_RGB_ARR        2499u
+#define K10_RGB_RED_PCT    100u
+#define K10_RGB_GREEN_PCT   70u
+#define K10_RGB_BLUE_PCT    20u
+
+static void K10_RGB_PinAF(GPIO_TypeDef *port, uint32_t pin, uint32_t af)
+{
+    LL_GPIO_SetPinMode(port, pin, LL_GPIO_MODE_ALTERNATE);
+    LL_GPIO_SetPinOutputType(port, pin, LL_GPIO_OUTPUT_PUSHPULL);
+    LL_GPIO_SetPinSpeed(port, pin, LL_GPIO_SPEED_FREQ_VERY_HIGH);
+    if (pin <= LL_GPIO_PIN_7)
+        LL_GPIO_SetAFPin_0_7(port, pin, af);
+    else
+        LL_GPIO_SetAFPin_8_15(port, pin, af);
+}
+
+static void K10_RGB_TimerInit(TIM_TypeDef *tim, uint32_t channel)
+{
+    LL_TIM_SetPrescaler(tim, 15);
+    LL_TIM_SetAutoReload(tim, K10_RGB_ARR);
+    LL_TIM_EnableARRPreload(tim);
+    LL_TIM_OC_SetMode(tim, channel, LL_TIM_OCMODE_PWM1);
+    LL_TIM_OC_EnablePreload(tim, channel);
+    LL_TIM_CC_EnableChannel(tim, channel);
+    LL_TIM_GenerateEvent_UPDATE(tim);
+    LL_TIM_EnableCounter(tim);
+}
+
+static void K10_RGB_Init(void)
+{
+    LL_IOP_GRP1_EnableClock(LL_IOP_GRP1_PERIPH_GPIOA | LL_IOP_GRP1_PERIPH_GPIOB);
+    LL_APB1_GRP2_EnableClock(LL_APB1_GRP2_PERIPH_TIM1);
+    LL_APB1_GRP1_EnableClock(LL_APB1_GRP1_PERIPH_TIM2 | LL_APB1_GRP1_PERIPH_TIM3);
+
+    K10_RGB_PinAF(GPIOB, LL_GPIO_PIN_6,  LL_GPIO_AF_11);  // red
+    K10_RGB_PinAF(GPIOA, LL_GPIO_PIN_15, LL_GPIO_AF_2);   // green
+    K10_RGB_PinAF(GPIOB, LL_GPIO_PIN_5,  LL_GPIO_AF_1);   // blue
+
+    K10_RGB_TimerInit(TIM1, LL_TIM_CHANNEL_CH3);
+    LL_TIM_EnableAllOutputs(TIM1);                        // advanced timer: MOE
+    K10_RGB_TimerInit(TIM2, LL_TIM_CHANNEL_CH1);
+    K10_RGB_TimerInit(TIM3, LL_TIM_CHANNEL_CH2);
+}
+
+static void K10_RGB_Set(uint8_t brightness)               // F4HWN scale 0..255
+{
+    LL_TIM_OC_SetCompareCH3(TIM1, K10_RGB_RED_PCT   * 25u * brightness / 255u);
+    LL_TIM_OC_SetCompareCH1(TIM2, K10_RGB_GREEN_PCT * 25u * brightness / 255u);
+    LL_TIM_OC_SetCompareCH2(TIM3, K10_RGB_BLUE_PCT  * 25u * brightness / 255u);
+}
 
 #ifdef ENABLE_FEAT_F4HWN
     // Power-on fade-in tuning.
@@ -118,6 +178,9 @@ void BACKLIGHT_InitHardware()
     LL_DMA_SetMemoryAddress(DMA1, DMA_CHANNEL, (uint32_t)dutyCycle);
     LL_DMA_SetPeriphAddress(DMA1, DMA_CHANNEL, (uint32_t)(&GPIO_PORT(GPIO_PIN_BACKLIGHT)->BSRR));
     LL_DMA_SetDataLength(DMA1, DMA_CHANNEL, sizeof(dutyCycle) / sizeof(uint32_t));
+
+    K10_RGB_Init();
+    K10_RGB_Set(0);
 }
 
 static void BACKLIGHT_Sound(void)
@@ -246,6 +309,11 @@ bool BACKLIGHT_IsOn()
 static void BACKLIGHT_SetHardwareBrightness(uint8_t brightness)
 {
     // printf("BL: %d\n", brigtness);
+
+    K10_RGB_Set(brightness);
+
+    // UV-K10 Pro: PF8 is a keypad column, not a backlight. Never drive it here.
+    return;
 
     if (0 == brightness)
     {

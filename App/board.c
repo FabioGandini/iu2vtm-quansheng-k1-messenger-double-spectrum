@@ -96,6 +96,10 @@ void BOARD_GPIO_Init(void)
     InitStruct.Pin = LL_GPIO_PIN_15 | LL_GPIO_PIN_14 | LL_GPIO_PIN_13 | LL_GPIO_PIN_12;
     LL_GPIO_Init(GPIOB, &InitStruct);
 
+    // Keypad 5th row: PA8 (UV-K10 Pro; PA8 is the audio PA on the UV-K1)
+    InitStruct.Pin = LL_GPIO_PIN_8;
+    LL_GPIO_Init(GPIOA, &InitStruct);
+
     // PTT: PC13 (UV-K10 Pro; PB10 is USART3/BLE on the K10). Input, pull-up.
     InitStruct.Pin = LL_GPIO_PIN_13;
     LL_GPIO_Init(GPIOC, &InitStruct);
@@ -103,19 +107,20 @@ void BOARD_GPIO_Init(void)
     // -----------------------
     //  Output pins
 
-    LL_GPIO_SetOutputPin(GPIOA, LL_GPIO_PIN_6); // LCD A0
+    LL_GPIO_SetOutputPin(GPIOF, LL_GPIO_PIN_2); // LCD A0 (UV-K10 Pro: PF2, PA6 on the UV-K1)
     LL_GPIO_SetOutputPin(GPIOB, LL_GPIO_PIN_2); // LCD CS
 
     InitStruct.Mode = LL_GPIO_MODE_OUTPUT;
 
-    // Keypad cols: PB6:3
-    InitStruct.Pin = LL_GPIO_PIN_6 | LL_GPIO_PIN_5 | LL_GPIO_PIN_4 | LL_GPIO_PIN_3;
+    // Keypad cols (UV-K10 Pro): PB4, PB3 here; PF8 is configured above and
+    // PA14 below (only without ENABLE_SWD). PB5/PB6 are the RGB backlight.
+    InitStruct.Pin = LL_GPIO_PIN_4 | LL_GPIO_PIN_3;
     LL_GPIO_Init(GPIOB, &InitStruct);
 
-    // Audio PA: PA8
-    // LCD A0: PA6
     // SPI flash CS: PA3
-    InitStruct.Pin = LL_GPIO_PIN_8 | LL_GPIO_PIN_6 | LL_GPIO_PIN_3;
+    // (UV-K10 Pro: PA6 is not the LCD A0 and PA8 is a keypad row; audio PA
+    // pin still to be identified)
+    InitStruct.Pin = LL_GPIO_PIN_3;
     LL_GPIO_Init(GPIOA, &InitStruct);
 
     // BK4819 SCK: B8
@@ -135,7 +140,8 @@ void BOARD_GPIO_Init(void)
 #endif
 
     // BK4819 CS: PF9
-    InitStruct.Pin = LL_GPIO_PIN_9;
+    // LCD A0: PF2 (UV-K10 Pro, found in the stock blit FUN_08000ac0/FUN_08000998)
+    InitStruct.Pin = LL_GPIO_PIN_9 | LL_GPIO_PIN_2;
     LL_GPIO_Init(GPIOF, &InitStruct);
 
 #ifndef ENABLE_SWD
