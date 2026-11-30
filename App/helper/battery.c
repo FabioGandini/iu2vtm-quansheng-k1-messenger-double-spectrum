@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -204,7 +205,9 @@ void BATTERY_GetReadings(const bool bDisplayBatteryLevel)
             gLowBatteryConfirmed = false;
         else if (gBatteryDisplayLevel < 2)
         {
+#ifndef K10_NO_LOW_BATTERY
             gLowBattery = true;
+#endif
         }
         else
         {
@@ -223,6 +226,11 @@ void BATTERY_GetReadings(const bool bDisplayBatteryLevel)
 
 void BATTERY_TimeSlice500ms(void)
 {
+#ifdef K10_NO_LOW_BATTERY
+    gLowBattery = false;    // no popup, no beeps, no reduced service
+    return;
+#endif
+
     if (!gLowBattery) {
         return;
     }

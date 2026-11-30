@@ -257,7 +257,11 @@ void Main(void)
         gDebounceCounter = 0;
     }
 
+#ifdef K10_NO_LOW_BATTERY
+    if (false)      // K10 bring-up: never boot into low-battery reduced service
+#else
     if (!gChargingWithTypeC && gBatteryDisplayLevel == 0)
+#endif
     {
         FUNCTION_Select(FUNCTION_POWER_SAVE);
 

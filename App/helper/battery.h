@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,6 +20,12 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+
+// UV-K10 Pro bring-up: the "LOW BATTERY / Press EXIT" popup and the low-battery
+// reduced service (power save, backlight off) are disabled until the battery
+// thresholds are calibrated for the K10 pack (BP1826SA 2S, 7.4 V nominal).
+// Remove this define to restore the F4HWN behaviour.
+#define K10_NO_LOW_BATTERY
 
 extern uint16_t          gBatteryCalibration[6];
 extern uint16_t          gBatteryCurrentVoltage;
