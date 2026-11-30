@@ -27,6 +27,34 @@
 #include "ui/battery.h"
 #include "ui/menu.h"
 #include "ui/ui.h"
+#include "driver/system.h"
+#include "py32f0xx.h"
+
+#ifdef K10_NO_LOW_BATTERY
+// UV-K10 Pro: the volume-knob switch cuts the main battery, but the MCU keeps
+// running on the RTC backup coin cell, so the battery divider then reads about
+// 0 V. The UV-K1 low-battery path used to put the radio in reduced service in
+// that case (it only looked off). Now: shut the radio down, wait on the coin
+// cell, and reboot cleanly as soon as the main battery is back.
+void K10_MainPowerOff(void)
+{
+    BACKLIGHT_TurnOff();
+    FUNCTION_Select(FUNCTION_POWER_SAVE);
+#ifdef ENABLE_FEAT_F4HWN_SLEEP
+    ST7565_ShutDown();
+#endif
+
+    for (;;)
+    {
+        SYSTEM_DelayMs(200);
+
+        uint16_t voltage, current;
+        BOARD_ADC_GetBatteryInfo(&voltage, &current);
+        if ((uint32_t)voltage * 760u / gBatteryCalibration[3] >= K10_MAIN_POWER_ON_VOLTAGE)
+            NVIC_SystemReset();
+    }
+}
+#endif
 //#include "debugging.h"
 
 uint16_t          gBatteryCalibration[6];
@@ -227,7 +255,9 @@ void BATTERY_GetReadings(const bool bDisplayBatteryLevel)
 void BATTERY_TimeSlice500ms(void)
 {
 #ifdef K10_NO_LOW_BATTERY
-    gLowBattery = false;    // no popup, no beeps, no reduced service
+    gLowBattery = false;    // no popup, no beeps, no low-battery reduced service
+    if (!gChargingWithTypeC && gBatteryVoltageAverage < K10_MAIN_POWER_OFF_VOLTAGE)
+        K10_MainPowerOff(); // knob switched off: does not return
     return;
 #endif
 

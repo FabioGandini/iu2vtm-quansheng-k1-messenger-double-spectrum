@@ -258,7 +258,11 @@ void Main(void)
     }
 
 #ifdef K10_NO_LOW_BATTERY
-    if (false)      // K10 bring-up: never boot into low-battery reduced service
+    // K10: no low-battery reduced service at boot; but if the main battery is
+    // absent (knob off, running on the coin cell), stay off until it is back.
+    if (!gChargingWithTypeC && gBatteryVoltageAverage < K10_MAIN_POWER_OFF_VOLTAGE)
+        K10_MainPowerOff();
+    if (false)
 #else
     if (!gChargingWithTypeC && gBatteryDisplayLevel == 0)
 #endif

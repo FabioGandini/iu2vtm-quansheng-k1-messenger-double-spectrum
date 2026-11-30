@@ -27,6 +27,14 @@
 // Remove this define to restore the F4HWN behaviour.
 #define K10_NO_LOW_BATTERY
 
+#ifdef K10_NO_LOW_BATTERY
+// Main battery considered absent (volume knob off, MCU on the coin cell) below
+// 5.00 V, back above 6.00 V (units: 10 mV). No usable 2S pack sits below 6 V.
+#define K10_MAIN_POWER_OFF_VOLTAGE 500u
+#define K10_MAIN_POWER_ON_VOLTAGE  600u
+void K10_MainPowerOff(void);
+#endif
+
 extern uint16_t          gBatteryCalibration[6];
 extern uint16_t          gBatteryCurrentVoltage;
 extern uint16_t          gBatteryCurrent;
