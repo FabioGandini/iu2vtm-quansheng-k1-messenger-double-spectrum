@@ -12,6 +12,8 @@
  *     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  *     See the License for the specific language governing permissions and
  *     limitations under the License.
+ *
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  */
 
 /*
@@ -35,11 +37,12 @@
 #include <stdbool.h>
 
 /* Internal flash application region (see Core/py32f071xb.ld:
- * FLASH origin 0x08002800, length 118 KiB). 0x08002800 is 256-byte aligned, so
- * the whole region can be page-erased (256 B granularity) without touching the
- * factory bootloader that lives just below it. */
-#define MB_INT_APP_BASE     0x08002800u
-#define MB_INT_APP_SIZE     0x0001D800u   /* 118 KiB */
+ * FLASH origin 0x08002000, length 120 KiB). The UV-K10 Pro factory bootloader
+ * occupies the first 8 KiB (0x08000000..0x08002000); the app starts at
+ * 0x08002000, which is 256-byte aligned, so the whole region can be page-erased
+ * (256 B granularity) without touching the bootloader just below it. */
+#define MB_INT_APP_BASE     0x08002000u
+#define MB_INT_APP_SIZE     0x0001E000u   /* 120 KiB */
 
 /* External SPI flash slot layout.
  * Each 128 KiB slot = one header sector (4 KiB) followed by the image.

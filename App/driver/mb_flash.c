@@ -12,6 +12,8 @@
  *     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  *     See the License for the specific language governing permissions and
  *     limitations under the License.
+ *
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  */
 
 #include <stddef.h>
@@ -40,7 +42,7 @@
 #define MB_LCD_A0_PIN   (1u << 6)  /* PA6 */
 
 /* Rounded progress gauge geometry, matching ScanProgress_DrawGaugeLine(). */
-#define MB_PROGRESS_COLS        118u
+#define MB_PROGRESS_COLS        120u   /* UV-K10 Pro: 120 KiB app = 120 cols (1 per 4 pages) */
 #define MB_PROGRESS_FIRST_COL     5u
 #define MB_PROGRESS_FILLED      0x2Du
 

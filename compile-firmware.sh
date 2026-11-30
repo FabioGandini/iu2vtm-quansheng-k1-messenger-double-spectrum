@@ -18,7 +18,7 @@ set -euo pipefail
 
 IMAGE=uvk1-uvk5v3
 RELEASE_PRESETS=(Fusion Service)
-FLASH_LIMIT=$((118 * 1024))
+FLASH_LIMIT=$((120 * 1024))   # UV-K10 Pro: 120 KiB app region (8 KiB bootloader)
 RAM_LIMIT=$((16 * 1024))
 ASSETS_LIMIT=$((16 * 1024))   # firmware asset zone of a slot (MB_ASSET_SLOT_SIZE)
 

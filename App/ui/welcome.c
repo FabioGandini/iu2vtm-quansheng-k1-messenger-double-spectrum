@@ -12,6 +12,8 @@
  *     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  *     See the License for the specific language governing permissions and
  *     limitations under the License.
+ *
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  */
 
 #include <string.h>
@@ -129,10 +131,10 @@ extern uint8_t _Min_Stack_Size;
 
 // Region sizes (must match your linker MEMORY regions)
 #define RAM_SIZE_BYTES     (16u * 1024u)
-#define FLASH_SIZE_BYTES   (118u * 1024u)
+#define FLASH_SIZE_BYTES   (120u * 1024u)
 
 // Base address of FLASH — must match ORIGIN(FLASH) in your linker script
-#define FLASH_BASE         (0x08002800u)
+#define FLASH_BASE         (0x08002000u)
 
 static inline uint32_t span(const void* a, const void* b)
 {

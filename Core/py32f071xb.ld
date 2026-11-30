@@ -9,6 +9,12 @@
 **  Abstract    : Linker script for PY32F071xB series
 **                128Kbytes FLASH and 16Kbytes RAM
 **
+**  Modified for the Quansheng UV-K10 Pro: its factory bootloader occupies the
+**  first 8 KiB (0x08000000..0x08002000) and jumps to the application at
+**  0x08002000, so the app is linked there (not 0x08002800 as on the UV-K1),
+**  giving a 120 KiB application region.
+**  Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
+**
 **                Set heap size, stack size and stack location according
 **                to application requirements.
 **
@@ -64,7 +70,7 @@ _Min_Stack_Size = 0x400; /* required amount of stack */
 MEMORY
 {
 RAM (xrw)      : ORIGIN = 0x20000000, LENGTH = 16K
-FLASH (rx)      : ORIGIN = 0x08002800, LENGTH = 118K
+FLASH (rx)      : ORIGIN = 0x08002000, LENGTH = 120K
 /* Firmware assets (ENABLE_FEAT_F4HWN_FW_ASSETS): link-only addresses that do
    not exist on the MCU. The section is stripped from the .bin/.hex images and
    shipped as an asset pack instead (see App/fw_assets.h). 16 KiB zone minus

@@ -26,6 +26,11 @@
   *                        opensource.org/licenses/BSD-3-Clause
   *
   ******************************************************************************
+  * UV-K10 Pro: VECT_TAB_OFFSET set to 0x2000 to match the application base in
+  * the linker script (8 KiB factory bootloader). Keep in sync with
+  * ORIGIN(FLASH) in Core/py32f071xb.ld.
+  * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
+  ******************************************************************************
   */
 
 #include "py32f0xx.h"
@@ -52,7 +57,7 @@
      Internal SRAM. */
 /* #define FORBID_VECT_TAB_MIGRATION */
 /* #define VECT_TAB_SRAM */
-#define VECT_TAB_OFFSET  0x2800 /*!< Vector Table base offset field.
+#define VECT_TAB_OFFSET  0x2000 /*!< Vector Table base offset field.
                                    This value must be a multiple of 0x100. */
 /******************************************************************************/
 /*----------------------------------------------------------------------------
