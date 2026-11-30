@@ -137,18 +137,26 @@ void Main(void)
 
     BOARD_ADC_GetBatteryInfo(&gBatteryCurrentVoltage, &gBatteryCurrent);
 
+    // K10: first F4HWN boot on a stock codeplug? (version string at 0xA160 is
+    // checked BEFORE SETTINGS_InitEEPROM, which rewrites it.)
+    bool k10FirstBoot;
+    {
+        char storedVersion[16] = {0};
+        PY25Q16_ReadBuffer(0x00A160, storedVersion, sizeof(storedVersion));
+        k10FirstBoot = strncmp(storedVersion, VERSION_STRING_2, sizeof(storedVersion)) != 0;
+    }
+
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT_HOT_CFG
     SETTINGS_InitEEPROM(false);
 #else
     SETTINGS_InitEEPROM();
 #endif
 
-    // K10 bring-up HACK: the external SPI flash still holds the stock codeplug,
-    // so F4HWN reads garbage config (channels/VFO invalid -> sparse UI). Force a
-    // factory reset to write clean F4HWN defaults into the SPI config/channel
-    // region. REMOVE once the external flash carries a valid F4HWN layout (this
-    // resets the config on every boot).
-    SETTINGS_FactoryReset(true);
+    // K10: the external SPI flash starts with the stock codeplug, which F4HWN
+    // reads as garbage. Write clean F4HWN defaults ONCE, on the first boot of
+    // this firmware version; saved channels and settings then survive reboots.
+    if (k10FirstBoot)
+        SETTINGS_FactoryReset(true);
 
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     RXTX_LOG_Init();
