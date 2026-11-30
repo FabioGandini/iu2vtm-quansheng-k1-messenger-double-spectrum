@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -354,7 +355,10 @@ const uint8_t cmds[] = {
                 ST7565_WriteByte(ST7565_CMD_INVERSE_DISPLAY | gSetting_set_inv);
                 break;
             case 7:
-                ST7565_WriteByte(21 + gSetting_set_ctr);
+                // K10 bring-up: settings (gSetting_set_ctr) are not valid yet on
+                // a freshly flashed radio, giving EV=21 (too faint -> blank/pink
+                // screen). Force the stock K10 contrast (EV=0x1F) for now.
+                ST7565_WriteByte(0x1F);
                 break;
             default:
                 ST7565_WriteByte(cmds[i]);

@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -829,10 +830,16 @@ void RADIO_SetupRegisters(bool switchToForeground)
 
     BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE, false);
 
+    // BK4829 (UV-K10 Pro): REG_0C bit0 can stay asserted where the BK4819 would
+    // clear it, so this startup interrupt-drain never exits. Bound it so init
+    // proceeds. Harmless on a BK4819 (it exits on bit0==0 well before the cap).
+    uint16_t bkDrainGuard = 0;
     while (1)
     {
         const uint16_t Status = BK4819_ReadRegister(BK4819_REG_0C);
         if ((Status & 1u) == 0) // INTERRUPT REQUEST
+            break;
+        if (++bkDrainGuard > 50u)
             break;
 
         BK4819_WriteRegister(BK4819_REG_02, 0);

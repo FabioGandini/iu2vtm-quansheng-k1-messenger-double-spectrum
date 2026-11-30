@@ -1127,7 +1127,10 @@ static void CheckRadioInterrupts(void)
     if (SCANNER_IsScanning())
         return;
 
+    uint16_t irqGuard = 0;  // BK4829: bound the drain so a stuck REG_0C bit0 can't freeze the main loop
     while (BK4819_ReadRegister(BK4819_REG_0C) & 1u) { // BK chip interrupt request
+        if (++irqGuard > 32u)
+            break;
         // clear interrupts
         BK4819_WriteRegister(BK4819_REG_02, 0);
         // fetch interrupt status bits
