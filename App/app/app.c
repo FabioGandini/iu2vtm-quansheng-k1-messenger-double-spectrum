@@ -2747,7 +2747,7 @@ static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             gBeamActive ||
 #endif
             (gScreenToDisplay != DISPLAY_INVALID && (
-            (Key != KEY_SIDE1 && Key != KEY_SIDE2)
+            (Key != KEY_SIDE1 && Key != KEY_SIDE2 && !KEY_IS_K10_ACTION(Key))
 #ifdef ENABLE_FEAT_F4HWN // For F + SIDE1 or F + SIDE2
             || (gWasFKeyPressed && (Key == KEY_SIDE1 || Key == KEY_SIDE2))
 #endif

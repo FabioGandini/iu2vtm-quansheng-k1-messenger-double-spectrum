@@ -1,6 +1,7 @@
 /* Copyright 2023 Manuel Jinger
  * Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -41,8 +42,15 @@ enum KEY_Code_e {
     KEY_PTT,    //
     KEY_SIDE2,  //
     KEY_SIDE1,  //
-    KEY_INVALID //
+    KEY_INVALID, //
+    // UV-K10 Pro extra keys. Kept AFTER KEY_INVALID on purpose so its value
+    // (seen by separately built overlay apps) does not change.
+    KEY_K10_AB,   // VFO A/B
+    KEY_K10_VM,   // VFO/MEM
+    KEY_K10_BAND, // BAND
 };
+
+#define KEY_IS_K10_ACTION(k) ((k) == KEY_K10_AB || (k) == KEY_K10_VM || (k) == KEY_K10_BAND)
 typedef enum KEY_Code_e KEY_Code_t;
 
 typedef enum {

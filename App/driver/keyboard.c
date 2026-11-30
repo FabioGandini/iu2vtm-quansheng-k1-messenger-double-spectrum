@@ -251,10 +251,13 @@ static KEY_Code_t K10_StockToKey(uint8_t code)
         case 0x12: return KEY_EXIT;
         case 0x0e: return KEY_STAR;
         case 0x0f: return KEY_F;      // #
+        case 0x0a: return KEY_K10_AB;
+        case 0x0b: return KEY_K10_VM;
+        case 0x10: return KEY_K10_BAND;
 #endif
         case 0x18: return KEY_SIDE1;
         case 0x17: return KEY_SIDE2;
-        default:   return KEY_INVALID;  // VFO A/B, VFO/MEM, BAND, blue: TODO
+        default:   return KEY_INVALID;  // blue side key (0x19): TODO
     }
 }
 

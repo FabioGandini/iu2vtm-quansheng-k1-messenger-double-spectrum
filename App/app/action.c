@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,6 +23,7 @@
 #include "app/chFrScanner.h"
 #include "app/common.h"
 #include "app/dtmf.h"
+#include "app/main.h"
 #ifdef ENABLE_FLASHLIGHT
     #include "app/flashlight.h"
 #endif
@@ -498,6 +500,19 @@ void ACTION_Handle(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             if (bKeyHeld)
                 func = gEeprom.KEY_M_LONG_PRESS_ACTION;
             break;
+        // UV-K10 Pro dedicated keys (short press only)
+        case KEY_K10_AB:
+            if (!bKeyHeld)
+                func = ACTION_OPT_A_B;
+            break;
+        case KEY_K10_VM:
+            if (!bKeyHeld)
+                func = ACTION_OPT_VFO_MR;
+            break;
+        case KEY_K10_BAND:
+            if (!bKeyHeld && !bKeyPressed)      // on release, like F + 1
+                MAIN_K10_NextBand();
+            return;
         default:
             break;
     }

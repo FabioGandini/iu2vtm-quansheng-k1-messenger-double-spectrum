@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -115,6 +116,17 @@ static void toggle_chan_scanlist(void)
 
     gVfoConfigureMode = VFO_CONFIGURE;
     gFlagResetVfos    = true;
+}
+
+static void processFKeyFunction(const KEY_Code_t Key, const bool beep);
+
+// UV-K10 Pro BAND key: exactly what F + 1 does on the UV-K1 (next band in VFO
+// mode, copy channel to VFO in MR mode).
+void MAIN_K10_NextBand(void)
+{
+    if (gScreenToDisplay != DISPLAY_MAIN)
+        return;
+    processFKeyFunction(KEY_1, true);
 }
 
 static void processFKeyFunction(const KEY_Code_t Key, const bool beep)
