@@ -553,6 +553,23 @@ void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
     // 0x1E60 : 0x1E00
     uint32_t Base = (Band < BAND4_174MHz) ? 0x010060 : 0x010000;
 
+#ifdef K10_RF_CAL_MISSING
+    if (gEeprom.SQUELCH_LEVEL != 0)
+    {   // provisional bench values, NOT a calibration: monotonic in the level
+        const uint8_t n   = gEeprom.SQUELCH_LEVEL;           // 1..9
+        const bool    vhf = Band < BAND4_174MHz;
+        const uint8_t rssiOpen  = (vhf ? 40 : 30) + 6 * n;
+        const uint8_t noiseOpen = 70 - 6 * n;                 // 64 .. 16
+        const uint8_t glitOpen  = 100 - 8 * n;                // 92 .. 28
+        pInfo->SquelchOpenRSSIThresh    = rssiOpen;
+        pInfo->SquelchCloseRSSIThresh   = rssiOpen - 6;
+        pInfo->SquelchOpenNoiseThresh   = noiseOpen;
+        pInfo->SquelchCloseNoiseThresh  = noiseOpen + 6;
+        pInfo->SquelchOpenGlitchThresh  = glitOpen;
+        pInfo->SquelchCloseGlitchThresh = glitOpen + 10;
+    }
+    else
+#endif
     if (gEeprom.SQUELCH_LEVEL == 0)
     {   // squelch == 0 (off)
         pInfo->SquelchOpenRSSIThresh    = 0;     // 0 ~ 255
@@ -1251,6 +1268,13 @@ void RADIO_SetVfoState(VfoState_t State)
 void RADIO_PrepareTX(void)
 {
     VfoState_t State = VFO_STATE_NORMAL;  // default to OK to TX
+
+#ifdef K10_RF_CAL_MISSING
+    // UV-K10 Pro: no valid TX power calibration yet, never key the PA.
+    RADIO_SetVfoState(VFO_STATE_TX_DISABLE);
+    gFlagEndTransmission = false;
+    return;
+#endif
 
     if (gEeprom.DUAL_WATCH != DUAL_WATCH_OFF)
     {   // dual-RX is enabled

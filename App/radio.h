@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,6 +24,13 @@
 #include "dcs.h"
 #include "driver/bk4819.h"
 #include "frequencies.h"
+
+// UV-K10 Pro: the SPI area F4HWN reads as RF calibration (0x10000..0x101FF)
+// holds stock codeplug data, not a calibration; the K10 factory calibration is
+// RFPARA at 0x20000 in another format (translation not written yet). Until it
+// is: TX is inhibited, and squelch / audio gains / crystal use provisional
+// built-in values instead of that garbage. Remove once RFPARA is translated.
+#define K10_RF_CAL_MISSING
 
 enum {
     RADIO_CHANNEL_UP   = 0x01u,

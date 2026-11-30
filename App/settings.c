@@ -634,6 +634,13 @@ void SETTINGS_LoadCalibration(void)
         gEEPROM_1F8C                 = Misc.EEPROM_1F8C & 0x01FF;
         gEeprom.VOLUME_GAIN          = (Misc.VOLUME_GAIN < 64) ? Misc.VOLUME_GAIN : 58;
         gEeprom.DAC_GAIN             = (Misc.DAC_GAIN    < 16) ? Misc.DAC_GAIN    : 8;
+#ifdef K10_RF_CAL_MISSING
+        // UV-K10 Pro: these bytes are stock codeplug data (gave 12 / 0 / 0):
+        // use the F4HWN nominal values until RFPARA is translated.
+        gEeprom.BK4819_XTAL_FREQ_LOW = 0;
+        gEeprom.VOLUME_GAIN          = 58;
+        gEeprom.DAC_GAIN             = 8;
+#endif
 
         #ifdef ENABLE_FEAT_F4HWN
             gEeprom.VOLUME_GAIN_BACKUP   = gEeprom.VOLUME_GAIN;
