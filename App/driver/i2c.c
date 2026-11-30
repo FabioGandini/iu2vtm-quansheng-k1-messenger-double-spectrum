@@ -1,6 +1,7 @@
 /* Copyright 2025 muzkr https://github.com/muzkr
  * Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,8 +20,8 @@
 #include "driver/i2c.h"
 #include "driver/systick.h"
 
-#define PIN_SCL     GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_5)
-#define PIN_SDA     GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_6)
+#define PIN_SCL     GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_8)   // UV-K10 Pro: I2C CLK on PB8 (PF5 on the UV-K1)
+#define PIN_SDA     GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_9)   // UV-K10 Pro: I2C SDA on PB9 (PF6 on the UV-K1)
 
 // CRITICAL FIX: Define I2C timeout to prevent infinite hangs
 // If I2C slave doesn't respond, timeout after this many iterations

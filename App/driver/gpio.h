@@ -34,7 +34,7 @@ enum GPIO_PINS
     // no flashlight, so PC13 (flashlight on the UV-K1) is free for the PTT.
     GPIO_PIN_PTT            = GPIO_MAKE_PIN(GPIOC, LL_GPIO_PIN_13),
     GPIO_PIN_BACKLIGHT      = GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_8),
-    GPIO_PIN_AUDIO_PATH     = GPIO_MAKE_PIN(GPIOA, LL_GPIO_PIN_8),
+    GPIO_PIN_AUDIO_PATH     = GPIO_MAKE_PIN(GPIOA, LL_GPIO_PIN_6),   // UV-K10 Pro: AUDIO_PA_EN on PA6 (PA8 on the UV-K1)
 };
 
 static inline void GPIO_SetOutputPin(uint32_t Pin)

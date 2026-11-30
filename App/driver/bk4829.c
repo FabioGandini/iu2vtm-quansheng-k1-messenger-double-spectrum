@@ -1,6 +1,7 @@
 /* Copyright 2025 muzkr https://github.com/muzkr
  * Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -29,8 +30,8 @@
 #include "driver/systick.h"
 
 #define PIN_CSN GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_9)
-#define PIN_SCL GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_8)
-#define PIN_SDA GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_9)
+#define PIN_SCL GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_5)   // UV-K10 Pro: BK4829 CLK on PF5 (PB8 on the UV-K1)
+#define PIN_SDA GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_6)   // UV-K10 Pro: BK4829 SDA on PF6 (PB9 on the UV-K1)
 
 static const uint16_t FSK_RogerTable[7] = {0xF1A2, 0x7446, 0x61A4, 0x6544, 0x4E8A, 0xE044, 0xEA84};
 

@@ -29,16 +29,21 @@
 #include "ui/ui.h"
 #include "driver/system.h"
 #include "py32f0xx.h"
+#include "py32f071_ll_gpio.h"
 
 #ifdef K10_NO_LOW_BATTERY
-// UV-K10 Pro: the volume-knob switch cuts the main battery, but the MCU keeps
-// running on the RTC backup coin cell, so the battery divider then reads about
-// 0 V. The UV-K1 low-battery path used to put the radio in reduced service in
-// that case (it only looked off). Now: shut the radio down, wait on the coin
-// cell, and reboot cleanly as soon as the main battery is back.
+// UV-K10 Pro: the volume-knob switch only cuts the switched rail (LCD, BK4829,
+// audio). The MCU stays powered from the pack (plus a backup capacitor), and
+// the PB0 divider measures the switched rail, so it reads about 0 V with the
+// knob off. The UV-K1 low-battery path used to put the radio
+// in reduced service in that case (it only looked off). Now: shut everything
+// down, wait, and reset (so the bootloader runs) when the knob is turned back
+// on or PTT is pressed (escape hatch to the bootloader/SWD window).
 void K10_MainPowerOff(void)
 {
     BACKLIGHT_TurnOff();
+    BACKLIGHT_K10_HardOff();
+    LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_6);   // audio PA off
     FUNCTION_Select(FUNCTION_POWER_SAVE);
 #ifdef ENABLE_FEAT_F4HWN_SLEEP
     ST7565_ShutDown();
@@ -51,6 +56,8 @@ void K10_MainPowerOff(void)
         uint16_t voltage, current;
         BOARD_ADC_GetBatteryInfo(&voltage, &current);
         if ((uint32_t)voltage * 760u / gBatteryCalibration[3] >= K10_MAIN_POWER_ON_VOLTAGE)
+            NVIC_SystemReset();
+        if (!LL_GPIO_IsInputPinSet(GPIOC, LL_GPIO_PIN_13))   // PTT pressed
             NVIC_SystemReset();
     }
 }

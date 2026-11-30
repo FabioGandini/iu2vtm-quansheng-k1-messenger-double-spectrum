@@ -116,6 +116,11 @@ static void K10_RGB_Set(uint8_t brightness)               // F4HWN scale 0..255
     LL_TIM_OC_SetCompareCH2(TIM3, K10_RGB_BLUE_PCT  * 25u * brightness / 255u);
 }
 
+void BACKLIGHT_K10_HardOff(void)                         // all RGB channels to 0
+{
+    K10_RGB_Set(0);
+}
+
 #ifdef ENABLE_FEAT_F4HWN
     // Power-on fade-in tuning.
     // STEPS  = number of intermediate brightness stops (smoothness).

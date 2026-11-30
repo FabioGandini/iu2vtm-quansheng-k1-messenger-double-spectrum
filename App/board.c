@@ -118,13 +118,11 @@ void BOARD_GPIO_Init(void)
     LL_GPIO_Init(GPIOB, &InitStruct);
 
     // SPI flash CS: PA3
-    // (UV-K10 Pro: PA6 is not the LCD A0 and PA8 is a keypad row; audio PA
-    // pin still to be identified)
-    InitStruct.Pin = LL_GPIO_PIN_3;
+    // Audio PA enable: PA6 (UV-K10 Pro; PA8 is a keypad row)
+    InitStruct.Pin = LL_GPIO_PIN_6 | LL_GPIO_PIN_3;
     LL_GPIO_Init(GPIOA, &InitStruct);
 
-    // BK4819 SCK: B8
-    // BK4819 SDA: B9
+    // UV-K10 Pro: I2C CLK PB8, I2C SDA PB9 (the BK4829 is on PF5/PF6)
     // LCD CS: PB2
     InitStruct.Pin = LL_GPIO_PIN_9 | LL_GPIO_PIN_8 | LL_GPIO_PIN_2;
     LL_GPIO_Init(GPIOB, &InitStruct);
@@ -139,9 +137,9 @@ void BOARD_GPIO_Init(void)
     LL_GPIO_Init(GPIOF, &InitStruct);
 #endif
 
-    // BK4819 CS: PF9
+    // BK4829 CS: PF9, CLK: PF5, SDA: PF6 (UV-K10 Pro)
     // LCD A0: PF2 (UV-K10 Pro, found in the stock blit FUN_08000ac0/FUN_08000998)
-    InitStruct.Pin = LL_GPIO_PIN_9 | LL_GPIO_PIN_2;
+    InitStruct.Pin = LL_GPIO_PIN_9 | LL_GPIO_PIN_6 | LL_GPIO_PIN_5 | LL_GPIO_PIN_2;
     LL_GPIO_Init(GPIOF, &InitStruct);
 
 #ifndef ENABLE_SWD
