@@ -553,23 +553,6 @@ void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
     // 0x1E60 : 0x1E00
     uint32_t Base = (Band < BAND4_174MHz) ? 0x010060 : 0x010000;
 
-#ifdef K10_RF_CAL_MISSING
-    if (gEeprom.SQUELCH_LEVEL != 0)
-    {   // provisional bench values, NOT a calibration: monotonic in the level
-        const uint8_t n   = gEeprom.SQUELCH_LEVEL;           // 1..9
-        const bool    vhf = Band < BAND4_174MHz;
-        const uint8_t rssiOpen  = (vhf ? 40 : 30) + 6 * n;
-        const uint8_t noiseOpen = 70 - 6 * n;                 // 64 .. 16
-        const uint8_t glitOpen  = 100 - 8 * n;                // 92 .. 28
-        pInfo->SquelchOpenRSSIThresh    = rssiOpen;
-        pInfo->SquelchCloseRSSIThresh   = rssiOpen - 6;
-        pInfo->SquelchOpenNoiseThresh   = noiseOpen;
-        pInfo->SquelchCloseNoiseThresh  = noiseOpen + 6;
-        pInfo->SquelchOpenGlitchThresh  = glitOpen;
-        pInfo->SquelchCloseGlitchThresh = glitOpen + 10;
-    }
-    else
-#endif
     if (gEeprom.SQUELCH_LEVEL == 0)
     {   // squelch == 0 (off)
         pInfo->SquelchOpenRSSIThresh    = 0;     // 0 ~ 255
@@ -593,9 +576,30 @@ void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
             &pInfo->SquelchOpenGlitchThresh      // 100   100
         };
 
+#ifdef K10_STOCK_CAL
+        // K10 record: (base, step) pairs in the order rssiOpen, rssiClose,
+        // noiseOpen, noiseClose, glitchOpen, glitchClose; value = base +
+        // (level - 1) * step, noise clipped to 127 (stock FUN_080056cc).
+        (void)Base;
+        {
+            static const uint8_t k10Order[6] = {0, 1, 2, 3, 5, 4}; // sq_ptrs index -> record pair
+            int8_t rec[12];
+            PY25Q16_ReadBuffer(K10_CAL_SQUELCH + (uint32_t)Band * 24u, rec, sizeof(rec));
+            const int lvl = gEeprom.SQUELCH_LEVEL - 1;
+            for (uint8_t i = 0; i < 6; i++) {
+                const uint8_t k = k10Order[i];
+                int v = (uint8_t)rec[2 * k] + lvl * rec[2 * k + 1];
+                if (v < 0)   v = 0;
+                if (v > 255) v = 255;
+                if (k == 2 || k == 3) { if (v > 127) v = 127; }
+                *sq_ptrs[i] = (uint8_t)v;
+            }
+        }
+#else
         for(uint8_t i = 0; i < 6; i++) {
             PY25Q16_ReadBuffer(Base + (i * 0x10), sq_ptrs[i], 1);
         }
+#endif
 
         uint16_t noise_open   = pInfo->SquelchOpenNoiseThresh;
         uint16_t noise_close  = pInfo->SquelchCloseNoiseThresh;
@@ -667,7 +671,11 @@ void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
     else if (currentPower == 6)
         Op = 2; // High eeprom calibration data
 
+#ifdef K10_STOCK_CAL
+    PY25Q16_ReadBuffer(0x100D0 + K10_CAL_SHIFT + (Band * 16) + (Op * 3), Txp, 3);
+#else
     PY25Q16_ReadBuffer(0x100D0 + (Band * 16) + (Op * 3), Txp, 3);
+#endif
 
 #ifdef ENABLE_FEAT_F4HWN
     // make low and mid even lower
@@ -1269,8 +1277,8 @@ void RADIO_PrepareTX(void)
 {
     VfoState_t State = VFO_STATE_NORMAL;  // default to OK to TX
 
-#ifdef K10_RF_CAL_MISSING
-    // UV-K10 Pro: no valid TX power calibration yet, never key the PA.
+#ifdef K10_TX_INHIBIT
+    // UV-K10 Pro: RF path not validated yet, never key the PA.
     RADIO_SetVfoState(VFO_STATE_TX_DISABLE);
     gFlagEndTransmission = false;
     return;

@@ -26,11 +26,20 @@
 #include "frequencies.h"
 
 // UV-K10 Pro: the SPI area F4HWN reads as RF calibration (0x10000..0x101FF)
-// holds stock codeplug data, not a calibration; the K10 factory calibration is
-// RFPARA at 0x20000 in another format (translation not written yet). Until it
-// is: TX is inhibited, and squelch / audio gains / crystal use provisional
-// built-in values instead of that garbage. Remove once RFPARA is translated.
-#define K10_RF_CAL_MISSING
+// holds the stock VFOs. The factory calibration is the sector 0x20000 (read
+// only, never written by this firmware):
+//   0x20000 + band*24 : squelch record, 6 x (base, signed step) per level
+//   0x200A8 + band*16 : TX power, Low/Mid/High x 3 DAC points (UV-K5 layout)
+//   0x20118 battery (6 x u16), 0x20128 VOX1, 0x20140 VOX0, 0x20158 mic,
+//   0x20160 crystal correction + volume/DAC gains (UV-K5 0x1F88 layout)
+// The 0x200A8.. part is the UV-K5 0x1ED0.. layout moved by K10_CAL_SHIFT.
+#define K10_STOCK_CAL
+#define K10_CAL_SQUELCH   0x020000u
+#define K10_CAL_SHIFT     (0x0200A8u - 0x0100D0u)   // F4HWN 0x100D0.. -> K10
+
+// TX stays inhibited until the K10 RF path (TX/RX switching, PA enables) is
+// checked: the calibration alone does not prove the UV-K1 TX sequence is safe.
+#define K10_TX_INHIBIT
 
 enum {
     RADIO_CHANNEL_UP   = 0x01u,

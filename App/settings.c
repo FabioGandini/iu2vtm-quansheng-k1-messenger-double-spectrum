@@ -568,6 +568,12 @@ gEeprom.FreqChannel[1]   = IS_FREQ_CHANNEL(Data16[5]) ? Data16[5] : (FREQ_CHANNE
     #endif
 }
 
+#ifdef K10_STOCK_CAL
+#define K10_SHIFT + K10_CAL_SHIFT     // read the K10 factory calibration
+#else
+#define K10_SHIFT
+#endif
+
 void SETTINGS_LoadCalibration(void)
 {
 //  uint8_t Mic;
@@ -584,7 +590,7 @@ void SETTINGS_LoadCalibration(void)
     memcpy(gEEPROM_RSSI_CALIB[2], gEEPROM_RSSI_CALIB[0], 8);
 
     // 0x1F40
-    PY25Q16_ReadBuffer(0x010000 + 0x140, gBatteryCalibration, 12);
+    PY25Q16_ReadBuffer(0x010000 + 0x140 K10_SHIFT, gBatteryCalibration, 12);
     if (gBatteryCalibration[0] >= 5000)
     {
         gBatteryCalibration[0] = 1900;
@@ -605,9 +611,9 @@ void SETTINGS_LoadCalibration(void)
 
     #ifdef ENABLE_VOX
         // 0x1F50
-        PY25Q16_ReadBuffer(0x010000 + 0x150 + (gEeprom.VOX_LEVEL * 2), &gEeprom.VOX1_THRESHOLD, 2);
+        PY25Q16_ReadBuffer(0x010000 + 0x150 K10_SHIFT + (gEeprom.VOX_LEVEL * 2), &gEeprom.VOX1_THRESHOLD, 2);
         // 0x1F68
-        PY25Q16_ReadBuffer(0x010000 + 0x168 + (gEeprom.VOX_LEVEL * 2), &gEeprom.VOX0_THRESHOLD, 2);
+        PY25Q16_ReadBuffer(0x010000 + 0x168 K10_SHIFT + (gEeprom.VOX_LEVEL * 2), &gEeprom.VOX0_THRESHOLD, 2);
     #endif
 
     //PY25Q16_ReadBuffer(0x1F80 + gEeprom.MIC_SENSITIVITY, &Mic, 1);
@@ -627,20 +633,14 @@ void SETTINGS_LoadCalibration(void)
         // radio 1 .. 04 00 46 00 50 00 2C 0E
         // radio 2 .. 05 00 46 00 50 00 2C 0E
         // 0x1F88
-        PY25Q16_ReadBuffer(0x010000 + 0x188, &Misc, 8);
+        PY25Q16_ReadBuffer(0x010000 + 0x188 K10_SHIFT, &Misc, 8);
 
         gEeprom.BK4819_XTAL_FREQ_LOW = (Misc.BK4819_XtalFreqLow >= -1000 && Misc.BK4819_XtalFreqLow <= 1000) ? Misc.BK4819_XtalFreqLow : 0;
         gEEPROM_1F8A                 = Misc.EEPROM_1F8A & 0x01FF;
         gEEPROM_1F8C                 = Misc.EEPROM_1F8C & 0x01FF;
         gEeprom.VOLUME_GAIN          = (Misc.VOLUME_GAIN < 64) ? Misc.VOLUME_GAIN : 58;
         gEeprom.DAC_GAIN             = (Misc.DAC_GAIN    < 16) ? Misc.DAC_GAIN    : 8;
-#ifdef K10_RF_CAL_MISSING
-        // UV-K10 Pro: these bytes are stock codeplug data (gave 12 / 0 / 0):
-        // use the F4HWN nominal values until RFPARA is translated.
-        gEeprom.BK4819_XTAL_FREQ_LOW = 0;
-        gEeprom.VOLUME_GAIN          = 58;
-        gEeprom.DAC_GAIN             = 8;
-#endif
+
 
         #ifdef ENABLE_FEAT_F4HWN
             gEeprom.VOLUME_GAIN_BACKUP   = gEeprom.VOLUME_GAIN;
@@ -1349,8 +1349,14 @@ void SETTINGS_SaveChannel(uint16_t Channel, uint8_t VFO, const VFO_Info_t *pVFO,
 
 void SETTINGS_SaveBatteryCalibration(const uint16_t * batteryCalibration)
 {
+#ifdef K10_STOCK_CAL
+    // UV-K10 Pro: the factory calibration sector (0x20000) is read-only for
+    // this firmware and 0x10140 holds stock VFOs: keep the value in RAM only.
+    (void)batteryCalibration;
+#else
     // 0x1F40
     PY25Q16_WriteBuffer(0x010000 + 0x140, batteryCalibration, 12, false);
+#endif
 }
 
 void SETTINGS_SaveChannelName(uint16_t channel, const char * name)
@@ -1424,11 +1430,16 @@ void SETTINGS_UpdateChannel(uint16_t channel, const VFO_Info_t *pVFO, bool keep)
 #ifdef ENABLE_FEAT_F4HWN_VOL
     void SETTINGS_WriteCurrentVol(void)
     {
+#ifdef K10_STOCK_CAL
+        // UV-K10 Pro: never write the calibration sector; not persisted.
+        return;
+#else
         uint8_t State[8];
         // 0x1F88
         PY25Q16_ReadBuffer(0x010000 + 0x188, State, sizeof(State));
         State[6] = gEeprom.VOLUME_GAIN;
         PY25Q16_WriteBuffer(0x010000 + 0x188, State, sizeof(State), false);
+#endif
     }
 #endif
 

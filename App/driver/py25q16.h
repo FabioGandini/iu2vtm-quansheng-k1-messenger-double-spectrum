@@ -1,5 +1,6 @@
 /* Copyright 2025 muzkr
  * https://github.com/muzkr
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -44,8 +45,10 @@ void PY25Q16_ReadBufferPhysical(uint32_t Address, void *pBuffer, uint32_t Size);
 /* Physical erase granularity exposed by the raw host protocol. */
 #define PY25Q16_SECTOR_SIZE 0x00001000u
 
-/* Device-specific calibration occupies the start of this protected sector. */
-#define PY25Q16_CALIBRATION_SECTOR_BASE 0x00010000u
+/* Device-specific calibration occupies the start of this protected sector.
+ * UV-K10 Pro: the factory calibration is the sector 0x20000 (0x10000 holds
+ * the stock VFOs on the K10; it is 0x10000 on the UV-K1). */
+#define PY25Q16_CALIBRATION_SECTOR_BASE 0x00020000u
 
 /* Largest raw transfer accepted by one host command. */
 #define PY25Q16_RAW_CHUNK_SIZE 128u

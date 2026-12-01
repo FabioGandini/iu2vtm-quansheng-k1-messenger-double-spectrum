@@ -206,8 +206,8 @@ void FUNCTION_Transmit()
 
 void FUNCTION_Select(FUNCTION_Type_t Function)
 {
-#ifdef K10_RF_CAL_MISSING
-    if (Function == FUNCTION_TRANSMIT)     // UV-K10 Pro: TX inhibited (no RF cal)
+#ifdef K10_TX_INHIBIT
+    if (Function == FUNCTION_TRANSMIT)     // UV-K10 Pro: TX inhibited (RF path not validated)
         return;
 #endif
     const FUNCTION_Type_t PreviousFunction = gCurrentFunction;
