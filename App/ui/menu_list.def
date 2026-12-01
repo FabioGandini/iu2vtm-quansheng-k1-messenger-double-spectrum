@@ -60,9 +60,9 @@
     MENU_ITEM("F1Long",      MENU_F1LONG        )
     MENU_ITEM("F2Shrt",      MENU_F2SHRT        )
     MENU_ITEM("F2Long",      MENU_F2LONG        )
-    MENU_ITEM("M Long",      MENU_MLONG         )
     MENU_ITEM("F3Shrt",      MENU_F3SHRT        ) // UV-K10 Pro blue side key
     MENU_ITEM("F3Long",      MENU_F3LONG        )
+    MENU_ITEM("M Long",      MENU_MLONG         )
 
     MENU_ITEM("KeyLck",      MENU_AUTOLK        ) // was "AUTOLk"
     MENU_ITEM("TxTOut",      MENU_TOT           ) // was "TOT"
