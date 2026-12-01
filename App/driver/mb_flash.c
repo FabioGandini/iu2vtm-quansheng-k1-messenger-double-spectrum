@@ -597,8 +597,19 @@ static bool mb_ext_wait_wip(void)
     return false;
 }
 
+/* UV-K10 Pro: the factory calibration sector is never erased or programmed
+ * (same rule as the PY25Q16 driver). Refusing here makes the operation fail
+ * with an error instead of silently destroying the calibration. */
+#define MB_K10_CAL_SECTOR 0x00020000u
+static inline bool mb_k10_cal_touched(uint32_t addr, uint32_t len)
+{
+    return addr < MB_K10_CAL_SECTOR + MB_EXT_SECTOR && addr + len > MB_K10_CAL_SECTOR;
+}
+
 static bool mb_ext_sector_erase(uint32_t addr)
 {
+    if (mb_k10_cal_touched(addr & ~(MB_EXT_SECTOR - 1u), MB_EXT_SECTOR))
+        return false;
     mb_ext_wren();
     if (mb_spi_err)
         return false;
@@ -621,6 +632,8 @@ static bool mb_ext_sector_erase(uint32_t addr)
 /* Program up to one 256-byte page; the caller must not cross a page boundary. */
 static bool mb_ext_page_program(uint32_t addr, const uint8_t *data, uint32_t len)
 {
+    if (mb_k10_cal_touched(addr, len))
+        return false;
     mb_ext_wren();
     if (mb_spi_err)
         return false;

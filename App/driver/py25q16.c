@@ -1,5 +1,6 @@
 /* Copyright 2025 muzkr
  * https://github.com/muzkr
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -566,8 +567,25 @@ static void WriteEnable()
     CS_Release();
 }
 
+// UV-K10 Pro: hard write protection of the factory calibration sector, so the
+// stock firmware always finds it intact. Applied here, at the last step before
+// the SPI opcode is sent, so no caller (settings, multiboot, overlay apps, RX/TX
+// log, raw-flash protocol) can erase or program it. Security registers (their
+// own address space and opcodes) are not concerned.
+#define K10_CAL_SECTOR      0x00020000u   // same as PY25Q16_CALIBRATION_SECTOR_BASE
+#define K10_CAL_SECTOR_SIZE 0x00001000u
+
+static inline bool K10_CalTouched(uint32_t Addr, uint32_t Size)
+{
+    return Addr < K10_CAL_SECTOR + K10_CAL_SECTOR_SIZE &&
+           Addr + Size > K10_CAL_SECTOR;
+}
+
 static void SectorErase(uint32_t Addr, uint8_t Cmd)
 {
+    if (Cmd == CMD_ERASE && K10_CalTouched(Addr & ~(K10_CAL_SECTOR_SIZE - 1u), K10_CAL_SECTOR_SIZE))
+        return;
+
 #ifdef DEBUG
     printf("spi flash sector erase: %06x\n", Addr);
 #endif
@@ -605,6 +623,9 @@ static void SectorProgram(uint32_t Addr, const uint8_t *Buf, uint32_t Size, uint
 
 static void PageProgram(uint32_t Addr, const uint8_t *Buf, uint32_t Size, uint8_t Cmd)
 {
+    if (Cmd == CMD_PROGRAM && K10_CalTouched(Addr, Size))
+        return;
+
 #ifdef DEBUG
     printf("spi flash page program: %06x %ld\n", Addr, Size);
 #endif
