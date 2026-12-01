@@ -275,10 +275,47 @@ static void ReadBufferRaw(uint32_t Address, void *pBuffer, uint32_t Size, uint8_
 #define CMD_PROGRAM 0x02
 #define CMD_ERASE   0x20      // 4 KiB sector
 
+// UV-K10 Pro: the flash comes back block-protected (seen: SR1 = 0x78, SR2 =
+// 0x7A, i.e. BP4..0 = 11110 with CMP = 1: everything above the first 32 KiB is
+// read-only), set by the stock bootloader/firmware. Program/erase commands are
+// then silently ignored, so settings, channels, multiboot and apps could not be
+// written. Clear BP4..0, SRP0, CMP and SRP1 when any of them is set; QE and the
+// OTP lock bits are kept as read. Non-volatile write, only done when needed.
+// The factory calibration stays protected by the driver guard below.
+static void K10_UnprotectFlash(void)
+{
+    const uint8_t sr1 = ReadStatusReg(0);
+    const uint8_t sr2 = ReadStatusReg(1);
+
+    if ((sr1 & 0xFCu) == 0u && (sr2 & 0x41u) == 0u)
+        return;
+
+    const uint8_t newSr2 = sr2 & (uint8_t)~0x41u;   // CMP, SRP1 off
+
+    WriteEnable();
+    CS_Assert();
+    SPI_WriteByte(0x01);                            // WRSR: SR1 then SR2
+    SPI_WriteByte(0x00);
+    SPI_WriteByte(newSr2);
+    CS_Release();
+    WaitWIP();
+
+    if (ReadStatusReg(1) & 0x40u)                   // two-byte WRSR not taken
+    {
+        WriteEnable();
+        CS_Assert();
+        SPI_WriteByte(0x31);                        // WRSR2
+        SPI_WriteByte(newSr2);
+        CS_Release();
+        WaitWIP();
+    }
+}
+
 void PY25Q16_Init()
 {
     CS_Release();
     SPI_Init();
+    K10_UnprotectFlash();
 }
 
 static void ReadBufferRaw(uint32_t Address, void *pBuffer, uint32_t Size, uint8_t Cmd)
