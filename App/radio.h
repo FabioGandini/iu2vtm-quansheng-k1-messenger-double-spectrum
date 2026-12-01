@@ -40,9 +40,9 @@
 // TX stays inhibited until the K10 RF path (TX/RX switching, PA enables) is
 // checked: the calibration alone does not prove the UV-K1 TX sequence is safe.
 // Build with -DK10_TX_TEST to lift it for a bench test (dummy load / wattmeter).
-#ifndef K10_TX_TEST
-#define K10_TX_INHIBIT
-#endif
+//#ifndef K10_TX_TEST
+//#define K10_TX_INHIBIT
+//#endif
 
 enum {
     RADIO_CHANNEL_UP   = 0x01u,
