@@ -73,7 +73,10 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
                                                 // Settings Version * 16 Bytes              0x00A160 -> 0x00A170
                                                 // Settings Mixed Scan Lists * 8 Bytes      0x00A170 -> 0x00A178
 
-    _MK_MAPPING(0x010000, 0x00B000, 0x00B200),  // Calibration 512 Bytes!!!
+    // UV-K10 Pro: the factory calibration is the stock sector 0x020000 (0x010000
+    // holds the stock VFOs). UV Studio reads this window (EEPROM 0xB000) for the
+    // calibration backup; writes to it are refused by the SPI driver guard.
+    _MK_MAPPING(0x020000, 0x00B000, 0x00B200),  // Calibration 512 Bytes!!!
 
     _MK_MAPPING(0x211000, 0x00C000, 0x00D000),  // Boot Logo sector (4 KB), UV-K10 Pro: + 0x200000:
                                                 // [0x00..0x07] 8-byte header (reserved)
