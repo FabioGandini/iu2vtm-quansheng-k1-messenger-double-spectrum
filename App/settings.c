@@ -188,8 +188,16 @@ void SETTINGS_InitEEPROM(void)
     gEeprom.KEY_LOCK = (Data[4] & 0x01) != 0;
     gEeprom.SET_NAV = (Data[4] & 0x40) != 0;
     #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
-        gEeprom.MENU_LOCK = (Data[4] & 0x02) != 0;
-        gEeprom.SET_KEY = ((Data[4] >> 2) & 0x0F) > 4 ? 0 : (Data[4] >> 2) & 0x0F;
+        {
+            // An erased config byte (0xFF, e.g. written by a non-RescueOps build)
+            // has SET_KEY = 15, out of range: do not read its MENU_LOCK bit as a
+            // lock. On the UV-K10 Pro the RescueOps power-on combo (PTT + key)
+            // starts the stock bootloader instead, so a stray lock could not be
+            // undone from the radio.
+            const uint8_t rawKey = (Data[4] >> 2) & 0x0F;
+            gEeprom.SET_KEY   = rawKey > 4 ? 0 : rawKey;
+            gEeprom.MENU_LOCK = (Data[4] & 0x02) != 0 && rawKey <= 4;
+        }
     #endif
     #ifdef ENABLE_VOX
         gEeprom.VOX_SWITCH       = (Data[5] <  2) ? Data[5] : false;
@@ -879,13 +887,14 @@ void SETTINGS_FactoryReset(bool bIsAll)
     // SET_NAV to false
     Data8[4] &= (uint8_t)~0x40;  // Clear bit 6 (SET_NAV) for UV-K1 by default
 
-    #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
-        // MENU_LOCK & KEY_LOCK to 0
-        Data8[4] &= (uint8_t)~0x01;
-        Data8[4] &= (uint8_t)~0x02;
+    // MENU_LOCK, KEY_LOCK and SET_KEY to 0 in every edition: the sector was
+    // just erased (0xFF), and a build without RescueOps would otherwise leave
+    // a MENU_LOCK that a RescueOps build sharing the config then honours.
+    Data8[4] &= (uint8_t)~0x01;
+    Data8[4] &= (uint8_t)~0x02;
+    Data8[4] &= (uint8_t)~0x3C;  // Clear bits 2-5 (SET_KEY)
 
-        // SET_KEY to 0
-        Data8[4] &= (uint8_t)~0x3C;  // Clear bits 2-5 (SET_KEY)
+    #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
 
         #ifdef ENABLE_FEAT_F4HWN_RESET_VFO
             Data8[7] = (1 & 0x01);
