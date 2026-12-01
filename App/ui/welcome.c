@@ -45,7 +45,7 @@
 //   [0x00..0x07] : 8-byte header (reserved for future magic/version/flags)
 //   [0x08..0x407]: 128x64 monochrome bitmap (1024 B)
 //                  ST7565-native: 8 pages * 128 columns, column-major LSB-top
-#define LOGO_FLASH_ADDR     0x011000
+#define LOGO_FLASH_ADDR     0x211000   // UV-K10 Pro: UV-K1 0x011000 + 0x200000
 #define LOGO_HEADER_SIZE    8
 #define LOGO_BITMAP_ADDR    (LOGO_FLASH_ADDR + LOGO_HEADER_SIZE)
 

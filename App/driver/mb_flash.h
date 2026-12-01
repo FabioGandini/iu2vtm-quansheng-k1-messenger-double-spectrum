@@ -51,7 +51,7 @@
  * 1..4 are the user slots managed from UV Studio. */
 #define MB_SLOT_STRIDE      0x00020000u   /* 128 KiB per slot            */
 #define MB_SLOT_IMG_OFFSET  0x00001000u   /* image starts after header sector */
-#define MB_SLOT0_EXT_BASE   0x00020000u   /* slot 0 (backup) header base  */
+#define MB_SLOT0_EXT_BASE   0x00220000u   /* slot 0 (backup) header base (K10: +2 MiB) */
 #define MB_SLOT_COUNT       5u            /* slot 0 backup + slots 1..4   */
 #define MB_SLOT_BACKUP      0u            /* slot 0 = firmware base backup */
 
@@ -141,7 +141,7 @@ uint8_t MB_SlotWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32_
  *                     MB_ERR_MISMATCH. out_header (may be NULL) gets the
  *                     header as read.
  */
-#define MB_ASSET_REGION_BASE    0x001CA000u     /* 5 zones, just below Sonic 4K     */
+#define MB_ASSET_REGION_BASE    0x003CA000u     /* 5 zones, just below Sonic 4K (K10: +2 MiB) */
 #define MB_ASSET_SLOT_SIZE      0x00004000u     /* 16 KiB: pack header + payload    */
 #define MB_ASSET_HEADER_SIZE    32u             /* sizeof(fw_assets_header_t)       */
 
@@ -165,25 +165,28 @@ uint8_t MB_AssetWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32
 /* independently afterwards. Bank 0 reuses the historical config region at    */
 /* 0x000000 - no migration.                                                   */
 /*                                                                            */
-/* External SPI flash (PY25Q16, 2 MiB) map:                                   */
+/* External SPI flash map. UV-K10 Pro (BY25Q32ES, 4 MiB): every F4HWN area    */
+/* above the config bank 0 is the UV-K1 map moved up by 0x200000, so the     */
+/* stock data in 0x010000-0x1FFFFF (factory calibration at 0x020000, fonts,  */
+/* voice, APRS) is never written:                                            */
 /*   0x000000  bank 0 config  (channels/settings)      ] per-bank             */
-/*   0x010000  calibration (512 B)                     ] shared               */
-/*   0x011000  boot logo (4 KiB)                       ] shared               */
-/*   0x018000  RX/TX log (32 KiB)                      ] shared               */
-/*   0x020000  slot 0 firmware  (BACKUP, 128 KiB)      ] firmware-managed     */
-/*   0x040000  slot 1 firmware  (128 KiB)              ]                      */
-/*   0x060000  slot 2 firmware                         ] user (UV Studio)     */
-/*   0x080000  slot 3 firmware                         ]                      */
-/*   0x0A0000  slot 4 firmware                         ]                      */
-/*   0x0C0000  bank 1 config  (64 KiB)                 ]                      */
-/*   0x0D0000  bank 2 config  (64 KiB)                 ] per-bank             */
-/*   0x0E0000  bank 3 config  (64 KiB)                 ]                      */
-/*   0x0F0000  bank 4 config  (64 KiB)                 ]                      */
-/*   0x100000  multiboot state A (4 KiB marker)        ] shared               */
-/*   0x101000  multiboot state B (4 KiB marker)        ] redundant            */
-/*   0x102000  overlay apps + expansion reserve (100 slots max)               */
-/*   0x1CA000  firmware assets, 16 KiB per firmware slot (5 x 16 KiB)         */
-/*   0x1DE000  Sonic 4K interoperability reserve through 0x1FFFFF (136 KiB)    */
+/*   0x020000  K10 factory calibration (stock, read-only, write-protected)    */
+/*   0x211000  boot logo (4 KiB)                       ] shared               */
+/*   0x218000  RX/TX log (32 KiB)                      ] shared               */
+/*   0x220000  slot 0 firmware  (BACKUP, 128 KiB)      ] firmware-managed     */
+/*   0x240000  slot 1 firmware  (128 KiB)              ]                      */
+/*   0x260000  slot 2 firmware                         ] user (UV Studio)     */
+/*   0x280000  slot 3 firmware                         ]                      */
+/*   0x2A0000  slot 4 firmware                         ]                      */
+/*   0x2C0000  bank 1 config  (64 KiB)                 ]                      */
+/*   0x2D0000  bank 2 config  (64 KiB)                 ] per-bank             */
+/*   0x2E0000  bank 3 config  (64 KiB)                 ]                      */
+/*   0x2F0000  bank 4 config  (64 KiB)                 ]                      */
+/*   0x300000  multiboot state A (4 KiB marker)        ] shared               */
+/*   0x301000  multiboot state B (4 KiB marker)        ] redundant            */
+/*   0x302000  overlay apps + expansion reserve (100 slots max)               */
+/*   0x3CA000  firmware assets, 16 KiB per firmware slot (5 x 16 KiB)         */
+/*   0x3DE000  Sonic 4K interoperability reserve through 0x3FFFFF (136 KiB)    */
 /*                                                                            */
 /* Banks are 64 KiB for headroom; the live config footprint is ~44 KiB (max   */
 /* physical config address 0x00A170). Keep the config banks past the last     */
@@ -191,9 +194,9 @@ uint8_t MB_AssetWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32
 
 #define MB_BANK_COUNT           MB_SLOT_COUNT   /* selectable config banks (0..4)   */
 #define MB_BANK_SIZE            0x00010000u     /* 64 KiB per config bank           */
-#define MB_BANK1_EXT_BASE       0x000C0000u     /* banks 1..4, right after slot 4   */
-#define MB_STATE_A_BASE         0x00100000u     /* redundant marker sector A        */
-#define MB_STATE_B_BASE         0x00101000u     /* redundant marker sector B        */
+#define MB_BANK1_EXT_BASE       0x002C0000u     /* banks 1..4, right after slot 4 (K10: +2 MiB) */
+#define MB_STATE_A_BASE         0x00300000u     /* redundant marker sector A        */
+#define MB_STATE_B_BASE         0x00301000u     /* redundant marker sector B        */
 
 /* Active-state marker: two alternating external-flash sectors, never banked,
  * outside the EEPROM logical map. A new record is verified in the inactive

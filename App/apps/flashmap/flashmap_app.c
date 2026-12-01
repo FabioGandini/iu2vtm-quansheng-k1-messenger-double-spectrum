@@ -1,4 +1,5 @@
 /* Copyright 2026 Armel F4HWN
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  * Licensed under the Apache License, Version 2.0.
  *
  * Read-only physical map of the external SPI flash. Firmware and app names
@@ -48,26 +49,26 @@
 #define ROW_COUNT           (ENTRY_COUNT * CARD_ROWS)
 #define NO_ENTRY            0xFFu
 
-#define FW_SLOT_BASE        0x00020000u
+#define FW_SLOT_BASE        0x00220000u   /* UV-K10 Pro: +2 MiB */
 #define FW_SLOT_STRIDE      0x00020000u
 #define FW_MAGIC            0x31424D46u
 #define FW_HEADER_VERSION   1u
 #define FW_FLAG_COMMITTED   0x0001u
 #define FW_IMAGE_MAX        0x0001D800u
 
-#define APP_REGION_BASE     0x00102000u
+#define APP_REGION_BASE     0x00302000u
 #define APP_SLOT_STRIDE     0x00002000u
 #define APP_MAGIC           0x31504146u
 #define APP_HEADER_VERSION  1u
 #define APP_FLAG_COMMITTED  0x0001u
 #define APP_CODE_MAX        0x00001000u
 
-#define FW_ASSET_REGION_BASE 0x001CA000u
+#define FW_ASSET_REGION_BASE 0x003CA000u
 #define FW_ASSET_SLOT_SIZE   0x00004000u
-#define SONIC_REGION_BASE    0x001DE000u
-#define EXT_FLASH_END        0x001FFFFFu
+#define SONIC_REGION_BASE    0x003DE000u
+#define EXT_FLASH_END        0x003FFFFFu
 
-#define STATE_BASE          0x00100000u
+#define STATE_BASE          0x00300000u
 #define STATE_SECTOR        0x00001000u
 #define STATE_MAGIC_LEGACY  0x31504D46u   /* "FMP1" */
 #define STATE_MAGIC_V2      0x32504D46u   /* "FMP2" (slot == config bank) */
@@ -185,11 +186,11 @@ static struct globals g;
 #define A (g.api)
 
 static const uint32_t first_starts[] = {
-    0x000000u, 0x010000u, 0x010200u, 0x011000u, 0x012000u, 0x018000u,
+    0x000000u, 0x020000u, 0x020200u, 0x211000u, 0x212000u, 0x218000u,   /* UV-K10 Pro */
 };
 
 static const uint32_t first_ends[] = {
-    0x00FFFFu, 0x0101FFu, 0x010FFFu, 0x011FFFu, 0x017FFFu, 0x01FFFFu,
+    0x00FFFFu, 0x0201FFu, 0x020FFFu, 0x211FFFu, 0x217FFFu, 0x21FFFFu,
 };
 
 /* Entry shown at the top for keys 0..9: 1..9 in flash order, 0 the end. */
@@ -305,7 +306,7 @@ static void entry_range(uint16_t entry, uint32_t *start, uint32_t *end)
         *start = FW_SLOT_BASE + (uint32_t)(entry - FW_SLOT_FIRST) * FW_SLOT_STRIDE;
         *end = *start + FW_SLOT_STRIDE - 1u;
     } else if (entry < STATE_FIRST) {
-        *start = 0x0C0000u + (uint32_t)(entry - CONFIG_FIRST) * 0x00010000u;
+        *start = 0x2C0000u + (uint32_t)(entry - CONFIG_FIRST) * 0x00010000u;   /* K10 */
         *end = *start + 0x0000FFFFu;
     } else if (entry < APP_SLOT_FIRST) {
         *start = STATE_BASE + (uint32_t)(entry - STATE_FIRST) * STATE_SECTOR;

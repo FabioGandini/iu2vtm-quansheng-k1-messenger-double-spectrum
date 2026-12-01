@@ -813,7 +813,7 @@ _Static_assert(sizeof(fw_assets_header_t) == MB_ASSET_HEADER_SIZE,
 _Static_assert((MB_ASSET_REGION_BASE % MB_EXT_SECTOR) == 0u &&
                (MB_ASSET_SLOT_SIZE % MB_EXT_SECTOR) == 0u,
                "asset zones must be whole 4 KiB sectors");
-_Static_assert(MB_ASSET_REGION_BASE + MB_SLOT_COUNT * MB_ASSET_SLOT_SIZE <= 0x001DE000u,
+_Static_assert(MB_ASSET_REGION_BASE + MB_SLOT_COUNT * MB_ASSET_SLOT_SIZE <= 0x003DE000u,   // K10: +2 MiB
                "asset zones must end below the Sonic 4K reserve");
 
 static uint32_t mb_asset_base(uint8_t slot)

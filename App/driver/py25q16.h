@@ -39,8 +39,8 @@ void PY25Q16_ReadBufferPhysical(uint32_t Address, void *pBuffer, uint32_t Size);
  * captured and every non-calibration sector can be rewritten regardless of
  * which config bank is currently selected. Callers protect calibration. */
 
-/* Total capacity of the external SPI flash (2 MiB). */
-#define PY25Q16_TOTAL_SIZE  0x00200000u
+/* Total capacity of the external SPI flash (UV-K10 Pro: BY25Q32ES, 4 MiB). */
+#define PY25Q16_TOTAL_SIZE  0x00400000u
 
 /* Physical erase granularity exposed by the raw host protocol. */
 #define PY25Q16_SECTOR_SIZE 0x00001000u
