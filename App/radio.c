@@ -582,7 +582,8 @@ void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
         // (level - 1) * step, noise clipped to 127 (stock FUN_080056cc).
         (void)Base;
         {
-            static const uint8_t k10Order[6] = {0, 1, 2, 3, 5, 4}; // sq_ptrs index -> record pair
+            static const uint8_t k10Order[6] = {0, 1, 2, 3, 4, 5}; // sq_ptrs index -> record pair
+            // (stock: pair 4 -> REG_4D = close glitch, pair 5 -> REG_4E = open glitch)
             int8_t rec[12];
             PY25Q16_ReadBuffer(K10_CAL_SQUELCH + (uint32_t)Band * 24u, rec, sizeof(rec));
             const int lvl = gEeprom.SQUELCH_LEVEL - 1;
@@ -604,7 +605,9 @@ void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
         uint16_t noise_open   = pInfo->SquelchOpenNoiseThresh;
         uint16_t noise_close  = pInfo->SquelchCloseNoiseThresh;
 
-#if ENABLE_SQUELCH_MORE_SENSITIVE
+#if ENABLE_SQUELCH_MORE_SENSITIVE && !defined(K10_STOCK_CAL)
+        // (K10: the stock thresholds are used as is, like the stock firmware;
+        //  halving rssi_open put it below rssi_close and the squelch never held)
         uint16_t rssi_open    = pInfo->SquelchOpenRSSIThresh;
         uint16_t rssi_close   = pInfo->SquelchCloseRSSIThresh;
         uint16_t glitch_open  = pInfo->SquelchOpenGlitchThresh;
