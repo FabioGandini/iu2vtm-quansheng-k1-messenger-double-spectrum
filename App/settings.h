@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -355,4 +356,11 @@ void SETTINGS_UpdateChannel(uint16_t channel, const VFO_Info_t *pVFO, bool keep)
 #ifdef ENABLE_FEAT_F4HWN
     void SETTINGS_ResetTxLock(void);
 #endif
+// UV-K10 Pro blue side key (third side key) actions, stored at 0xA180..0xA181.
+// Kept out of gEeprom so its layout (seen by overlay apps) does not change.
+#define K10_KEY3_ADDR 0x00A180u
+extern uint8_t gK10Key3ShortAction;
+extern uint8_t gK10Key3LongAction;
+void SETTINGS_K10SaveKey3(void);
+
 #endif

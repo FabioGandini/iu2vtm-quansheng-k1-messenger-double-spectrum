@@ -496,6 +496,12 @@ void ACTION_Handle(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             else
                 func = gEeprom.KEY_2_SHORT_PRESS_ACTION;
             break;
+        case KEY_K10_SIDE3:     // UV-K10 Pro blue side key
+            if (bKeyHeld)
+                func = gK10Key3LongAction;
+            else
+                func = gK10Key3ShortAction;
+            break;
         case KEY_MENU:
             if (bKeyHeld)
                 func = gEeprom.KEY_M_LONG_PRESS_ACTION;

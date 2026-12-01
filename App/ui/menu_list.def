@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -60,6 +61,8 @@
     MENU_ITEM("F2Shrt",      MENU_F2SHRT        )
     MENU_ITEM("F2Long",      MENU_F2LONG        )
     MENU_ITEM("M Long",      MENU_MLONG         )
+    MENU_ITEM("F3Shrt",      MENU_F3SHRT        ) // UV-K10 Pro blue side key
+    MENU_ITEM("F3Long",      MENU_F3LONG        )
 
     MENU_ITEM("KeyLck",      MENU_AUTOLK        ) // was "AUTOLk"
     MENU_ITEM("TxTOut",      MENU_TOT           ) // was "TOT"

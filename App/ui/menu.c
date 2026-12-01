@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -488,7 +489,7 @@ static const uint8_t CatScan[]    = {
 #endif
 };
 static const uint8_t CatKeys[]    = {
-    MENU_F1SHRT, MENU_F1LONG, MENU_F2SHRT, MENU_F2LONG, MENU_MLONG, MENU_AUTOLK, MENU_SET_LCK,
+    MENU_F1SHRT, MENU_F1LONG, MENU_F2SHRT, MENU_F2LONG, MENU_MLONG, MENU_F3SHRT, MENU_F3LONG, MENU_AUTOLK, MENU_SET_LCK,
 #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
     MENU_SET_KEY,
 #endif
@@ -1592,6 +1593,8 @@ void UI_DisplayMenu(void)
         case MENU_F2SHRT:
         case MENU_F2LONG:
         case MENU_MLONG:
+        case MENU_F3SHRT:
+        case MENU_F3LONG:
         {
             const uint8_t action = gSubMenuSelection;
             FW_ASSETS_STRCPY(String, gSubMenu_SIDEFUNCTIONS, gSubMenuSelection);

@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -461,6 +462,8 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
         case MENU_F2SHRT:
         case MENU_F2LONG:
         case MENU_MLONG:
+        case MENU_F3SHRT:
+        case MENU_F3LONG:
             //*pMin = 0;
             *pMax = SIDEFUNCTION_COUNT - 1;
             break;
@@ -947,6 +950,15 @@ void MENU_AcceptSetting(void)
             }
             break;
 
+        case MENU_F3SHRT:   // UV-K10 Pro blue side key
+        case MENU_F3LONG:
+            if (UI_MENU_GetCurrentMenuId() == MENU_F3SHRT)
+                gK10Key3ShortAction = gSubMenuSelection;
+            else
+                gK10Key3LongAction  = gSubMenuSelection;
+            SETTINGS_K10SaveKey3();
+            break;
+
 #ifdef ENABLE_FEAT_F4HWN
         case MENU_SET_PWR:
             gSetting_set_pwr = gSubMenuSelection;
@@ -1320,6 +1332,15 @@ void MENU_ShowCurrentSetting(void)
                 &gEeprom.KEY_M_LONG_PRESS_ACTION};
             uint8_t id = *fun[UI_MENU_GetCurrentMenuId()-MENU_F1SHRT];
 
+            gSubMenuSelection = id < ACTION_OPT_LEN ? id : ACTION_OPT_NONE;
+            break;
+        }
+
+        case MENU_F3SHRT:   // UV-K10 Pro blue side key
+        case MENU_F3LONG:
+        {
+            const uint8_t id = (UI_MENU_GetCurrentMenuId() == MENU_F3SHRT)
+                             ? gK10Key3ShortAction : gK10Key3LongAction;
             gSubMenuSelection = id < ACTION_OPT_LEN ? id : ACTION_OPT_NONE;
             break;
         }

@@ -2601,7 +2601,7 @@ static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         // locked: this block is also entered for the low battery popup, where
         // action keys must keep working as before
         const bool passActionKey = ((gSetting_set_lck & SET_LCK_ACTIONS) == 0 || !gEeprom.KEY_LOCK) &&
-                                   (Key == KEY_SIDE1 || Key == KEY_SIDE2 || (Key == KEY_MENU && bKeyHeld));
+                                   (Key == KEY_SIDE1 || Key == KEY_SIDE2 || Key == KEY_K10_SIDE3 || (Key == KEY_MENU && bKeyHeld));
 
         if (Key == KEY_F) { // function/key-lock key
             if (!bKeyPressed)

@@ -1,4 +1,5 @@
 /* Copyright 2026
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0.
  */
@@ -154,7 +155,9 @@ bool RXTX_LOG_IsEnabled(void)
            gEeprom.KEY_1_LONG_PRESS_ACTION  == ACTION_OPT_RXTX_LOG ||
            gEeprom.KEY_2_SHORT_PRESS_ACTION == ACTION_OPT_RXTX_LOG ||
            gEeprom.KEY_2_LONG_PRESS_ACTION  == ACTION_OPT_RXTX_LOG ||
-           gEeprom.KEY_M_LONG_PRESS_ACTION  == ACTION_OPT_RXTX_LOG;
+           gEeprom.KEY_M_LONG_PRESS_ACTION  == ACTION_OPT_RXTX_LOG ||
+           gK10Key3ShortAction              == ACTION_OPT_RXTX_LOG ||
+           gK10Key3LongAction               == ACTION_OPT_RXTX_LOG;
 }
 
 static void RXTX_LOG_ResetActiveSession(void)

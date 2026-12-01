@@ -297,6 +297,12 @@ gEeprom.FreqChannel[1]   = IS_FREQ_CHANNEL(Data16[5]) ? Data16[5] : (FREQ_CHANNE
     gEeprom.KEY_1_LONG_PRESS_ACTION      = (Data[2] < ACTION_OPT_LEN) ? Data[2] : ACTION_OPT_NONE;
     gEeprom.KEY_2_SHORT_PRESS_ACTION     = (Data[3] < ACTION_OPT_LEN) ? Data[3] : ACTION_OPT_SCAN;
     gEeprom.KEY_2_LONG_PRESS_ACTION      = (Data[4] < ACTION_OPT_LEN) ? Data[4] : ACTION_OPT_NONE;
+    {   // UV-K10 Pro blue side key
+        uint8_t k3[2];
+        PY25Q16_ReadBuffer(K10_KEY3_ADDR, k3, sizeof(k3));
+        gK10Key3ShortAction = (k3[0] < ACTION_OPT_LEN) ? k3[0] : ACTION_OPT_NONE;
+        gK10Key3LongAction  = (k3[1] < ACTION_OPT_LEN) ? k3[1] : ACTION_OPT_NONE;
+    }
     gEeprom.SCAN_RESUME_MODE             = (Data[5] < 105)            ? Data[5] : 14;
     gEeprom.AUTO_KEYPAD_LOCK             = (Data[6] < 41)             ? Data[6] : 0;
 #ifdef ENABLE_FEAT_F4HWN
@@ -946,6 +952,15 @@ void SETTINGS_SaveFM(void)
         PY25Q16_WriteBuffer(0x00A028, gFM_Channels, sizeof(gFM_Channels), false);
     }
 #endif
+
+uint8_t gK10Key3ShortAction;
+uint8_t gK10Key3LongAction;
+
+void SETTINGS_K10SaveKey3(void)
+{
+    const uint8_t k3[2] = { gK10Key3ShortAction, gK10Key3LongAction };
+    PY25Q16_WriteBuffer(K10_KEY3_ADDR, k3, sizeof(k3), false);
+}
 
 void SETTINGS_SaveVfoIndices(void)
 {

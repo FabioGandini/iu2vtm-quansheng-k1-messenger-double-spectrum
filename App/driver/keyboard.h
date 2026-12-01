@@ -48,9 +48,10 @@ enum KEY_Code_e {
     KEY_K10_AB,   // VFO A/B
     KEY_K10_VM,   // VFO/MEM
     KEY_K10_BAND, // BAND
+    KEY_K10_SIDE3, // blue side key (third side key, configurable: F3Shrt/F3Long)
 };
 
-#define KEY_IS_K10_ACTION(k) ((k) == KEY_K10_AB || (k) == KEY_K10_VM || (k) == KEY_K10_BAND)
+#define KEY_IS_K10_ACTION(k) ((k) == KEY_K10_AB || (k) == KEY_K10_VM || (k) == KEY_K10_BAND || (k) == KEY_K10_SIDE3)
 typedef enum KEY_Code_e KEY_Code_t;
 
 typedef enum {

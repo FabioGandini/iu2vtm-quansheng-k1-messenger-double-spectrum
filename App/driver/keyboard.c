@@ -224,7 +224,7 @@ static const uint8_t kStockCode[5][5] = {
 //   row PA8 : VFO A/B 0x0a, VFO/MEM 0x0b, BAND 0x10
 //   * 0x0e, # 0x0f, digits 0..9, side keys 0x18 / 0x17 / 0x19 (blue)
 // RIGHT = UP (increases the frequency), LEFT = DOWN, # = F.
-// VFO A/B, VFO/MEM, BAND and the blue key have no UV-K1 key yet.
+// VFO A/B, VFO/MEM, BAND and the blue key (third side key) are K10-only keys.
 // Build with K10_KEYPAD_DIAG to re-identify keys: every non-digit key then
 // types a distinct digit instead.
 static KEY_Code_t K10_StockToKey(uint8_t code)
@@ -257,7 +257,8 @@ static KEY_Code_t K10_StockToKey(uint8_t code)
 #endif
         case 0x18: return KEY_SIDE1;
         case 0x17: return KEY_SIDE2;
-        default:   return KEY_INVALID;  // blue side key (0x19): TODO
+        case 0x19: return KEY_K10_SIDE3;   // blue side key
+        default:   return KEY_INVALID;
     }
 }
 
