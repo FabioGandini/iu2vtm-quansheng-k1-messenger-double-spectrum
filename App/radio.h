@@ -37,12 +37,8 @@
 #define K10_CAL_SQUELCH   0x020000u
 #define K10_CAL_SHIFT     (0x0200A8u - 0x0100D0u)   // F4HWN 0x100D0.. -> K10
 
-// TX stays inhibited until the K10 RF path (TX/RX switching, PA enables) is
-// checked: the calibration alone does not prove the UV-K1 TX sequence is safe.
-// Build with -DK10_TX_TEST to lift it for a bench test (dummy load / wattmeter).
-//#ifndef K10_TX_TEST
-//#define K10_TX_INHIBIT
-//#endif
+// TX inhibit for bench work: build with -DK10_TX_INHIBIT to refuse every
+// transmission (RF path validated on 01/12/2026, enabled by default).
 
 enum {
     RADIO_CHANNEL_UP   = 0x01u,
