@@ -41,6 +41,13 @@
 // on or PTT is pressed (escape hatch to the bootloader/SWD window).
 void K10_MainPowerOff(void)
 {
+    // Commit a VFO change still waiting for its 20 ms save countdown.
+    if (gVfoStateChanged)
+    {
+        gScheduleVfoSave = true;
+        SETTINGS_SaveVfoIndicesFlush();
+    }
+
     BACKLIGHT_TurnOff();
     BACKLIGHT_K10_HardOff();
     LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_6);   // audio PA off

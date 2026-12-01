@@ -154,9 +154,21 @@ void Main(void)
 
     // K10: the external SPI flash starts with the stock codeplug, which F4HWN
     // reads as garbage. Write clean F4HWN defaults ONCE, on the first boot of
-    // this firmware version; saved channels and settings then survive reboots.
+    // this firmware version. The factory reset erases the whole 0xA000 sector,
+    // including the version string SETTINGS_InitEEPROM just wrote at 0xA160,
+    // so write it back afterwards (otherwise every boot looked like the first
+    // one and wiped VFOs, channels and settings), then reboot to load the
+    // fresh defaults like the menu reset does.
     if (k10FirstBoot)
+    {
         SETTINGS_FactoryReset(true);
+
+        char newVersion[16] = {0};
+        strncpy(newVersion, VERSION_STRING_2, sizeof(newVersion));
+        PY25Q16_WriteBuffer(0x00A160, newVersion, sizeof(newVersion), false);
+
+        NVIC_SystemReset();
+    }
 
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     RXTX_LOG_Init();
