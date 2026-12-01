@@ -1,5 +1,6 @@
 /* Copyright 2026 Armel F4HWN
  * https://github.com/armel
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -296,6 +297,8 @@ static void onShort(uint8_t key)
         case APP_KEY_DOWN: upDown(A->nav_dir(key)); break;
         case APP_KEY_STAR: startManual(+1); break;
         case APP_KEY_MENU: menu(); break;
+        case APP_KEY_K10_BAND: cycleBand(); break;   /* UV-K10 Pro BAND key    */
+        case APP_KEY_K10_VM:   toggleMr();  break;   /* UV-K10 Pro VFO/MEM key */
         case APP_KEY_EXIT:
             if(g.inIdx) g.inIdx--;
             else if(g.askSave||g.askDelete) g.askSave=g.askDelete=false;

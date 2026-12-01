@@ -1,5 +1,6 @@
 /* Copyright 2026 Armel F4HWN
  * https://github.com/armel
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -100,6 +101,11 @@ enum {
     APP_KEY_SIDE2   = 17,
     APP_KEY_SIDE1   = 18,
     APP_KEY_INVALID = 19,
+    /* UV-K10 Pro only (after KEY_INVALID, never sent by a UV-K1/K5): */
+    APP_KEY_K10_AB    = 20,  /* VFO A/B                                  */
+    APP_KEY_K10_VM    = 21,  /* VFO/MEM                                  */
+    APP_KEY_K10_BAND  = 22,  /* BAND                                     */
+    APP_KEY_K10_SIDE3 = 23,  /* blue side key                            */
     APP_KEY_SAVER   = 0xFD, /* virtual: saver active, skip this app frame       */
     APP_KEY_WAKE    = 0xFE, /* virtual: saver dismissed, redraw without action */
 };
