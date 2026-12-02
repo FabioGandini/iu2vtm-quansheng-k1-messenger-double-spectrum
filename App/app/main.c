@@ -984,9 +984,7 @@ static void MAIN_Key_STAR(bool bKeyPressed, bool bKeyHeld)
 
 static void MAIN_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
 {
-    if (!gEeprom.SET_NAV) {
-        Direction = -Direction;
-    }
+    Direction = -Direction;  // fixed UV-K1 LEFT/RIGHT navigation
 
 #ifdef ENABLE_FEAT_F4HWN // Set Squelch F + UP or Down
     if(gWasFKeyPressed) {

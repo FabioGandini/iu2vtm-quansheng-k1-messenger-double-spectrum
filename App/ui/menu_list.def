@@ -169,7 +169,6 @@
 #endif
     MENU_ITEM("BatCal",      MENU_BATCAL        ) // battery voltage calibration
     MENU_ITEM("BatTyp",      MENU_BATTYP        ) // battery type (UV-K10 Pro: K10 packs only)
-    MENU_ITEM("SetNav",      MENU_SET_NAV       ) // set navigation (LEFT / RIGHT or UP / DOWN)
     MENU_ITEM("Reset",       MENU_RESET         ) // might be better to move this to the hidden menu items ?
 
     // Always placed last in the All view by UI_MENU_BuildView().

@@ -264,12 +264,6 @@ const char gSubMenu_BATTYP[][11] FW_ASSET =
     "2600 K10"      // BATTERY_TYPE_BP1826SA_2600_K10 (UV-K10 Pro BP1826SA)
 };
 
-const char gSubMenu_SET_NAV[][17] FW_ASSET =
-{
-    "LEFT\nRIGHT\nUV-K1",
-    "UP\nDOWN\nUV-K5(8)",
-};
-
 #ifndef ENABLE_FEAT_F4HWN
 const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
 {
@@ -534,7 +528,7 @@ static const uint8_t CatAudio[]   = {
 };
 static const uint8_t CatRadio[]   = { MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR };
 static const uint8_t CatDtmf[]    = { MENU_UPCODE, MENU_DWCODE, MENU_D_ST, MENU_D_PRE, MENU_D_LIVE_DEC };
-static const uint8_t CatService[] = { MENU_F_LOCK, MENU_350EN, MENU_BATCAL, MENU_BATTYP, MENU_SET_NAV, MENU_RESET };
+static const uint8_t CatService[] = { MENU_F_LOCK, MENU_350EN, MENU_BATCAL, MENU_BATTYP, MENU_RESET };
 
 typedef struct { const uint8_t *ids; uint8_t len; } cat_list_t;
 
@@ -1646,10 +1640,6 @@ void UI_DisplayMenu(void)
             UI_MENU_DrawRgbEditor();
             already_printed = true;
             break;
-
-        case MENU_SET_NAV:
-            MENU_SET_CHOICES(gSubMenu_SET_NAV);
-            goto copy_menu_choice;
 
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
         case MENU_SET_CFG:

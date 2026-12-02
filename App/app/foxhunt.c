@@ -614,14 +614,12 @@ static void FOXHUNT_AttCycle(int8_t dir)
     FOXHUNT_RebaseMeasurements();
 }
 
-// Convert the two navigation keys into the same semantic value direction used
-// by the resident menus and by the overlay FoxHunt app:
-//   UV-K5 UP/DOWN    -> +1/-1
-//   UV-K1 LEFT/RIGHT -> -1/+1
+// Convert the fixed UV-K1 LEFT/RIGHT layout into the semantic value direction
+// used by the resident menus and by the overlay FoxHunt app.
 static int8_t FOXHUNT_NavDirection(KEY_Code_t key)
 {
     int8_t direction = (key == KEY_UP) ? 1 : -1;
-    return gEeprom.SET_NAV ? direction : -direction;
+    return -direction;
 }
 
 // Fox identifier: MOE -> MOI -> MOS -> MOH -> MO5 -> MO -> CALL (F reverses).
@@ -784,7 +782,7 @@ static void FOXHUNT_HandleKeys(void)
             break;
         case KEY_UP:
         case KEY_DOWN:
-            // Follow SetNav: UP/DOWN on K5, LEFT/RIGHT on K1.
+            // Fixed UV-K1 LEFT/RIGHT navigation.
             FOXHUNT_AttCycle(FOXHUNT_NavDirection(kbd.current));
             break;
         case KEY_MENU:

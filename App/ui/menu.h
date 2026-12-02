@@ -149,7 +149,6 @@ enum
     #ifdef ENABLE_NOAA
         MENU_NOAA_S,
     #endif
-    MENU_SET_NAV,
     #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
         MENU_SET_CFG,
     #endif
@@ -271,7 +270,6 @@ extern const char            gSubMenu_F_LOCK[F_LOCK_LEN][25];
 extern const char            gSubMenu_RX_TX[4][6];
 extern const char            gSubMenu_BAT_TXT[3][8];
 extern const char            gSubMenu_BATTYP[BATTERY_TYPE_UNKNOWN][11];
-extern const char            gSubMenu_SET_NAV[2][17];
 
 #ifndef ENABLE_FEAT_F4HWN
     extern const char        gSubMenu_SCRAMBLER[11][7];

@@ -604,14 +604,14 @@ static void WriteEnable()
     CS_Release();
 }
 
-// UV-K10 Pro: hard write protection of all factory calibration sectors, so the
+// UV-K10 Pro: hard write protection of the factory calibration sector, so the
 // stock firmware always finds it intact. Applied here, at the last step before
 // the SPI opcode is sent, so no caller (settings, multiboot, overlay apps, RX/TX
 // log, raw-flash protocol) can erase or program it. Security registers (their
 // own address space and opcodes) are not concerned.
 #define K10_CAL_SECTOR      0x00020000u
 #define K10_CAL_SECTOR_SIZE 0x00001000u
-#define K10_CAL_SECTOR_SPAN 0x00003000u
+#define K10_CAL_SECTOR_SPAN 0x00001000u
 
 static inline bool K10_CalTouched(uint32_t Addr, uint32_t Size)
 {

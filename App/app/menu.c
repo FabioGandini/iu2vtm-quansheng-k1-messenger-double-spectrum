@@ -2246,12 +2246,7 @@ static void MENU_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
             gInputBoxIndex = 0;
             gBeepToPlay = BEEP_1KHZ_60MS_OPTIONAL;
         }
-#ifdef ENABLE_FEAT_F4HWN
-        if (!gEeprom.SET_NAV)
-            Direction = -Direction;
-#else
         Direction = -Direction;
-#endif
         gScanMixEditorCursor = NUMBER_AddWithWraparound(gScanMixEditorCursor,
                                                         Direction,
                                                         0,
@@ -2279,7 +2274,7 @@ static void MENU_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
     {
         // The K10 reports physical LEFT as KEY_UP and RIGHT as KEY_DOWN.
         // RGB gauges are horizontal: LEFT must decrease and RIGHT increase,
-        // independently of the vertical-navigation SetNav preference.
+        // independently of the fixed vertical menu direction.
         gRgbMenuValues[gRgbMenuChannel] = (uint8_t)NUMBER_AddWithWraparound(
             gRgbMenuValues[gRgbMenuChannel], -Direction, 0, 255);
         gSubMenuSelection = gRgbMenuValues[gRgbMenuChannel];
@@ -2288,7 +2283,7 @@ static void MENU_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
         return;
     }
 
-    if (!gEeprom.SET_NAV && gIsInSubMenu) {
+    if (gIsInSubMenu) {
         Direction = -Direction;
     }
 

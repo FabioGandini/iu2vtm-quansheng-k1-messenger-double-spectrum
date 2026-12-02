@@ -23,9 +23,6 @@ MENU_SETTING(MENU_D_RSP, gEeprom.DTMF_DECODE_RESPONSE, 0, ARRAY_SIZE(gSubMenu_D_
 #if defined(ENABLE_DTMF_CALLING)
 MENU_SETTING(MENU_D_HOLD, gEeprom.DTMF_auto_reset_time, 5, 60)
 #endif
-#if defined(ENABLE_FEAT_F4HWN)
-MENU_SETTING(MENU_SET_NAV, gEeprom.SET_NAV, 0, 1)
-#endif
 #if defined(ENABLE_FEAT_F4HWN_SLEEP)
 MENU_SETTING(MENU_SET_OFF, gSetting_set_off, 0, 120)
 #endif

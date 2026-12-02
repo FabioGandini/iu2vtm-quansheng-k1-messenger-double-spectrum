@@ -1169,9 +1169,7 @@ static void AIRCOPY_Key_UP_DOWN(int8_t Direction)
 #endif
     const uint8_t selectionCount = lastIndex + 1u;
 
-    if (!gEeprom.SET_NAV) {
-        Direction = -Direction;
-    }
+    Direction = -Direction;  // fixed UV-K1 LEFT/RIGHT navigation
 
     switch(Direction)
     {

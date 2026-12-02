@@ -32,7 +32,7 @@
 #endif
 #include "ui/ui.h"
 
-#define RXTX_LOG_FLASH_BASE          0x218000u   // UV-K10 Pro: UV-K1 0x018000 + 0x200000
+#define RXTX_LOG_FLASH_BASE          0x201000u   // UV-K10 Pro compact external-flash map
 #define RXTX_LOG_FLASH_SECTOR_SIZE   0x1000u
 #define RXTX_LOG_FLASH_SECTOR_COUNT  8u
 #define RXTX_LOG_FLASH_SIZE          (RXTX_LOG_FLASH_SECTOR_SIZE * RXTX_LOG_FLASH_SECTOR_COUNT)
@@ -85,7 +85,7 @@ typedef struct __attribute__((packed)) {
 static_assert(sizeof(RXTX_LogFlashEntry_t) == 32);
 static_assert(offsetof(RXTX_LogFlashEntry_t, sequence) % 4 == 0);
 static_assert((RXTX_LOG_FLASH_BASE % RXTX_LOG_FLASH_SECTOR_SIZE) == 0);
-static_assert(RXTX_LOG_FLASH_END == 0x220000u);
+static_assert(RXTX_LOG_FLASH_END == 0x209000u);
 static_assert(RXTX_LOG_VIEW_ANCHOR_COUNT <= 32);
 
 #define RXTX_LOG_ENTRY_COPY_SIZE offsetof(RXTX_LogFlashEntry_t, pad)

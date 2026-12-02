@@ -87,7 +87,7 @@ void SETTINGS_InitEEPROM(void)
             configByte[4] &= (uint8_t)~0x01;  // KEY_LOCK = 0
             configByte[4] &= (uint8_t)~0x02;  // MENU_LOCK = 0
             configByte[4] &= (uint8_t)~0x3C;  // SET_KEY = 0
-            //configByte[4] &= (uint8_t)~0x40;  // SET_NAV = 0
+            configByte[4] &= (uint8_t)~0x40;  // legacy SET_NAV bit: fixed K1 layout
 
             PY25Q16_WriteBuffer(0x00A000, configByte, sizeof(configByte), false);
 
@@ -187,7 +187,6 @@ void SETTINGS_InitEEPROM(void)
         gEeprom.NOAA_AUTO_SCAN   = (Data[3] <  2) ? Data[3] : false;
     #endif
     gEeprom.KEY_LOCK = (Data[4] & 0x01) != 0;
-    gEeprom.SET_NAV = (Data[4] & 0x40) != 0;
     #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
         {
             // An erased config byte (0xFF, e.g. written by a non-RescueOps build)
@@ -895,12 +894,12 @@ void SETTINGS_FactoryReset(bool bIsAll)
         PY25Q16_SectorErase(0x00A000);
     }
 
-    // Reset navigation in every edition and lock controls in RescueOps editions.
+    // Reset the legacy navigation bit and lock controls in RescueOps editions.
     uint8_t Data8[0x10];
     PY25Q16_ReadBuffer(0x00A000, Data8, sizeof(Data8));
 
-    // SET_NAV to false
-    Data8[4] &= (uint8_t)~0x40;  // Clear bit 6 (SET_NAV) for UV-K1 by default
+    // Navigation is permanently the UV-K1 layout; bit 6 is now reserved.
+    Data8[4] &= (uint8_t)~0x40;
 
     // MENU_LOCK, KEY_LOCK and SET_KEY to 0 in every edition: the sector was
     // just erased (0xFF), and a build without RescueOps would otherwise leave
@@ -919,7 +918,6 @@ void SETTINGS_FactoryReset(bool bIsAll)
     PY25Q16_WriteBuffer(0x00A000, Data8, sizeof(Data8), false);
 
     // Keep RAM consistent with the persisted defaults.
-    gEeprom.SET_NAV = false;
     #ifdef ENABLE_FEAT_F4HWN_SET_FNT
         if (bIsAll)
             gSetting_set_fnt = FONT_VARIANT_DEFAULT;
@@ -1061,15 +1059,13 @@ void SETTINGS_SaveSettings(void)
         State[4] =
             (gEeprom.KEY_LOCK        ? 0x01 : 0) |
             (gEeprom.MENU_LOCK       ? 0x02 : 0) |
-            ((gEeprom.SET_KEY & 0x0F) << 2)      |
-            (gEeprom.SET_NAV  ? 0x40 : 0);
+            ((gEeprom.SET_KEY & 0x0F) << 2);
     #else
-        // A non-RescueOps preset owns KEY_LOCK and SET_NAV. Preserve the
-        // RescueOps-only MENU_LOCK and SET_KEY fields plus the reserved bit.
+        // A non-RescueOps preset owns KEY_LOCK. Preserve the RescueOps-only
+        // MENU_LOCK and SET_KEY fields plus bit 7; clear legacy SET_NAV bit 6.
         PY25Q16_ReadBuffer(0x00A004, &State[4], 1);
         State[4] = (State[4] & 0xBEu) |
-                   (gEeprom.KEY_LOCK ? 0x01u : 0u) |
-                   (gEeprom.SET_NAV ? 0x40u : 0u);
+                   (gEeprom.KEY_LOCK ? 0x01u : 0u);
     #endif
 
     #ifdef ENABLE_VOX

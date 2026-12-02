@@ -35,7 +35,7 @@ void PY25Q16_ReadBufferPhysical(uint32_t Address, void *pBuffer, uint32_t Size);
 #if defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_AIRCOPY_FLASH)
 /* Full external-flash access by TRUE physical address, bypassing the active
  * config-bank mapping (BankMap) and the sector cache. Backs the host
- * dump/restore UART commands and cable AirCopy, so the whole 2 MiB image can be
+ * dump/restore UART commands and cable AirCopy, so the whole chip image can be
  * captured and every non-calibration sector can be rewritten regardless of
  * which config bank is currently selected. Callers protect calibration. */
 
@@ -45,10 +45,10 @@ void PY25Q16_ReadBufferPhysical(uint32_t Address, void *pBuffer, uint32_t Size);
 /* Physical erase granularity exposed by the raw host protocol. */
 #define PY25Q16_SECTOR_SIZE 0x00001000u
 
-/* UV-K10 Pro RFPARA occupies 0x2200 bytes and touches three erase sectors. */
+/* UV-K10 Pro RFPARA is preserved as one complete 4 KiB erase sector. */
 #define PY25Q16_CALIBRATION_SECTOR_BASE 0x00020000u
-#define PY25Q16_CALIBRATION_SIZE        0x00002200u
-#define PY25Q16_CALIBRATION_SECTOR_SPAN 0x00003000u
+#define PY25Q16_CALIBRATION_SIZE        0x00001000u
+#define PY25Q16_CALIBRATION_SECTOR_SPAN 0x00001000u
 
 /* Largest raw transfer accepted by one host command. */
 #define PY25Q16_RAW_CHUNK_SIZE 128u

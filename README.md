@@ -284,7 +284,7 @@ To write your own app and share it through UV Studio's Community tab, see
 - Smooth backlight fading.
 - Manual backlight controls for quickly switching between minimum and maximum brightness.
 - Configurable contrast and inverted-display mode.
-- Configurable navigation layout for the different radio models.
+- UV-K1-style LEFT/RIGHT navigation throughout the firmware.
 - Improved power-on message and optional startup logo.
 - System-information pages for:
   - firmware version and build information,
@@ -413,7 +413,6 @@ the receiving radio must be restarted after a successful Flash clone.
   - `SetNFM`: narrow-FM bandwidth,
   - `SetVol`: RX audio volume,
   - `SetScn`: scan mode,
-  - `SetNav`: radio-specific navigation layout,
   - `SetCfg`: apply another Multiconfig bank without restarting.
 - Improved `PonMsg`, `BackLt`, `TxTOut`, `ScnRev` and `KeyLck` menus.
 - Full VFO state restoration with a long press on `EXIT`.

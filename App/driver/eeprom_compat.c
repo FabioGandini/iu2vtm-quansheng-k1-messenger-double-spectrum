@@ -77,11 +77,11 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
 
     // UV-K10 Pro: the factory calibration is the stock sector 0x020000 (0x010000
     // holds the stock VFOs). Keep this historical 512-byte read window for old
-    // tools only. UV Studio uses the dedicated 0x2200-byte RFPARA protocol;
+    // tools only. UV Studio uses the dedicated 4 KiB RFPARA protocol;
     // writes through EEPROM remain refused by the SPI driver guard.
     _MK_MAPPING(0x020000, 0x00B000, 0x00B200),
 
-    _MK_MAPPING(0x211000, 0x00C000, 0x00D000),  // Boot Logo sector (4 KB), UV-K10 Pro: + 0x200000:
+    _MK_MAPPING(0x200000, 0x00C000, 0x00D000),  // Boot Logo sector (4 KB), UV-K10 Pro compact map
                                                 // [0x00..0x07] 8-byte header (reserved)
                                                 // [0x08..0x407] 128x64 monochrome bitmap, 1024 Bytes
                                                 // ST7565-native: 8 pages * 128 columns, column-major LSB-top
@@ -89,7 +89,7 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
     // Not mapped, for documentation only (the EEPROM API uses 16-bit
     // addresses and could not reach a 32 KB window anyway):
     //
-    // 0x218000 -> 0x220000 (UV-K10 Pro, + 0x200000): RX/TX append-only log * 32 KB / 8 sectors
+    // 0x201000 -> 0x209000 (UV-K10 Pro): RX/TX append-only log * 32 KB / 8 sectors
     //                       (ENABLE_FEAT_F4HWN_RXTX_LOG, accessed directly
     //                       by app/rxtx_log.c, not through this layer)
 };

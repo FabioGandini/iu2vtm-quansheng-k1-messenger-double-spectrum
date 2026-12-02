@@ -91,11 +91,11 @@ _Static_assert(APP_ASSET_MAX <= APP_OVERLAY_MAX,
                "assets are CRC-checked through the overlay buffer");
 _Static_assert(APP_SCREEN_SAVE_LEN == sizeof(gStatusLine) + sizeof(gFrameBuffer),
                "the saved screen is the status line plus the frame buffer");
-_Static_assert(APP_SLOT_BASE(APP_SLOT_COUNT) <= 0x003DE000u,   // K10: +2 MiB
-               "overlay app slots overlap the Sonic 4K reserve");
+_Static_assert(APP_SLOT_BASE(APP_SLOT_COUNT) <= 0x003EC000u,
+               "overlay app slots overlap the firmware assets");
 #ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
-/* The app region may grow up to 100 slots; the firmware asset zones follow. */
-#define APP_SLOT_CEILING 100u
+/* The K10 app region uses its full 128-slot capacity; firmware assets follow. */
+#define APP_SLOT_CEILING 128u
 _Static_assert(APP_SLOT_COUNT <= APP_SLOT_CEILING &&
                APP_SLOT_BASE(APP_SLOT_CEILING) <= MB_ASSET_REGION_BASE,
                "overlay app slots overlap the firmware assets");
@@ -373,7 +373,7 @@ static int8_t  app_nav_dir(uint8_t key)
     else
         return 0;
 
-    return gEeprom.SET_NAV ? direction : -direction;
+    return -direction;  // fixed UV-K1 LEFT/RIGHT navigation
 }
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_INFO
@@ -766,8 +766,8 @@ _Static_assert(APP_CFG_OFFSET + APP_CONFIG_LOCAL_MAX <= APP_CFG_OWNER &&
  * length and bytes of the config it staged (0: none yet), 16-bit CRC of all
  * that. One is written at a launch, after each config change, and once the
  * loader has committed after the app; APP_ResumeOverlay reads the last one.
- * A launch by a hand-off logs the slot with APP_JOURNAL_HANDOFF and, instead
- * of a config, the sender's slot and the message, given back on a resume.
+ * A launch by a hand-off sets APP_JOURNAL_HANDOFF in the length byte and,
+ * instead of a config, stores the sender's slot and message for a resume.
  * The log only grows. It is never erased while an app runs: a power loss
  * during the erase (40-300 ms) or before the next record would lose the run's
  * state. A launch erases it first when less than APP_JOURNAL_RESERVE bytes
@@ -777,14 +777,18 @@ _Static_assert(APP_CFG_OFFSET + APP_CONFIG_LOCAL_MAX <= APP_CFG_OWNER &&
 #define APP_JOURNAL_BASE     PY25Q16_SECURITY_ADDR(1)
 #define APP_JOURNAL_MAGIC    0x314A5352u   /* "RSJ1", little endian */
 #define APP_JOURNAL_IDLE     0xFEu
-#define APP_JOURNAL_HANDOFF  0x40u         /* slot 0..63 | this: a hand-off launch */
-_Static_assert(APP_SLOT_COUNT <= APP_JOURNAL_HANDOFF, "a slot must fit below the hand-off flag");
+#define APP_JOURNAL_HANDOFF  0x80u         /* high bit of the stored length */
+#define APP_JOURNAL_LEN_MASK 0x7Fu
+_Static_assert(APP_SLOT_COUNT <= 128u, "a slot must fit in seven bits");
+_Static_assert(APP_CONFIG_PROXY_MAX <= APP_JOURNAL_LEN_MASK,
+               "journal length must leave one flag bit");
 #define APP_JOURNAL_RESERVE  512u    /* 25 configs of 16 B, 4 of 117 B */
 #define APP_JOURNAL_GAP_10MS 200u    /* 2 s */
 
 /* Append a record with len bytes of data, erasing the register first when it
  * would leave less than reserve bytes, and signing a blank register. */
-static void app_journal_write(uint8_t slot, const uint8_t *data, uint8_t len, uint16_t reserve)
+static void app_journal_write(uint8_t slot, const uint8_t *data, uint8_t len,
+                              uint16_t reserve, bool handoff)
 {
     if (!app_state.journal_ready)
         return;
@@ -802,7 +806,7 @@ static void app_journal_write(uint8_t slot, const uint8_t *data, uint8_t len, ui
     }
 
     rec[0] = slot;
-    rec[1] = len;
+    rec[1] = (uint8_t)(len | (handoff ? APP_JOURNAL_HANDOFF : 0u));
     memcpy(rec + 2u, data, len);
     const uint16_t crc = (uint16_t)MB_Crc32Bytes(rec, 2u + len);
     memcpy(rec + 2u + len, &crc, sizeof(crc));
@@ -825,7 +829,7 @@ static void app_journal_config(void)
     if (app_state.journal_off + 4u + app_state.cfg_len > PY25Q16_SECURITY_SIZE)
         return;   /* full: never erased under an app, the rest is kept on EXIT */
     app_state.journal_tick = now;
-    app_journal_write(app_state.run_slot, app_state.cfg_buf, app_state.cfg_len, 0u);
+    app_journal_write(app_state.run_slot, app_state.cfg_buf, app_state.cfg_len, 0u, false);
 }
 
 /* ---- API level 2: time, randomness, read-only assets ---- */
@@ -1651,8 +1655,8 @@ static uint8_t app_launch(uint8_t slot)
      * hand-off launch with its sender and message, for a resume. */
     app_state.journal_pending = false;
     const uint8_t sent = app_state.handoff_unread ? (uint8_t)(1u + app_state.handoff_len) : 0u;
-    app_journal_write(sent ? (uint8_t)(slot | APP_JOURNAL_HANDOFF) : slot,
-                      &app_state.handoff_from, sent, APP_JOURNAL_RESERVE);
+    app_journal_write(slot, &app_state.handoff_from, sent,
+                      APP_JOURNAL_RESERVE, sent != 0u);
 
     app_state.allow_screen_saver = (h.flags & APP_FLAG_SCREEN_SAVER) != 0;
     app_state.screen_saver_wake = false;
@@ -1730,7 +1734,7 @@ static uint8_t app_launch(uint8_t slot)
     }
 #endif
     /* Everything is committed: nothing left to resume. */
-    app_journal_write(APP_JOURNAL_IDLE, app_state.cfg_buf, 0u, 0u);
+    app_journal_write(APP_JOURNAL_IDLE, app_state.cfg_buf, 0u, 0u, false);
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     RXTX_LOG_Resume();
 #endif
@@ -1823,9 +1827,11 @@ uint8_t APP_ResumeOverlay(void)
         const uint16_t left = PY25Q16_SECURITY_SIZE - off;
         PY25Q16_Security(PY25Q16_SEC_READ, APP_JOURNAL_BASE + off, rec,
                          left < sizeof(rec) ? left : sizeof(rec));
-        const uint8_t len = rec[1];
-        if (rec[0] == 0xFFu && len == 0xFFu)
+        const uint8_t stored_len = rec[1];
+        if (rec[0] == 0xFFu && stored_len == 0xFFu)
             break;                                  /* end of the log */
+        const bool handoff_record = (stored_len & APP_JOURNAL_HANDOFF) != 0u;
+        const uint8_t len = stored_len & APP_JOURNAL_LEN_MASK;
         bool torn = len > APP_CONFIG_PROXY_MAX || 4u + len > left;
         if (!torn) {
             uint16_t crc;
@@ -1837,9 +1843,9 @@ uint8_t APP_ResumeOverlay(void)
             break;
         }
         off += 4u + len;
-        if ((rec[0] & 0xC0u) == APP_JOURNAL_HANDOFF) {   /* a hand-off launch */
+        if (handoff_record) {                            /* a hand-off launch */
             const uint8_t n = len <= 1u + APP_HANDOFF_MAX ? len : 1u + APP_HANDOFF_MAX;
-            slot = rec[0] & 0x3Fu;
+            slot = rec[0];
             hand = (uint8_t)(slot + 1u);
             app_state.cfg_len = 0;
             memcpy(&app_state.handoff_from, rec + 2u, n);    /* sender, message */
@@ -1870,7 +1876,7 @@ uint8_t APP_ResumeOverlay(void)
         PY25Q16_InvalidateCache();
         app_cfg_commit(slot, h.name);
     }
-    app_journal_write(APP_JOURNAL_IDLE, app_state.cfg_buf, 0u, 0u);
+    app_journal_write(APP_JOURNAL_IDLE, app_state.cfg_buf, 0u, 0u, false);
     if (!valid)
         return 0xFFu;
     app_state.handoff_resume = hand;

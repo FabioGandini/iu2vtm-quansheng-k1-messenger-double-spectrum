@@ -603,7 +603,7 @@ static bool mb_ext_wait_wip(void)
     return false;
 }
 
-/* Generic writers never touch any of the three erase sectors occupied by
+/* Generic writers never touch the erase sector occupied by
  * RFPARA. Only the private, journalled recovery copier may lift this guard. */
 static bool mb_k10_cal_commit_active;
 
@@ -681,10 +681,16 @@ static bool mb_ext_program(uint32_t addr, const uint8_t *data, uint32_t len)
 }
 
 /* Power-loss recovery journal for K10 RFPARA restore. The marker is written
- * only after the staged 0x3000-byte image has been verified. A valid marker
+ * only after the staged 0x1000-byte image has been verified. A valid marker
  * therefore always points to a complete recovery source. */
 #define MB_K10_CAL_MARKER_MAGIC   0x314C4143u /* "CAL1" */
 #define MB_K10_CAL_MARKER_VERSION 1u
+
+_Static_assert(MB_K10_CAL_SIZE == MB_K10_CAL_SECTOR_SPAN,
+               "K10 calibration backup must cover one complete sector");
+_Static_assert(MB_K10_CAL_MARKER_BASE ==
+               MB_K10_CAL_STAGE_BASE + MB_K10_CAL_SECTOR_SPAN,
+               "K10 calibration marker must follow the staged sector");
 
 typedef struct {
     uint32_t magic;
@@ -813,7 +819,6 @@ uint8_t MB_K10CalibrationStageWrite(uint32_t offset, const uint8_t *data, uint16
 
 uint8_t MB_K10CalibrationCommit(uint32_t expected_crc, uint32_t *out_crc)
 {
-    uint8_t chunk[128];
     uint32_t crc;
     uint8_t status;
     mb_k10_cal_marker_t marker;
@@ -823,17 +828,6 @@ uint8_t MB_K10CalibrationCommit(uint32_t expected_crc, uint32_t *out_crc)
     status = mb_k10_cal_crc(MB_K10_CAL_STAGE_BASE, MB_K10_CAL_SIZE, &crc);
     if (status != MB_OK || crc != expected_crc)
         return status != MB_OK ? status : MB_ERR_CRC;
-
-    /* Complete the staged image with the untouched tail of the third sector. */
-    for (uint32_t off = MB_K10_CAL_SIZE; off < MB_K10_CAL_SECTOR_SPAN;
-         off += sizeof(chunk))
-    {
-        uint32_t len = MB_K10_CAL_SECTOR_SPAN - off;
-        if (len > sizeof(chunk)) len = sizeof(chunk);
-        mb_ext_read(MB_K10_CAL_BASE + off, chunk, len);
-        if (mb_spi_err || !mb_ext_program(MB_K10_CAL_STAGE_BASE + off, chunk, len))
-            return MB_ERR_SPI;
-    }
 
     status = mb_k10_cal_crc(MB_K10_CAL_STAGE_BASE,
                             MB_K10_CAL_SECTOR_SPAN, &crc);
@@ -1025,8 +1019,8 @@ _Static_assert(sizeof(fw_assets_header_t) == MB_ASSET_HEADER_SIZE,
 _Static_assert((MB_ASSET_REGION_BASE % MB_EXT_SECTOR) == 0u &&
                (MB_ASSET_SLOT_SIZE % MB_EXT_SECTOR) == 0u,
                "asset zones must be whole 4 KiB sectors");
-_Static_assert(MB_ASSET_REGION_BASE + MB_SLOT_COUNT * MB_ASSET_SLOT_SIZE <= 0x003DE000u,   // K10: +2 MiB
-               "asset zones must end below the Sonic 4K reserve");
+_Static_assert(MB_ASSET_REGION_BASE + MB_SLOT_COUNT * MB_ASSET_SLOT_SIZE == 0x00400000u,
+               "asset zones must end at the external flash boundary");
 
 static uint32_t mb_asset_base(uint8_t slot)
 {

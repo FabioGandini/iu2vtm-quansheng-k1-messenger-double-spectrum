@@ -88,7 +88,7 @@
 
 #define MS(x)       ((x) * 48000u)     /* cycles at 48 MHz */
 #define LEAD_IN     1000u  /* ms of 1900 Hz before the VIS: squelch, repeater */
-#define LOGO_ADDR   0x211008u  /* UV-K10 Pro: + 0x200000 */  /* ui/welcome.c LOGO_BITMAP_ADDR: 8 pages x 128 */
+#define LOGO_ADDR   0x200008u  /* UV-K10 Pro compact map */  /* ui/welcome.c LOGO_BITMAP_ADDR: 8 pages x 128 */
 
 /* ---- receiver (test/model.py, samples at 9.6 kHz) ---- */
 #define BP_B0       21424  /* APRS RX's band-pass, Q14, 4x its gain           */
