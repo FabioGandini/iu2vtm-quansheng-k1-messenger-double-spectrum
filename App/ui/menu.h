@@ -170,7 +170,9 @@ enum
 #endif
     // UV-K10 Pro blue side key. Appended so the other menu ids keep their values.
     MENU_F3SHRT,
-    MENU_F3LONG
+    MENU_F3LONG,
+    // UV-K10 Pro RGB backlight. Kept last so existing menu ids stay stable.
+    MENU_SET_RGB
 };
 
 #ifdef ENABLE_FEAT_F4HWN_MENU_CAT

@@ -1725,9 +1725,31 @@ void CheckKeys(void)
     const bool serialConfigInProgress = SerialConfigInProgress();
 
 #ifdef ENABLE_FEAT_F4HWN
-    const bool isPressed = GPIO_IsPttPressed() && !serialConfigInProgress;
+    const bool pttPhysicallyPressed = GPIO_IsPttPressed();
+    const bool isPressed = pttPhysicallyPressed && !serialConfigInProgress;
 #else
-    const bool isPressed = !GPIO_CheckBit(&GPIOC->DATA, GPIOC_PIN_PTT) && !serialConfigInProgress;
+    const bool pttPhysicallyPressed = !GPIO_CheckBit(&GPIOC->DATA, GPIOC_PIN_PTT);
+    const bool isPressed = pttPhysicallyPressed && !serialConfigInProgress;
+#endif
+
+#if defined(BOARD_UV_K10_PRO) && defined(K10_NO_LOW_BATTERY)
+    /* The K10 knob does not reset the MCU. Do not wait for the four-sample,
+     * 500 ms battery average to notice that the switched rail is off: a
+     * physical PTT press in that state is the K1-style bootloader gesture. */
+    if (pttPhysicallyPressed)
+    {
+        uint16_t voltage, current;
+        BOARD_ADC_GetBatteryInfo(&voltage, &current);
+        if ((uint32_t)voltage * 760u <
+            (uint32_t)K10_MAIN_POWER_OFF_VOLTAGE * gBatteryCalibration[3])
+        {
+#ifdef ENABLE_OVERLAY
+            overlay_FLASH_RebootToBootloader();
+#else
+            NVIC_SystemReset();
+#endif
+        }
+    }
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN
@@ -1882,6 +1904,7 @@ void APP_TimeSlice10ms(void)
     BACKLIGHT_Update();
 
     gFlashLightBlinkCounter++;
+    MENU_RgbBlinkTick10ms();
 
 #ifdef ENABLE_UART
     if (UART_IsCommandAvailable(UART_PORT_UART)) {
@@ -2293,6 +2316,7 @@ void APP_TimeSlice500ms(void)
         if (exit_menu) {
             gMenuCountdown = 0;
             gScanMixEditorActive = false;
+            MENU_CancelRgbEditor();
 
             const int m = UI_MENU_GetCurrentMenuId();
 
@@ -2540,6 +2564,7 @@ static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             }
 
             // cancel user input
+            MENU_CancelRgbEditor();
             cancelUserInputModes();
             gBeepToPlay = BEEP_1KHZ_60MS_OPTIONAL;
 

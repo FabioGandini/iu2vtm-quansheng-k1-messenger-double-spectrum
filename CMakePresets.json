@@ -159,7 +159,7 @@
                 "ENABLE_FEAT_F4HWN_EXT_FLASH_RW": false,
                 "ENABLE_FEAT_F4HWN_FW_ASSETS": true,
                 "ENABLE_FEAT_F4HWN_SET_FNT": true,
-                "ENABLE_SWD": true,
+                "ENABLE_SWD": false,
                 "EDITION_STRING": "Fusion",
                 "TARGET": "f4hwn.fusion"
             }

@@ -363,4 +363,13 @@ extern uint8_t gK10Key3ShortAction;
 extern uint8_t gK10Key3LongAction;
 void SETTINGS_K10SaveKey3(void);
 
+// UV-K10 Pro RGB backlight: R, G, B and a format marker at 0xA182..0xA185.
+// Kept outside gEeprom so overlay ABI/layout remains unchanged.
+#define K10_RGB_ADDR          0x00A182u
+#define K10_RGB_MAGIC         0xA5u
+#define K10_RGB_DEFAULT_RED   255u
+#define K10_RGB_DEFAULT_GREEN 255u
+#define K10_RGB_DEFAULT_BLUE  0u
+void SETTINGS_K10SaveRgb(uint8_t red, uint8_t green, uint8_t blue);
+
 #endif

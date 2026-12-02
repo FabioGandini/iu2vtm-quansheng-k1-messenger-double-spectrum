@@ -30,6 +30,9 @@
 #include "driver/system.h"
 #include "py32f0xx.h"
 #include "py32f071_ll_gpio.h"
+#ifdef ENABLE_OVERLAY
+    #include "sram-overlay.h"
+#endif
 
 #ifdef K10_NO_LOW_BATTERY
 // UV-K10 Pro: the volume-knob switch only cuts the switched rail (LCD, BK4829,
@@ -37,8 +40,8 @@
 // the PB0 divider measures the switched rail, so it reads about 0 V with the
 // knob off. The UV-K1 low-battery path used to put the radio
 // in reduced service in that case (it only looked off). Now: shut everything
-// down, wait, and reset (so the bootloader runs) when the knob is turned back
-// on or PTT is pressed (escape hatch to the bootloader/SWD window).
+// down and wait for the knob to be turned back on. PTT while the rail is off
+// enters the stock bootloader, matching the UV-K1 power-on gesture.
 void K10_MainPowerOff(void)
 {
     // Commit a VFO change still waiting for its 20 ms save countdown.
@@ -56,16 +59,32 @@ void K10_MainPowerOff(void)
     ST7565_ShutDown();
 #endif
 
+    uint8_t railOnSamples = 0;
+
     for (;;)
     {
-        SYSTEM_DelayMs(200);
+        SYSTEM_DelayMs(100);
+
+        if (!LL_GPIO_IsInputPinSet(GPIOC, LL_GPIO_PIN_13))   // PTT pressed while off
+        {
+#ifdef ENABLE_OVERLAY
+            overlay_FLASH_RebootToBootloader();
+#else
+            NVIC_SystemReset();
+#endif
+        }
 
         uint16_t voltage, current;
         BOARD_ADC_GetBatteryInfo(&voltage, &current);
         if ((uint32_t)voltage * 760u / gBatteryCalibration[3] >= K10_MAIN_POWER_ON_VOLTAGE)
-            NVIC_SystemReset();
-        if (!LL_GPIO_IsInputPinSet(GPIOC, LL_GPIO_PIN_13))   // PTT pressed
-            NVIC_SystemReset();
+        {
+            /* Do not reboot on the first rising-edge sample: while the knob
+             * rail is ramping it briefly reports a nearly empty battery. */
+            if (++railOnSamples >= 3u)
+                NVIC_SystemReset();
+        }
+        else
+            railOnSamples = 0;
     }
 }
 #endif
@@ -270,7 +289,13 @@ void BATTERY_TimeSlice500ms(void)
 {
 #ifdef K10_NO_LOW_BATTERY
     gLowBattery = false;    // no popup, no beeps, no low-battery reduced service
-    if (!gChargingWithTypeC && gBatteryVoltageAverage < K10_MAIN_POWER_OFF_VOLTAGE)
+    /* Detect the knob from a fresh PB0 sample.  The four-sample battery average
+     * is deliberately slow and can mix old full-battery values with zeroes
+     * from the off interval, missing the shutdown and briefly displaying 1%. */
+    uint16_t voltage, current;
+    BOARD_ADC_GetBatteryInfo(&voltage, &current);
+    if ((uint32_t)voltage * 760u <
+        (uint32_t)K10_MAIN_POWER_OFF_VOLTAGE * gBatteryCalibration[3])
         K10_MainPowerOff(); // knob switched off: does not return
     return;
 #endif

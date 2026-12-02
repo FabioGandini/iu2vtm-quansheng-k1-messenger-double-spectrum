@@ -223,7 +223,7 @@ static const uint8_t kStockCode[5][5] = {
 //   row PB15: MENU 0x11, LEFT 0x0c, RIGHT 0x0d, EXIT 0x12
 //   row PA8 : VFO A/B 0x0a, VFO/MEM 0x0b, BAND 0x10
 //   * 0x0e, # 0x0f, digits 0..9, side keys 0x18 / 0x17 / 0x19 (blue)
-// RIGHT = UP (increases the frequency), LEFT = DOWN, # = F.
+// Match the UV-K1 logical navigation: LEFT = UP, RIGHT = DOWN, # = F.
 // VFO A/B, VFO/MEM, BAND and the blue key (third side key) are K10-only keys.
 // Build with K10_KEYPAD_DIAG to re-identify keys: every non-digit key then
 // types a distinct digit instead.
@@ -246,8 +246,8 @@ static KEY_Code_t K10_StockToKey(uint8_t code)
         case 0x0d: return KEY_9;
 #else
         case 0x11: return KEY_MENU;
-        case 0x0d: return KEY_UP;     // RIGHT
-        case 0x0c: return KEY_DOWN;   // LEFT
+        case 0x0c: return KEY_UP;     // LEFT, as on UV-K1
+        case 0x0d: return KEY_DOWN;   // RIGHT, as on UV-K1
         case 0x12: return KEY_EXIT;
         case 0x0e: return KEY_STAR;
         case 0x0f: return KEY_F;      // #

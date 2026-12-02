@@ -355,10 +355,9 @@ const uint8_t cmds[] = {
                 ST7565_WriteByte(ST7565_CMD_INVERSE_DISPLAY | gSetting_set_inv);
                 break;
             case 7:
-                // K10 bring-up: settings (gSetting_set_ctr) are not valid yet on
-                // a freshly flashed radio, giving EV=21 (too faint -> blank/pink
-                // screen). Force the stock K10 contrast (EV=0x1F) for now.
-                ST7565_WriteByte(0x1F);
+                /* Preserve the stock K10 contrast (EV=0x1F) at the default
+                 * SetCtr value 10, while restoring the user range around it. */
+                ST7565_WriteByte(21u + gSetting_set_ctr);
                 break;
             default:
                 ST7565_WriteByte(cmds[i]);
@@ -369,14 +368,15 @@ const uint8_t cmds[] = {
     void ST7565_ContrastAndInv(void)
     {
         CS_Assert();
-        ST7565_WriteByte(ST7565_CMD_SOFTWARE_RESET);   // software reset
 
-        for(uint8_t i = 0; i < 8; i++)
-        {
-            ST7565_Cmd(i);
-        }
+        /* Updating these settings must not reset the controller.  On the K10,
+         * 0xE2 disables the display and leaves the previous LCD charge as a
+         * ghost until a later full reinitialisation. */
+        ST7565_Cmd(3);   // inverse / normal display
+        ST7565_Cmd(6);   // electronic-volume command
+        ST7565_Cmd(7);   // contrast value
 
-        // TODO: Release CS??
+        CS_Release();
     }
     #endif
 

@@ -33,7 +33,9 @@ enum GPIO_PINS
     // continuity from the side-key FPC PTT pad to MCU pin 2 (PC13). The K10 has
     // no flashlight, so PC13 (flashlight on the UV-K1) is free for the PTT.
     GPIO_PIN_PTT            = GPIO_MAKE_PIN(GPIOC, LL_GPIO_PIN_13),
-    GPIO_PIN_BACKLIGHT      = GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_8),
+    GPIO_PIN_BACKLIGHT      = GPIO_MAKE_PIN(GPIOA, LL_GPIO_PIN_15),  // green
+    GPIO_PIN_BACKLIGHT_RED  = GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_6),
+    GPIO_PIN_BACKLIGHT_BLUE = GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_5),
     GPIO_PIN_AUDIO_PATH     = GPIO_MAKE_PIN(GPIOA, LL_GPIO_PIN_6),   // UV-K10 Pro: AUDIO_PA_EN on PA6 (PA8 on the UV-K1)
 };
 
@@ -74,12 +76,17 @@ static inline void GPIO_DisableAudioPath()
 
 static inline void GPIO_TurnOnBacklight()
 {
+    /* Match the K10 DFU backlight: red + green = yellow.  Keep blue off. */
+    GPIO_ResetOutputPin(GPIO_PIN_BACKLIGHT_BLUE);
+    GPIO_SetOutputPin(GPIO_PIN_BACKLIGHT_RED);
     GPIO_SetOutputPin(GPIO_PIN_BACKLIGHT);
 }
 
 static inline void GPIO_TurnOffBacklight()
 {
     GPIO_ResetOutputPin(GPIO_PIN_BACKLIGHT);
+    GPIO_ResetOutputPin(GPIO_PIN_BACKLIGHT_RED);
+    GPIO_ResetOutputPin(GPIO_PIN_BACKLIGHT_BLUE);
 }
 
 static inline bool GPIO_IsPttPressed()

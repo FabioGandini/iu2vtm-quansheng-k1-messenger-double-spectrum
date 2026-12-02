@@ -104,6 +104,12 @@ void Main(void)
     ST7565_BlitFullScreen();
 
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
+#if defined(BOARD_UV_K10_PRO)
+    /* Finish a power-interrupted K10 calibration restore before any code reads
+     * RFPARA. A valid journal marker always points to a fully CRC-checked copy. */
+    (void)MB_K10CalibrationRecover();
+#endif
+
     /* Resolve the active settings bank BEFORE any EEPROM/settings access
      * below. This also adopts a normally-flashed firmware as slot 0 (discreet
      * self-backup) when the running image isn't the slot the marker points to.
@@ -117,8 +123,6 @@ void Main(void)
      * once it runs. */
     FW_ASSETS_Init(MB_GetRunningSlot());
 #endif
-
-    boot_counter_10ms = 250;   // 2.5 sec
 
 #ifdef ENABLE_UART
     UART_Init();
@@ -279,8 +283,9 @@ void Main(void)
 
 #ifdef K10_NO_LOW_BATTERY
     // K10: no low-battery reduced service at boot; but if the main battery is
-    // absent (knob off, running on the coin cell), stay off until it is back.
-    if (!gChargingWithTypeC && gBatteryVoltageAverage < K10_MAIN_POWER_OFF_VOLTAGE)
+    // absent (knob off, MCU possibly kept alive by USB-C), stay off until the
+    // switched rail is back. USB charging must not hide the knob state.
+    if (gBatteryVoltageAverage < K10_MAIN_POWER_OFF_VOLTAGE)
         K10_MainPowerOff();
     if (false)
 #else
@@ -298,6 +303,10 @@ void Main(void)
     }
     else
     {
+        /* Start the welcome timeout when the welcome screen is actually
+         * drawn.  K10 initialisation is long enough to consume a counter
+         * started near the beginning of Main(), leaving no time for the logo. */
+        boot_counter_10ms = 250;   // 2.5 sec
         UI_DisplayWelcome();
 
         BACKLIGHT_TurnOn();

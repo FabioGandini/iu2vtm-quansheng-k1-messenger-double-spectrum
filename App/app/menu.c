@@ -63,6 +63,76 @@ uint8_t gUnlockAllTxConfCnt;
 bool     gScanMixEditorActive;
 uint8_t  gScanMixEditorCursor;
 uint32_t gScanMixEditorMask;
+bool     gRgbMenuEditorActive;
+bool     gRgbMenuLabelVisible = true;
+uint8_t  gRgbMenuChannel;
+uint8_t  gRgbMenuValues[3];
+static uint8_t gRgbMenuOriginal[3];
+static uint8_t gRgbMenuBlinkTicks;
+
+void MENU_RgbBlinkTick10ms(void)
+{
+    if (!gRgbMenuEditorActive)
+    {
+        gRgbMenuBlinkTicks = 0u;
+        gRgbMenuLabelVisible = true;
+        return;
+    }
+
+    if (++gRgbMenuBlinkTicks >= 50u)
+    {
+        gRgbMenuBlinkTicks = 0u;
+        gRgbMenuLabelVisible = !gRgbMenuLabelVisible;
+        gUpdateDisplay = true;
+    }
+}
+
+static void MENU_ApplyRgbPreview(void)
+{
+    BACKLIGHT_PreviewRGB(gRgbMenuValues[0], gRgbMenuValues[1], gRgbMenuValues[2]);
+}
+
+static void MENU_OpenRgbEditor(void)
+{
+    BACKLIGHT_GetRGB(&gRgbMenuValues[0], &gRgbMenuValues[1], &gRgbMenuValues[2]);
+    memcpy(gRgbMenuOriginal, gRgbMenuValues, sizeof(gRgbMenuOriginal));
+    gRgbMenuChannel = 0u;
+    gSubMenuSelection = gRgbMenuValues[0];
+    gInputBoxIndex = 0;
+    gRgbMenuEditorActive = true;
+    gRgbMenuBlinkTicks = 0u;
+    gRgbMenuLabelVisible = true;
+    MENU_ApplyRgbPreview();
+}
+
+void MENU_CancelRgbEditor(void)
+{
+    if (!gRgbMenuEditorActive)
+        return;
+
+    memcpy(gRgbMenuValues, gRgbMenuOriginal, sizeof(gRgbMenuValues));
+    BACKLIGHT_SetRGB(gRgbMenuValues[0], gRgbMenuValues[1], gRgbMenuValues[2]);
+    gRgbMenuChannel = 0u;
+    gSubMenuSelection = gRgbMenuValues[0];
+    gInputBoxIndex = 0;
+    gRgbMenuEditorActive = false;
+    gRgbMenuBlinkTicks = 0u;
+    gRgbMenuLabelVisible = true;
+    gIsInSubMenu = false;
+}
+
+static void MENU_SaveRgbEditor(void)
+{
+    BACKLIGHT_SetRGB(gRgbMenuValues[0], gRgbMenuValues[1], gRgbMenuValues[2]);
+    SETTINGS_K10SaveRgb(gRgbMenuValues[0], gRgbMenuValues[1], gRgbMenuValues[2]);
+    gRgbMenuChannel = 0u;
+    gSubMenuSelection = gRgbMenuValues[0];
+    gInputBoxIndex = 0;
+    gRgbMenuEditorActive = false;
+    gRgbMenuBlinkTicks = 0u;
+    gRgbMenuLabelVisible = true;
+    gIsInSubMenu = false;
+}
 
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT_HOT_CFG
 // Keep the confirmation key routed to the menu until its release is consumed.
@@ -1049,6 +1119,16 @@ void MENU_ShowCurrentSetting(void)
             gSubMenuSelection = 0;
             break;
 
+        case MENU_SET_RGB:
+            if (!gRgbMenuEditorActive)
+            {
+                BACKLIGHT_GetRGB(&gRgbMenuValues[0], &gRgbMenuValues[1],
+                                 &gRgbMenuValues[2]);
+                gRgbMenuChannel = 0u;
+            }
+            gSubMenuSelection = gRgbMenuValues[gRgbMenuChannel];
+            break;
+
         case MENU_STEP:
             gSubMenuSelection = FREQUENCY_GetSortedIdxFromStepIdx(gTxVfo->STEP_SETTING);
             break;
@@ -1585,6 +1665,27 @@ static void MENU_Key_0_to_9(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 
     const int m = UI_MENU_GetCurrentMenuId();
 
+    if (m == MENU_SET_RGB && gRgbMenuEditorActive)
+    {
+        // Direct entry uses three digits (000..255), matching the 0..255 scale.
+        if (gInputBoxIndex < 3)
+            return;
+
+        gInputBoxIndex = 0;
+        Value = (gInputBox[0] * 100) + (gInputBox[1] * 10) + gInputBox[2];
+        if (Value <= 255u)
+        {
+            gRgbMenuValues[gRgbMenuChannel] = (uint8_t)Value;
+            gSubMenuSelection = Value;
+            MENU_ApplyRgbPreview();
+        }
+        else
+        {
+            gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+        }
+        return;
+    }
+
     if (m == MENU_MEM_CH ||
         m == MENU_DEL_CH ||
         m == MENU_1_CALL ||
@@ -1743,6 +1844,14 @@ Skip:
 
     gBeepToPlay = BEEP_1KHZ_60MS_OPTIONAL;
 
+    if (UI_MENU_GetCurrentMenuId() == MENU_SET_RGB && gRgbMenuEditorActive)
+    {
+        /* EXIT leaves the RGB editor: keep the colour currently previewed
+         * instead of silently restoring the value from before the edit. */
+        MENU_SaveRgbEditor();
+        goto Skip;
+    }
+
     if (!gCssBackgroundScan)
     {
         if (gIsInSubMenu)
@@ -1882,12 +1991,32 @@ static void MENU_Key_MENU(const bool bKeyPressed, const bool bKeyHeld)
         gAskForConfirmation = 0;
         gIsInSubMenu        = true;
 
+        if (m == MENU_SET_RGB)
+            MENU_OpenRgbEditor();
+
 //      if (m != MENU_D_LIST)
         {
             gInputBoxIndex      = 0;
             edit_index          = -1;
         }
 
+        return;
+    }
+
+    if (UI_MENU_GetCurrentMenuId() == MENU_SET_RGB && gRgbMenuEditorActive)
+    {
+        gInputBoxIndex = 0;
+        if (gRgbMenuChannel < 2u)
+        {
+            gRgbMenuChannel++;
+            gSubMenuSelection = gRgbMenuValues[gRgbMenuChannel];
+            return;
+        }
+
+        MENU_SaveRgbEditor();
+        gIsInSubMenu = false;
+        gFlagRefreshSetting = true;
+        SCANNER_Stop();
         return;
     }
 
@@ -2146,6 +2275,19 @@ static void MENU_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
     }
 #endif
 
+    if (UI_MENU_GetCurrentMenuId() == MENU_SET_RGB && gRgbMenuEditorActive)
+    {
+        // The K10 reports physical LEFT as KEY_UP and RIGHT as KEY_DOWN.
+        // RGB gauges are horizontal: LEFT must decrease and RIGHT increase,
+        // independently of the vertical-navigation SetNav preference.
+        gRgbMenuValues[gRgbMenuChannel] = (uint8_t)NUMBER_AddWithWraparound(
+            gRgbMenuValues[gRgbMenuChannel], -Direction, 0, 255);
+        gSubMenuSelection = gRgbMenuValues[gRgbMenuChannel];
+        MENU_ApplyRgbPreview();
+        gRequestDisplayScreen = DISPLAY_MENU;
+        return;
+    }
+
     if (!gEeprom.SET_NAV && gIsInSubMenu) {
         Direction = -Direction;
     }
@@ -2324,6 +2466,7 @@ void MENU_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             GENERIC_Key_F(bKeyPressed, bKeyHeld);
             break;
         case KEY_PTT:
+            MENU_CancelRgbEditor();
             GENERIC_Key_PTT(bKeyPressed);
             break;
         default:

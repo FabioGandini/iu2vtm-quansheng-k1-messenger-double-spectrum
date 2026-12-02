@@ -70,6 +70,14 @@ _Static_assert(ARRAY_SIZE(MenuListId) == ARRAY_SIZE(MenuListName), "menu list ta
 
 const uint8_t FIRST_HIDDEN_MENU_ITEM = MENU_F_LOCK;
 
+static const char gRgbLabels[][6] FW_ASSET =
+{
+    "RED",
+    "GREEN",
+    "BLUE"
+};
+_Static_assert(ARRAY_SIZE(gRgbLabels) == 3u, "one asset label per RGB channel");
+
 #ifdef ENABLE_FEAT_F4HWN_SET_FNT
 static const char gSetFntLabels[][19] FW_ASSET =
 {
@@ -511,6 +519,7 @@ static const uint8_t CatDisplay[] = {
 #ifdef ENABLE_FEAT_F4HWN_SET_FNT
     MENU_SET_FNT,
 #endif
+    MENU_SET_RGB,
 };
 static const uint8_t CatTimers[]  = { MENU_TOT, MENU_SET_TOT, MENU_SET_EOT, MENU_SET_TMR };
 static const uint8_t CatAudio[]   = {
@@ -565,12 +574,17 @@ uint8_t UI_MENU_CategoryItemCount(uint8_t cat)
 
     if (cat == CAT_ALL)
     {
+        const uint8_t rgb_idx = menu_find_idx(MENU_SET_RGB);
         for (uint8_t i = 0; MenuListId[i] != 0xFF; i++)
         {
+            if (MenuListId[i] == MENU_SET_RGB)
+                continue;
             if (!gF_LOCK && MenuListId[i] == FIRST_HIDDEN_MENU_ITEM)
                 break;
             n++;
         }
+        if (rgb_idx != 0xFF)
+            n++;
         return n;
     }
 
@@ -659,13 +673,28 @@ void UI_MENU_BuildView(void)
     }
 #endif
 
+    uint8_t rgb_idx = 0xFF;
+    for (uint8_t i = 0; MenuListId[i] != 0xFF; i++)
+        if (MenuListId[i] == MENU_SET_RGB)
+        {
+            rgb_idx = i;
+            break;
+        }
+
     for (uint8_t i = 0; MenuListId[i] != 0xFF; i++)
     {
+        if (MenuListId[i] == MENU_SET_RGB)
+            continue;
         if (!gF_LOCK && MenuListId[i] == FIRST_HIDDEN_MENU_ITEM)
             break;
 
         gMenuIndices[gMenuListCount++] = i;
     }
+
+    // SetRGB belongs to Display but is deliberately the final item in All,
+    // including when the normally hidden service entries are unlocked.
+    if (rgb_idx != 0xFF)
+        gMenuIndices[gMenuListCount++] = rgb_idx;
 }
 
 int32_t gSubMenuSelection;
@@ -815,6 +844,42 @@ static void UI_MENU_DrawScanMixEditor(void)
         if (gScanMixEditorMask & (1u << index))
             UI_MENU_DrawFixedCapsule("ON", 115, 11, (uint8_t)(line * 8u + 1u));
     }
+}
+
+static void UI_MENU_DrawRgbEditor(void)
+{
+    const uint8_t tag_x = 54u;
+    const uint8_t tag_w = 23u;
+    const uint8_t gauge_right = 122u;
+    char label[6];
+    char value[4];
+
+    for (uint8_t channel = 0; channel < 3u; channel++)
+    {
+        // Leave the first row clear, then alternate label and gauge rows.
+        const uint8_t label_line = 1u + channel * 2u;
+        const uint8_t gauge_line = label_line + 1u;
+        const uint8_t label_y = label_line * 8u + 1u;
+
+        const bool active = gRgbMenuEditorActive && channel == gRgbMenuChannel;
+        if (!active || gRgbMenuLabelVisible)
+        {
+            FW_ASSETS_STRCPY(label, gRgbLabels, channel);
+            UI_MENU_DrawFixedCapsule(label, tag_x, tag_w, label_y);
+        }
+
+        sprintf(value, "%u", (unsigned)gRgbMenuValues[channel]);
+        const uint8_t value_width = (uint8_t)(strlen(value) * (FONT_SMALL_WIDTH + 1u));
+        UI_PrintStringSmallNormal(value,
+                                  (uint8_t)(gauge_right + 1u - value_width),
+                                  0, label_line);
+
+        ST7565_Gauge(gauge_line, 0u, 255u, gRgbMenuValues[channel]);
+    }
+
+    if (gRgbMenuEditorActive)
+        BACKLIGHT_PreviewRGB(gRgbMenuValues[0], gRgbMenuValues[1],
+                             gRgbMenuValues[2]);
 }
 
 // Name of MenuList entry `index`, read into `buffer` (MENU_NAME_SIZE bytes).
@@ -1575,6 +1640,11 @@ void UI_DisplayMenu(void)
         case MENU_BATTYP:
             MENU_SET_CHOICES(gSubMenu_BATTYP);
             goto copy_menu_choice;
+
+        case MENU_SET_RGB:
+            UI_MENU_DrawRgbEditor();
+            already_printed = true;
+            break;
 
         case MENU_SET_NAV:
             MENU_SET_CHOICES(gSubMenu_SET_NAV);

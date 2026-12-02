@@ -83,6 +83,11 @@
 #define UART_CMD_AIRCOPY 0x0740u
 #endif
 
+#define UVSTUDIO_HW_MODEL_K10PRO       2u
+#define UVSTUDIO_CAL_FORMAT_K10_RFPARA 2u
+#define UVSTUDIO_K10_CAL_MAGIC         0x31434B55u /* "UKC1" */
+#define UVSTUDIO_K10_CAL_PROTOCOL      1u
+
 typedef struct {
     uint16_t ID;
     uint16_t Size;
@@ -104,7 +109,8 @@ typedef struct {
         char     Version[16];
         bool     bHasCustomAesKey;
         bool     bIsInLockScreen;
-        uint8_t  Padding[2];
+        uint8_t  HardwareModel;
+        uint8_t  CalibrationFormat;
         uint32_t Challenge[4];
     } Data;
 } REPLY_0514_t;
@@ -361,12 +367,18 @@ static void SendVersion(uint32_t Port)
 {
     REPLY_0514_t Reply;
 
-    Reply.Data.Padding[0] = Reply.Data.Padding[1] = 0;
     Reply.Header.ID = 0x0515;
     Reply.Header.Size = sizeof(Reply.Data);
     strncpy(Reply.Data.Version, Version, sizeof(Reply.Data.Version));
     Reply.Data.bHasCustomAesKey = bHasCustomAesKey;
     Reply.Data.bIsInLockScreen = bIsInLockScreen;
+#if defined(BOARD_UV_K10_PRO)
+    Reply.Data.HardwareModel = UVSTUDIO_HW_MODEL_K10PRO;
+    Reply.Data.CalibrationFormat = UVSTUDIO_CAL_FORMAT_K10_RFPARA;
+#else
+    Reply.Data.HardwareModel = 0;
+    Reply.Data.CalibrationFormat = 0;
+#endif
     Reply.Data.Challenge[0] = gChallenge[0];
     Reply.Data.Challenge[1] = gChallenge[1];
     Reply.Data.Challenge[2] = gChallenge[2];
@@ -989,6 +1001,180 @@ void UART_HandleCommand(uint32_t Port)
             break;
 
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
+#if defined(BOARD_UV_K10_PRO)
+        // ---- UV-K10 Pro factory calibration (RFPARA) ---------------------
+        // Kept separate from the legacy 512-byte EEPROM commands. Restore is
+        // staged, CRC-checked and journalled by mb_flash.c before RFPARA moves.
+        case 0x0770: // calibration info
+        {
+            if (pUART_Command->Header.Size != 4u) break;
+            const uint32_t ts = (uint32_t)pUART_Command->Data[0]
+                              | ((uint32_t)pUART_Command->Data[1] << 8)
+                              | ((uint32_t)pUART_Command->Data[2] << 16)
+                              | ((uint32_t)pUART_Command->Data[3] << 24);
+            uint32_t crc = 0;
+            uint8_t status = (ts != mb_port_timestamp(Port))
+                           ? MB_ERR_AUTH : MB_K10CalibrationCrc(&crc);
+            struct __attribute__((packed)) {
+                Header_t Header;
+                uint32_t Magic;
+                uint8_t  Protocol;
+                uint8_t  Model;
+                uint8_t  Format;
+                uint8_t  Reserved;
+                uint32_t Base;
+                uint32_t Size;
+                uint32_t SectorSpan;
+                uint32_t Crc32;
+                uint8_t  Status;
+            } Reply;
+            Reply.Header.ID   = 0x0771;
+            Reply.Header.Size = 25;
+            Reply.Magic       = UVSTUDIO_K10_CAL_MAGIC;
+            Reply.Protocol    = UVSTUDIO_K10_CAL_PROTOCOL;
+            Reply.Model       = UVSTUDIO_HW_MODEL_K10PRO;
+            Reply.Format      = UVSTUDIO_CAL_FORMAT_K10_RFPARA;
+            Reply.Reserved    = 0;
+            Reply.Base        = MB_K10_CAL_BASE;
+            Reply.Size        = MB_K10_CAL_SIZE;
+            Reply.SectorSpan  = MB_K10_CAL_SECTOR_SPAN;
+            Reply.Crc32       = status == MB_OK ? crc : 0;
+            Reply.Status      = status;
+            SendReply(Port, &Reply, sizeof(Reply));
+            break;
+        }
+
+        case 0x0772: // read calibration payload
+        {
+            if (pUART_Command->Header.Size != 10u) break;
+            gSerialConfigCountDown_500ms = 12;
+            const uint32_t offset = (uint32_t)pUART_Command->Data[0]
+                                  | ((uint32_t)pUART_Command->Data[1] << 8)
+                                  | ((uint32_t)pUART_Command->Data[2] << 16)
+                                  | ((uint32_t)pUART_Command->Data[3] << 24);
+            const uint16_t len = (uint16_t)pUART_Command->Data[4]
+                               | ((uint16_t)pUART_Command->Data[5] << 8);
+            const uint32_t ts = (uint32_t)pUART_Command->Data[6]
+                              | ((uint32_t)pUART_Command->Data[7] << 8)
+                              | ((uint32_t)pUART_Command->Data[8] << 16)
+                              | ((uint32_t)pUART_Command->Data[9] << 24);
+            struct __attribute__((packed)) {
+                Header_t Header;
+                uint32_t Offset;
+                uint16_t Size;
+                uint8_t  Status;
+                uint8_t  Data[128];
+            } Reply;
+            uint8_t status = (ts != mb_port_timestamp(Port))
+                           ? MB_ERR_AUTH
+                           : MB_K10CalibrationRead(offset, Reply.Data, len);
+            Reply.Header.ID   = 0x0773;
+            Reply.Offset      = offset;
+            Reply.Size        = status == MB_OK ? len : 0;
+            Reply.Status      = status;
+            Reply.Header.Size = 7 + Reply.Size;
+            SendReply(Port, &Reply, 11 + Reply.Size);
+            break;
+        }
+
+        case 0x0774: // begin staged restore
+        {
+            if (pUART_Command->Header.Size != 12u) break;
+            gSerialConfigCountDown_500ms = 12;
+            const uint32_t size = (uint32_t)pUART_Command->Data[0]
+                                | ((uint32_t)pUART_Command->Data[1] << 8)
+                                | ((uint32_t)pUART_Command->Data[2] << 16)
+                                | ((uint32_t)pUART_Command->Data[3] << 24);
+            const uint32_t crc = (uint32_t)pUART_Command->Data[4]
+                               | ((uint32_t)pUART_Command->Data[5] << 8)
+                               | ((uint32_t)pUART_Command->Data[6] << 16)
+                               | ((uint32_t)pUART_Command->Data[7] << 24);
+            const uint32_t ts = (uint32_t)pUART_Command->Data[8]
+                              | ((uint32_t)pUART_Command->Data[9] << 8)
+                              | ((uint32_t)pUART_Command->Data[10] << 16)
+                              | ((uint32_t)pUART_Command->Data[11] << 24);
+            uint8_t status;
+            if (ts != mb_port_timestamp(Port)) status = MB_ERR_AUTH;
+            else if (size != MB_K10_CAL_SIZE) status = MB_ERR_SIZE;
+            else status = MB_K10CalibrationStageBegin();
+            struct __attribute__((packed)) {
+                Header_t Header;
+                uint32_t Crc32;
+                uint8_t  Status;
+            } Reply;
+            Reply.Header.ID   = 0x0775;
+            Reply.Header.Size = 5;
+            Reply.Crc32       = crc;
+            Reply.Status      = status;
+            SendReply(Port, &Reply, sizeof(Reply));
+            break;
+        }
+
+        case 0x0776: // write one staged chunk
+        {
+            if (pUART_Command->Header.Size < 10u) break;
+            gSerialConfigCountDown_500ms = 12;
+            const uint32_t offset = (uint32_t)pUART_Command->Data[0]
+                                  | ((uint32_t)pUART_Command->Data[1] << 8)
+                                  | ((uint32_t)pUART_Command->Data[2] << 16)
+                                  | ((uint32_t)pUART_Command->Data[3] << 24);
+            const uint16_t len = (uint16_t)pUART_Command->Data[4]
+                               | ((uint16_t)pUART_Command->Data[5] << 8);
+            const uint32_t ts = (uint32_t)pUART_Command->Data[6]
+                              | ((uint32_t)pUART_Command->Data[7] << 8)
+                              | ((uint32_t)pUART_Command->Data[8] << 16)
+                              | ((uint32_t)pUART_Command->Data[9] << 24);
+            uint8_t status;
+            if (ts != mb_port_timestamp(Port)) status = MB_ERR_AUTH;
+            else if (len == 0u || len > 128u ||
+                     len != pUART_Command->Header.Size - 10u) status = MB_ERR_SIZE;
+            else status = MB_K10CalibrationStageWrite(
+                offset, &pUART_Command->Data[10], len);
+            struct __attribute__((packed)) {
+                Header_t Header;
+                uint32_t Offset;
+                uint16_t Size;
+                uint8_t  Status;
+            } Reply;
+            Reply.Header.ID   = 0x0777;
+            Reply.Header.Size = 7;
+            Reply.Offset      = offset;
+            Reply.Size        = status == MB_OK ? len : 0;
+            Reply.Status      = status;
+            SendReply(Port, &Reply, sizeof(Reply));
+            break;
+        }
+
+        case 0x0778: // verify stage and commit with recovery journal
+        {
+            if (pUART_Command->Header.Size != 8u) break;
+            gSerialConfigCountDown_500ms = 20;
+            const uint32_t expected = (uint32_t)pUART_Command->Data[0]
+                                    | ((uint32_t)pUART_Command->Data[1] << 8)
+                                    | ((uint32_t)pUART_Command->Data[2] << 16)
+                                    | ((uint32_t)pUART_Command->Data[3] << 24);
+            const uint32_t ts = (uint32_t)pUART_Command->Data[4]
+                              | ((uint32_t)pUART_Command->Data[5] << 8)
+                              | ((uint32_t)pUART_Command->Data[6] << 16)
+                              | ((uint32_t)pUART_Command->Data[7] << 24);
+            uint32_t actual = 0;
+            uint8_t status = (ts != mb_port_timestamp(Port))
+                           ? MB_ERR_AUTH
+                           : MB_K10CalibrationCommit(expected, &actual);
+            struct __attribute__((packed)) {
+                Header_t Header;
+                uint32_t Crc32;
+                uint8_t  Status;
+            } Reply;
+            Reply.Header.ID   = 0x0779;
+            Reply.Header.Size = 5;
+            Reply.Crc32       = actual;
+            Reply.Status      = status;
+            SendReply(Port, &Reply, sizeof(Reply));
+            break;
+        }
+#endif
+
         // ---- M4 slot management ("Firmware Slots") ------------------------
         case 0x0720: // slot info: read the 64-byte header only (fast, no CRC)
         {
@@ -1329,8 +1515,10 @@ void UART_HandleCommand(uint32_t Port)
             else if (addr >= PY25Q16_TOTAL_SIZE ||
                      (addr % PY25Q16_SECTOR_SIZE) != 0u)
                 status = MB_ERR_SIZE;
-            else if (addr == PY25Q16_CALIBRATION_SECTOR_BASE)
-                status = MB_ERR_PROTECTED; // device-specific data is never restorable
+            else if (addr < PY25Q16_CALIBRATION_SECTOR_BASE +
+                                  PY25Q16_CALIBRATION_SECTOR_SPAN &&
+                     addr + PY25Q16_SECTOR_SIZE > PY25Q16_CALIBRATION_SECTOR_BASE)
+                status = MB_ERR_PROTECTED;
             else
             {
                 PY25Q16_SectorErasePhysical(addr);
@@ -1371,9 +1559,10 @@ void UART_HandleCommand(uint32_t Port)
                 status = MB_ERR_SIZE;
             else if (addr > PY25Q16_TOTAL_SIZE || len > PY25Q16_TOTAL_SIZE - addr)
                 status = MB_ERR_SIZE;
-            else if (addr < PY25Q16_CALIBRATION_SECTOR_BASE + PY25Q16_SECTOR_SIZE &&
+            else if (addr < PY25Q16_CALIBRATION_SECTOR_BASE +
+                                PY25Q16_CALIBRATION_SECTOR_SPAN &&
                      addr + len > PY25Q16_CALIBRATION_SECTOR_BASE)
-                status = MB_ERR_PROTECTED; // device-specific data is never restorable
+                status = MB_ERR_PROTECTED;
             else
             {
                 PY25Q16_WriteBufferPhysical(addr, &pUART_Command->Data[10], len);

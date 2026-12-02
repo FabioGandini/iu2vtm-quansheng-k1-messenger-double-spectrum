@@ -26,8 +26,9 @@
 #include "frequencies.h"
 
 // UV-K10 Pro: the SPI area F4HWN reads as RF calibration (0x10000..0x101FF)
-// holds the stock VFOs. The factory calibration is the sector 0x20000 (read
-// only, never written by this firmware):
+// holds the stock VFOs. The factory calibration starts at 0x20000. Generic
+// writers keep its three sectors protected; only the journalled, CRC-checked
+// UV Studio calibration restore may replace them:
 //   0x20000 + band*24 : squelch record, 6 x (base, signed step) per level
 //   0x200A8 + band*16 : TX power, Low/Mid/High x 3 DAC points (UV-K5 layout)
 //   0x20118 battery (6 x u16), 0x20128 VOX1, 0x20140 VOX0, 0x20158 mic,

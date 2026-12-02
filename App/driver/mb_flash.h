@@ -62,6 +62,15 @@
 #define MB_NAME_LEN         16
 #define MB_VERSION_LEN      16
 
+/* UV-K10 Pro factory RF calibration (RFPARA). The 0x2200-byte payload touches
+ * three 4 KiB erase sectors. The fourth sector below is a recovery marker;
+ * 0x0B0000 is the first erased area after the stock font region. */
+#define MB_K10_CAL_BASE          0x00020000u
+#define MB_K10_CAL_SIZE          0x00002200u
+#define MB_K10_CAL_SECTOR_SPAN   0x00003000u
+#define MB_K10_CAL_STAGE_BASE    0x000B0000u
+#define MB_K10_CAL_MARKER_BASE   0x000B3000u
+
 /* Natural word alignment avoids bytewise field accesses. The on-flash layout
  * is pinned by the size/offset assertions in mb_flash.c. */
 typedef struct {
@@ -95,6 +104,17 @@ enum {
  * share this implementation; keeping it here avoids carrying two identical
  * bitwise CRC loops in the MCU flash. */
 uint32_t MB_Crc32Bytes(const uint8_t *data, uint32_t len);
+
+/* Dedicated K10 calibration transport. Restore is power-loss recoverable:
+ * the complete three-sector image is staged and CRC-checked, then a validated
+ * marker is written before RFPARA is touched. Early boot resumes a pending
+ * commit before calibration is loaded. Generic raw writes stay blocked. */
+uint8_t MB_K10CalibrationCrc(uint32_t *out_crc);
+uint8_t MB_K10CalibrationRead(uint32_t offset, uint8_t *data, uint16_t len);
+uint8_t MB_K10CalibrationStageBegin(void);
+uint8_t MB_K10CalibrationStageWrite(uint32_t offset, const uint8_t *data, uint16_t len);
+uint8_t MB_K10CalibrationCommit(uint32_t expected_crc, uint32_t *out_crc);
+uint8_t MB_K10CalibrationRecover(void);
 
 #if defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_AIRCOPY_FLASH)
 /* CRC-32 (zlib) over a physical external-flash range. */
@@ -170,7 +190,8 @@ uint8_t MB_AssetWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32
 /* stock data in 0x010000-0x1FFFFF (factory calibration at 0x020000, fonts,  */
 /* voice, APRS) is never written:                                            */
 /*   0x000000  bank 0 config  (channels/settings)      ] per-bank             */
-/*   0x020000  K10 factory calibration (stock, read-only, write-protected)    */
+/*   0x020000  K10 factory calibration (protected; dedicated restore only)   */
+/*   0x0B0000  calibration restore staging + recovery marker (16 KiB)         */
 /*   0x211000  boot logo (4 KiB)                       ] shared               */
 /*   0x218000  RX/TX log (32 KiB)                      ] shared               */
 /*   0x220000  slot 0 firmware  (BACKUP, 128 KiB)      ] firmware-managed     */

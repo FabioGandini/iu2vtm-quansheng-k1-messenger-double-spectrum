@@ -24,6 +24,7 @@
 #endif
 #include "driver/bk1080.h"
 #include "driver/bk4819.h"
+#include "driver/backlight.h"
 #include "driver/py25q16.h"
 #ifdef ENABLE_FEAT_F4HWN_SET_FNT
     #include "font.h"
@@ -310,6 +311,17 @@ gEeprom.FreqChannel[1]   = IS_FREQ_CHANNEL(Data16[5]) ? Data16[5] : (FREQ_CHANNE
         PY25Q16_ReadBuffer(K10_KEY3_ADDR, k3, sizeof(k3));
         gK10Key3ShortAction = (k3[0] < ACTION_OPT_LEN) ? k3[0] : ACTION_OPT_NONE;
         gK10Key3LongAction  = (k3[1] < ACTION_OPT_LEN) ? k3[1] : ACTION_OPT_NONE;
+    }
+    {   // UV-K10 Pro RGB backlight
+        uint8_t rgb[4];
+        PY25Q16_ReadBuffer(K10_RGB_ADDR, rgb, sizeof(rgb));
+        if (rgb[3] != K10_RGB_MAGIC)
+        {
+            rgb[0] = K10_RGB_DEFAULT_RED;
+            rgb[1] = K10_RGB_DEFAULT_GREEN;
+            rgb[2] = K10_RGB_DEFAULT_BLUE;
+        }
+        BACKLIGHT_SetRGB(rgb[0], rgb[1], rgb[2]);
     }
     gEeprom.SCAN_RESUME_MODE             = (Data[5] < 105)            ? Data[5] : 14;
     gEeprom.AUTO_KEYPAD_LOCK             = (Data[6] < 41)             ? Data[6] : 0;
@@ -969,6 +981,12 @@ void SETTINGS_K10SaveKey3(void)
 {
     const uint8_t k3[2] = { gK10Key3ShortAction, gK10Key3LongAction };
     PY25Q16_WriteBuffer(K10_KEY3_ADDR, k3, sizeof(k3), false);
+}
+
+void SETTINGS_K10SaveRgb(uint8_t red, uint8_t green, uint8_t blue)
+{
+    const uint8_t rgb[4] = { red, green, blue, K10_RGB_MAGIC };
+    PY25Q16_WriteBuffer(K10_RGB_ADDR, rgb, sizeof(rgb), false);
 }
 
 void SETTINGS_SaveVfoIndices(void)

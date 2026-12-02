@@ -172,4 +172,7 @@
     MENU_ITEM("SetNav",      MENU_SET_NAV       ) // set navigation (LEFT / RIGHT or UP / DOWN)
     MENU_ITEM("Reset",       MENU_RESET         ) // might be better to move this to the hidden menu items ?
 
+    // Always placed last in the All view by UI_MENU_BuildView().
+    MENU_ITEM("SetRGB",      MENU_SET_RGB       )
+
     MENU_ITEM("",                              0xff               ) // end of list - DO NOT delete or move this this

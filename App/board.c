@@ -77,6 +77,10 @@ void BOARD_GPIO_Init(void)
     InitStruct.OutputType = LL_GPIO_OUTPUT_PUSHPULL;
     InitStruct.Speed = LL_GPIO_SPEED_FREQ_VERY_HIGH;
 
+    // Keep every RGB backlight channel dark until the UI turns it on.
+    LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_15);
+    LL_GPIO_ResetOutputPin(GPIOB, LL_GPIO_PIN_6 | LL_GPIO_PIN_5);
+
     /* Keep the backlight dark from the first possible GPIO write.  Its pin can
      * otherwise float while the rest of the board GPIOs are being configured. */
     LL_GPIO_ResetOutputPin(GPIOF, LL_GPIO_PIN_8);
@@ -119,12 +123,12 @@ void BOARD_GPIO_Init(void)
 
     // SPI flash CS: PA3
     // Audio PA enable: PA6 (UV-K10 Pro; PA8 is a keypad row)
-    InitStruct.Pin = LL_GPIO_PIN_6 | LL_GPIO_PIN_3;
+    InitStruct.Pin = LL_GPIO_PIN_6 | LL_GPIO_PIN_3 | LL_GPIO_PIN_15;
     LL_GPIO_Init(GPIOA, &InitStruct);
 
     // UV-K10 Pro: I2C CLK PB8, I2C SDA PB9 (the BK4829 is on PF5/PF6)
     // LCD CS: PB2
-    InitStruct.Pin = LL_GPIO_PIN_9 | LL_GPIO_PIN_8 | LL_GPIO_PIN_2;
+    InitStruct.Pin = LL_GPIO_PIN_9 | LL_GPIO_PIN_8 | LL_GPIO_PIN_6 | LL_GPIO_PIN_5 | LL_GPIO_PIN_2;
     LL_GPIO_Init(GPIOB, &InitStruct);
 
     // UV-K10 Pro: no flashlight. PC13 is the PTT input (configured above), so
@@ -184,12 +188,15 @@ void BOARD_ADC_GetBatteryInfo(uint16_t *pVoltage, uint16_t *pCurrent)
      * channel back for this conversion, whoever asks for it. */
     const bool capture = APP_AfCaptureYieldAdc();
 #endif
+    /* EOS may still be set by an earlier conversion. Clear the regular-group
+     * flag before starting, then clear that same flag after reading the value. */
+    LL_ADC_ClearFlag_EOS(ADC1);
     LL_ADC_REG_StartConversionSWStart(ADC1);
     while (!LL_ADC_IsActiveFlag_EOS(ADC1))
         ;
-    LL_ADC_ClearFlag_JEOS(ADC1);
 
     *pVoltage = LL_ADC_REG_ReadConversionData12(ADC1);
+    LL_ADC_ClearFlag_EOS(ADC1);
     *pCurrent = 0;
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     if (capture)

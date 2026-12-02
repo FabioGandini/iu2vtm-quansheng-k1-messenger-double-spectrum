@@ -32,19 +32,6 @@
     #include "misc.h"
 #endif
 
-#define PWM_FREQ 4000
-// 32 levels keep every step of the value[] table distinct after
-// quantization while halving the DMA duty cycle buffer (128 bytes saved)
-#define DUTY_CYCLE_LEVELS 32
-
-#define DUTY_CYCLE_ON_VALUE GPIO_PIN_MASK(GPIO_PIN_BACKLIGHT)
-#define DUTY_CYCLE_OFF_VALUE (DUTY_CYCLE_ON_VALUE << 16)
-
-#define TIMx TIM7
-#define DMA_CHANNEL LL_DMA_CHANNEL_7
-
-static uint32_t dutyCycle[DUTY_CYCLE_LEVELS];
-
 // this is decremented once every 500ms
 uint16_t gBacklightCountdown_500ms = 0;
 bool gUpdateBacklight = false;
@@ -56,19 +43,22 @@ static int16_t targetBrightness = 0;
 static int16_t fadeStep = 0;
 
 static void BACKLIGHT_SetHardwareBrightness(uint8_t brightness);
+static void K10_RGB_Set(uint8_t brightness);
 
-// UV-K10 Pro RGB LCD backlight, mirrored from the stock firmware
-// (init FUN_0801a478, setter FUN_0801a594):
+// UV-K10 Pro RGB LCD backlight, mirrored from the stock firmware:
 //   red   = PB6  -> TIM1_CH3 (AF11)
 //   green = PA15 -> TIM2_CH1 (AF2)
 //   blue  = PB5  -> TIM3_CH2 (AF1)
-// PWM: PSC 15 (48 MHz -> 3 MHz), ARR 2499 (~1.2 kHz), compare = percent * 25.
-// The colour is fixed for now (pastel yellow) and scaled by the F4HWN
-// brightness, so fade, timeout and off keep working.
-#define K10_RGB_ARR        2499u
-#define K10_RGB_RED_PCT    100u
-#define K10_RGB_GREEN_PCT   70u
-#define K10_RGB_BLUE_PCT    20u
+// PWM: PSC 15 (48 MHz -> 3 MHz), ARR 2499 (~1.2 kHz).
+#define K10_RGB_PERIOD 2500u
+/* A single K10 colour channel first becomes reliably visible around the old
+ * BLMax 8 value (150/255).  Unlike the UV-K1 backlight, lower PWM duties do
+ * not produce useful light on this panel. */
+#define K10_RGB_VISIBLE_MIN 150u
+
+static uint8_t k10RgbRed   = 255u;
+static uint8_t k10RgbGreen = 255u;
+static uint8_t k10RgbBlue  = 0u;
 
 static void K10_RGB_PinAF(GPIO_TypeDef *port, uint32_t pin, uint32_t af)
 {
@@ -83,8 +73,8 @@ static void K10_RGB_PinAF(GPIO_TypeDef *port, uint32_t pin, uint32_t af)
 
 static void K10_RGB_TimerInit(TIM_TypeDef *tim, uint32_t channel)
 {
-    LL_TIM_SetPrescaler(tim, 15);
-    LL_TIM_SetAutoReload(tim, K10_RGB_ARR);
+    LL_TIM_SetPrescaler(tim, 15u);
+    LL_TIM_SetAutoReload(tim, K10_RGB_PERIOD - 1u);
     LL_TIM_EnableARRPreload(tim);
     LL_TIM_OC_SetMode(tim, channel, LL_TIM_OCMODE_PWM1);
     LL_TIM_OC_EnablePreload(tim, channel);
@@ -99,26 +89,57 @@ static void K10_RGB_Init(void)
     LL_APB1_GRP2_EnableClock(LL_APB1_GRP2_PERIPH_TIM1);
     LL_APB1_GRP1_EnableClock(LL_APB1_GRP1_PERIPH_TIM2 | LL_APB1_GRP1_PERIPH_TIM3);
 
-    K10_RGB_PinAF(GPIOB, LL_GPIO_PIN_6,  LL_GPIO_AF_11);  // red
-    K10_RGB_PinAF(GPIOA, LL_GPIO_PIN_15, LL_GPIO_AF_2);   // green
-    K10_RGB_PinAF(GPIOB, LL_GPIO_PIN_5,  LL_GPIO_AF_1);   // blue
+    K10_RGB_PinAF(GPIOB, LL_GPIO_PIN_6,  LL_GPIO_AF_11);
+    K10_RGB_PinAF(GPIOA, LL_GPIO_PIN_15, LL_GPIO_AF_2);
+    K10_RGB_PinAF(GPIOB, LL_GPIO_PIN_5,  LL_GPIO_AF_1);
 
     K10_RGB_TimerInit(TIM1, LL_TIM_CHANNEL_CH3);
-    LL_TIM_EnableAllOutputs(TIM1);                        // advanced timer: MOE
+    LL_TIM_EnableAllOutputs(TIM1);
     K10_RGB_TimerInit(TIM2, LL_TIM_CHANNEL_CH1);
     K10_RGB_TimerInit(TIM3, LL_TIM_CHANNEL_CH2);
 }
 
-static void K10_RGB_Set(uint8_t brightness)               // F4HWN scale 0..255
+static uint32_t K10_RGB_Compare(uint8_t component, uint8_t dominant,
+                                uint8_t brightness)
 {
-    LL_TIM_OC_SetCompareCH3(TIM1, K10_RGB_RED_PCT   * 25u * brightness / 255u);
-    LL_TIM_OC_SetCompareCH1(TIM2, K10_RGB_GREEN_PCT * 25u * brightness / 255u);
-    LL_TIM_OC_SetCompareCH2(TIM3, K10_RGB_BLUE_PCT  * 25u * brightness / 255u);
+    if (component == 0u || dominant == 0u || brightness == 0u)
+        return 0u;
+
+    /* RGB selects the hue, BLMax selects the intensity.  Normalising against
+     * the dominant component preserves the requested colour ratios without
+     * attenuating the backlight a second time. */
+    const uint32_t numerator = (uint32_t)component * brightness * K10_RGB_PERIOD;
+    const uint32_t denominator = (uint32_t)dominant * 255u;
+    return (numerator + denominator / 2u) / denominator;
 }
 
-void BACKLIGHT_K10_HardOff(void)                         // all RGB channels to 0
+static void K10_RGB_Set(uint8_t brightness)
 {
-    K10_RGB_Set(0);
+    uint8_t dominant = k10RgbRed;
+    if (k10RgbGreen > dominant)
+        dominant = k10RgbGreen;
+    if (k10RgbBlue > dominant)
+        dominant = k10RgbBlue;
+
+    uint8_t physicalBrightness = 0u;
+    if (brightness != 0u && dominant != 0u)
+    {
+        physicalBrightness = (uint8_t)(K10_RGB_VISIBLE_MIN +
+            (((255u - K10_RGB_VISIBLE_MIN) * brightness + 127u) / 255u));
+    }
+
+    LL_TIM_OC_SetCompareCH3(TIM1, K10_RGB_Compare(
+        k10RgbRed, dominant, physicalBrightness));
+    LL_TIM_OC_SetCompareCH1(TIM2, K10_RGB_Compare(
+        k10RgbGreen, dominant, physicalBrightness));
+    LL_TIM_OC_SetCompareCH2(TIM3, K10_RGB_Compare(
+        k10RgbBlue, dominant, physicalBrightness));
+}
+
+void BACKLIGHT_K10_HardOff(void)
+{
+    K10_RGB_Set(0u);
+    GPIO_TurnOffBacklight();
 }
 
 #ifdef ENABLE_FEAT_F4HWN
@@ -128,8 +149,9 @@ void BACKLIGHT_K10_HardOff(void)                         // all RGB channels to 
     // STEPS * STEP_MS ~= total fade duration in ms.
     #define BL_STARTUP_FADE_STEPS   40
     #define BL_STARTUP_FADE_STEP_MS 12
-    // First PWM value that produces a non-zero duty cycle with 32 levels.
-    #define BL_STARTUP_VISIBLE_MIN  ((255 + DUTY_CYCLE_LEVELS - 1) / DUTY_CYCLE_LEVELS)
+    // The RGB timer has enough resolution below this value, but the LCD
+    // backlight is not visibly lit there during the first boot frames.
+    #define BL_STARTUP_VISIBLE_MIN  8
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN
@@ -154,38 +176,8 @@ void BACKLIGHT_K10_HardOff(void)                         // all RGB channels to 
 
 void BACKLIGHT_InitHardware()
 {
-    LL_APB1_GRP1_EnableClock(LL_APB1_GRP1_PERIPH_TIM7);
-    LL_AHB1_GRP1_EnableClock(LL_AHB1_GRP1_PERIPH_DMA1);
-
-    LL_APB1_GRP1_ForceReset(LL_APB1_GRP1_PERIPH_TIM7);
-    LL_APB1_GRP1_ReleaseReset(LL_APB1_GRP1_PERIPH_TIM7);
-
-    // 48 MHz / ((1 + PSC) * (1 + ARR)) == PWM_freq * levels
-    LL_TIM_SetPrescaler(TIMx, 0);
-    LL_TIM_SetAutoReload(TIMx, SystemCoreClock / PWM_FREQ / DUTY_CYCLE_LEVELS - 1);
-    LL_TIM_EnableARRPreload(TIMx);
-    LL_TIM_EnableDMAReq_UPDATE(TIMx);
-    LL_TIM_EnableUpdateEvent(TIMx);
-
-    LL_DMA_DisableChannel(DMA1, DMA_CHANNEL) ;
-    LL_SYSCFG_SetDMARemap(DMA1, DMA_CHANNEL, LL_SYSCFG_DMA_MAP_TIM7_UP);
-
-    LL_DMA_ConfigTransfer(DMA1, DMA_CHANNEL,                //
-                          LL_DMA_DIRECTION_MEMORY_TO_PERIPH //
-                              | LL_DMA_MODE_CIRCULAR        //
-                              | LL_DMA_PERIPH_NOINCREMENT   //
-                              | LL_DMA_MEMORY_INCREMENT     //
-                              | LL_DMA_PDATAALIGN_WORD      //
-                              | LL_DMA_MDATAALIGN_WORD      //
-                              | LL_DMA_PRIORITY_HIGH        //
-    );
-
-    LL_DMA_SetMemoryAddress(DMA1, DMA_CHANNEL, (uint32_t)dutyCycle);
-    LL_DMA_SetPeriphAddress(DMA1, DMA_CHANNEL, (uint32_t)(&GPIO_PORT(GPIO_PIN_BACKLIGHT)->BSRR));
-    LL_DMA_SetDataLength(DMA1, DMA_CHANNEL, sizeof(dutyCycle) / sizeof(uint32_t));
-
     K10_RGB_Init();
-    K10_RGB_Set(0);
+    K10_RGB_Set(0u);
 }
 
 static void BACKLIGHT_Sound(void)
@@ -259,7 +251,11 @@ void BACKLIGHT_TurnOn(void)
     if (gEeprom.BACKLIGHT_TIME == 0) {
         BACKLIGHT_TurnOff();
         #ifdef ENABLE_FEAT_F4HWN
-            if(gK5startup == true) 
+            /* Multiboot can request a progress backlight before settings have
+             * been loaded, while gEeprom is still all zero.  Do not consume
+             * the one-shot startup fade/sound in that bootstrap state: the
+             * real call after SETTINGS_InitEEPROM must still perform it. */
+            if (gK5startup == true && gEeprom.BACKLIGHT_MAX != 0)
             {
                 BACKLIGHT_Sound();
             }
@@ -313,46 +309,37 @@ bool BACKLIGHT_IsOn()
 
 static void BACKLIGHT_SetHardwareBrightness(uint8_t brightness)
 {
-    // printf("BL: %d\n", brigtness);
-
     K10_RGB_Set(brightness);
+}
 
-    // UV-K10 Pro: PF8 is a keypad column, not a backlight. Never drive it here.
-    return;
+void BACKLIGHT_SetRGB(uint8_t red, uint8_t green, uint8_t blue)
+{
+    k10RgbRed   = red;
+    k10RgbGreen = green;
+    k10RgbBlue  = blue;
+    BACKLIGHT_SetHardwareBrightness((uint8_t)currentBrightness);
+}
 
-    if (0 == brightness)
-    {
-        LL_TIM_DisableCounter(TIMx);
-        LL_DMA_DisableChannel(DMA1, DMA_CHANNEL);
-        SYSTICK_DelayUs(1);
-        GPIO_TurnOffBacklight();
-    }
-    else
-    {
-        const uint32_t level = (uint32_t)(brightness) * DUTY_CYCLE_LEVELS / 255;
-        if (level >= DUTY_CYCLE_LEVELS)
-        {
-            LL_TIM_DisableCounter(TIMx);
-            LL_DMA_DisableChannel(DMA1, DMA_CHANNEL);
-            GPIO_TurnOnBacklight();
-        }
-        else
-        {
-            for (uint32_t i = 0; i < DUTY_CYCLE_LEVELS; i++)
-            {
-                dutyCycle[i] = i < level ? DUTY_CYCLE_ON_VALUE : DUTY_CYCLE_OFF_VALUE;
-            }
-            // Only the DMA reads dutyCycle: the stores must be done before
-            // it is (re)started. Emits no instruction.
-            __COMPILER_BARRIER();
+void BACKLIGHT_PreviewRGB(uint8_t red, uint8_t green, uint8_t blue)
+{
+    k10RgbRed   = red;
+    k10RgbGreen = green;
+    k10RgbBlue  = blue;
 
-            if (!LL_TIM_IsEnabledCounter(TIMx))
-            {
-                LL_DMA_EnableChannel(DMA1, DMA_CHANNEL);
-                LL_TIM_EnableCounter(TIMx);
-            }
-        }
-    }
+    /* Preview at the configured BLMax, using the exact same PWM path as the
+     * colour that remains after leaving SetRGB. */
+    BACKLIGHT_SetBrightness(gEeprom.BACKLIGHT_MAX);
+    BACKLIGHT_UpdateTickless();
+}
+
+void BACKLIGHT_GetRGB(uint8_t *red, uint8_t *green, uint8_t *blue)
+{
+    if (red != NULL)
+        *red = k10RgbRed;
+    if (green != NULL)
+        *green = k10RgbGreen;
+    if (blue != NULL)
+        *blue = k10RgbBlue;
 }
 
 void BACKLIGHT_Update(void)
@@ -372,17 +359,32 @@ void BACKLIGHT_Update(void)
 
 void BACKLIGHT_SetBrightness(uint8_t targetIndex)
 {
-    if (currentIndex == targetIndex) {
+    const int16_t requestedBrightness = value[targetIndex];
+
+    if (currentIndex == targetIndex)
+    {
+        targetBrightness = requestedBrightness;
+
+        /* RGB preview and the K10 hard-off path can alter the physical PWM
+         * without changing the logical brightness index.  When no fade is in
+         * progress, make the logical value authoritative again instead of
+         * returning with a stale (often zero) currentBrightness. */
+        if (!gUpdateBacklight)
+        {
+            currentBrightness = targetBrightness;
+            BACKLIGHT_SetHardwareBrightness((uint8_t)currentBrightness);
+        }
         return;
     }
 
     currentIndex = targetIndex;
-    targetBrightness = value[targetIndex];
+    targetBrightness = requestedBrightness;
 
     int16_t diff = targetBrightness - currentBrightness;
 
     if (diff == 0) {
         gUpdateBacklight = false;
+        BACKLIGHT_SetHardwareBrightness((uint8_t)currentBrightness);
         return;
     }
     

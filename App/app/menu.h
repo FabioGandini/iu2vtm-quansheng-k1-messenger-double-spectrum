@@ -27,6 +27,10 @@ extern uint8_t gUnlockAllTxConfCnt;
 extern bool     gScanMixEditorActive;
 extern uint8_t  gScanMixEditorCursor;
 extern uint32_t gScanMixEditorMask;
+extern bool     gRgbMenuEditorActive;
+extern bool     gRgbMenuLabelVisible;
+extern uint8_t  gRgbMenuChannel;
+extern uint8_t  gRgbMenuValues[3];
 
 int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax);
 void MENU_AcceptSetting(void);
@@ -34,6 +38,8 @@ void MENU_ShowCurrentSetting(void);
 void MENU_StartCssScan(void);
 void MENU_CssScanFound(void);
 void MENU_StopCssScan(void);
+void MENU_CancelRgbEditor(void);
+void MENU_RgbBlinkTick10ms(void);
 
 void MENU_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld);
 
