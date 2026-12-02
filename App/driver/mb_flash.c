@@ -39,7 +39,10 @@
 
 /* LCD control pins used only for RAM-resident progress updates. */
 #define MB_LCD_CS_PIN   (1u << 2)  /* PB2 */
-#define MB_LCD_A0_PIN   (1u << 6)  /* PA6 */
+#define MB_LCD_A0_PIN   (1u << 2)  /* PF2 (UV-K10 Pro; PA6 on the UV-K1) */
+/* UV-K10 Pro: PA6 is the audio PA enable (GPIO_PIN_AUDIO_PATH). The RAM
+ * copier keeps it low so the speaker stays silent during a reflash. */
+#define MB_AUDIO_PA_PIN (1u << 6)  /* PA6 */
 
 /* Rounded progress gauge geometry, matching ScanProgress_DrawGaugeLine(). */
 #define MB_PROGRESS_COLS        120u   /* UV-K10 Pro: 120 KiB app = 120 cols (1 per 4 pages) */
@@ -186,14 +189,14 @@ __attribute__((always_inline)) static inline bool mb_ram_progress_blit(const uin
 {
     uint32_t ok = 1u;
     GPIOB->BRR = MB_LCD_CS_PIN;
-    GPIOA->BRR = MB_LCD_A0_PIN;       /* command */
+    GPIOF->BRR = MB_LCD_A0_PIN;       /* command */
 
     if (!mb_ram_lcd_spi(0xB7u) ||     /* LCD page 7 */
         !mb_ram_lcd_spi(0x10u) ||     /* column high nibble */
         !mb_ram_lcd_spi(0x04u))       /* visible RAM starts at column 4 */
         ok = 0u;
 
-    GPIOA->BSRR = MB_LCD_A0_PIN;      /* data */
+    GPIOF->BSRR = MB_LCD_A0_PIN;      /* data */
     if (ok)
         for (uint32_t i = 0; i < 128u; i++)
             if (!mb_ram_lcd_spi(line[i]))
@@ -215,7 +218,7 @@ __attribute__((always_inline)) static inline void mb_ram_lcd_clear(void)
     for (uint8_t page = 0; page < 8u; page++)
     {
         GPIOB->BRR = MB_LCD_CS_PIN;
-        GPIOA->BRR = MB_LCD_A0_PIN;             /* command */
+        GPIOF->BRR = MB_LCD_A0_PIN;             /* command */
         if (!mb_ram_lcd_spi((uint8_t)(0xB0u | page)) ||  /* set page 0..7 */
             !mb_ram_lcd_spi(0x10u) ||           /* column high nibble */
             !mb_ram_lcd_spi(0x04u))             /* visible RAM starts at column 4 */
@@ -223,7 +226,7 @@ __attribute__((always_inline)) static inline void mb_ram_lcd_clear(void)
             GPIOB->BSRR = MB_LCD_CS_PIN;
             return;
         }
-        GPIOA->BSRR = MB_LCD_A0_PIN;            /* data */
+        GPIOF->BSRR = MB_LCD_A0_PIN;            /* data */
         for (uint32_t i = 0; i < 128u; i++)
             if (!mb_ram_lcd_spi(0x00u))
             {
@@ -247,6 +250,9 @@ static void MB_RamReflash(uint32_t intAddr, uint32_t extAddr, uint32_t imageSize
 
 
     __disable_irq();
+
+    /* Speaker off for the whole copy (see MB_AUDIO_PA_PIN). */
+    GPIOA->BRR = MB_AUDIO_PA_PIN;
 
     if (FLASH->CR & FLASH_CR_LOCK)
     {
