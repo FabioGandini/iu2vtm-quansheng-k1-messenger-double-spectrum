@@ -30,6 +30,12 @@
 #define FLASH_ACR_ADDRESS 0x40022000u
 #define FLASH_OPTR_ADDRESS 0x40022020u
 #define FLASH_BORCR_ADDRESS 0x40022024u
+/* External SPI flash, identified here instead of naming a fixed chip. */
+#define SPI2_ADDRESS      0x40003800u   /* SR at +8, DR at +12 */
+#define GPIOA_ADDRESS     0x50000000u   /* BSRR at +0x18, BRR at +0x28 */
+#define SPI_SR_RXNE       (1u << 0)
+#define SPI_SR_TXE        (1u << 1)
+#define SPI_FLASH_CS      (1u << 3)     /* PA3 */
 #define ADC_SR_EOC        (1u << 1)
 #define ADC_CR2_EXTTRIG   (1u << 20)
 #define ADC_CR2_SWSTART   (1u << 22)
@@ -130,6 +136,9 @@ struct globals {
     bool suspended;
 };
 static struct globals g;
+/* Reply to the JEDEC command 0x9F: [0] unused, then maker, type and log2 of
+ * the size. Kept out of g so its fields keep their short load offsets. */
+static uint8_t spi_id[4] __attribute__((aligned(4)));
 #define A (g.api)
 
 static uint64_t divide(uint32_t n, uint32_t d)
@@ -273,14 +282,36 @@ static void refresh_temperature(void)
     g.core.temperature_valid = true;
 }
 
+/* JEDEC ID of the external SPI flash (command 0x9F), polled on SPI2 the same
+ * way the firmware driver sends its commands. The firmware never touches the
+ * flash from an interrupt, so the bus is free while the app runs. */
+static void read_spi_flash_id(void)
+{
+    volatile uint32_t *spi = (volatile uint32_t *)SPI2_ADDRESS;
+    volatile uint32_t *gpioa = (volatile uint32_t *)GPIOA_ADDRESS;
+
+    gpioa[0x28 / 4] = SPI_FLASH_CS;                     /* CS low  */
+    for (uint8_t i = 0; i < 4u; i++) {
+        while (!(spi[2] & SPI_SR_TXE))
+            ;
+        *(volatile uint8_t *)&spi[3] = i ? 0xFFu : 0x9Fu;
+        while (!(spi[2] & SPI_SR_RXNE))
+            ;
+        spi_id[i] = *(volatile uint8_t *)&spi[3];
+    }
+    gpioa[0x18 / 4] = SPI_FLASH_CS;                     /* CS high */
+}
+
 static void load_system_info(void)
 {
     uint32_t list_mask = 0u;
     const uint32_t reset_flags =
         *(const volatile uint32_t *)RCC_CSR_ADDRESS;
 
-    g.core.flash_used = (uint32_t)(uintptr_t)A->sys_flash_end - 0x08002800u;
-    g.core.flash_total = 118u * 1024u;
+    /* UV-K10 Pro: 8 KiB bootloader, application from 0x08002000 (120 KiB). */
+    g.core.flash_used = (uint32_t)(uintptr_t)A->sys_flash_end - 0x08002000u;
+    g.core.flash_total = 120u * 1024u;
+    read_spi_flash_id();
     g.core.ram_used = (uint32_t)(uintptr_t)A->sys_ram_end - 0x20000000u;
     g.core.ram_total = 16u * 1024u;
     refresh_memory();
@@ -612,7 +643,15 @@ static void format_item_value(uint8_t item, char *out)
         A->asset_read(T_IWDG_STOP + ((g.core.option_modes >> 4) & 1u) *
                       T_IWDG_STOP_STRIDE, out, T_IWDG_STOP_STRIDE);
         break;
-    case 41: A->asset_read(T_SPI_FLASH, out, T_SPI_FLASH_LEN); break;
+    case 41: {
+        /* JEDEC ID in hex (maker, type, log2 of the size), then the size:
+         * "684016 4M" = BoyaMicro BY25Q32 (0x16: 2^22 bytes = 4 MiB). */
+        const uint32_t id = __builtin_bswap32(*(const uint32_t *)spi_id) << 8;
+        char *end = put_hex32(out, id);
+        end[-2] = ' ';
+        put_char(put_u32(end - 1, 1u << ((spi_id[3] - 20u) & 7u)), 'M');
+        break;
+    }
     case 42: format_size(out, g.core.ram_free_now, 0u); break;
     case 43: format_size(out, g.core.ram_free_min, 0u); break;
     case 44: format_size(out, g.core.stack_used_max, 0u); break;
