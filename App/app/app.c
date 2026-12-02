@@ -1732,7 +1732,7 @@ void CheckKeys(void)
     const bool isPressed = pttPhysicallyPressed && !serialConfigInProgress;
 #endif
 
-#if defined(BOARD_UV_K10_PRO) && defined(K10_NO_LOW_BATTERY)
+#if defined(BOARD_UV_K10_PRO) && defined(K10_KNOB_POWER_SWITCH)
     /* The K10 knob does not reset the MCU. Do not wait for the four-sample,
      * 500 ms battery average to notice that the switched rail is off: a
      * physical PTT press in that state is the K1-style bootloader gesture. */

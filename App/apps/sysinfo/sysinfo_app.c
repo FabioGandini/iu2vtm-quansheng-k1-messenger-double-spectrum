@@ -1,4 +1,5 @@
 /* Copyright 2026 Armel F4HWN
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  * Licensed under the Apache License, Version 2.0.
  *
  * Labs system information overlay. Static UI strings live in the app assets;
@@ -520,7 +521,8 @@ static void format_item_value(uint8_t item, char *out)
         break;
     }
     case 10: {
-        const uint8_t type = g.core.battery_type < 6u ? g.core.battery_type : 5u;
+        // 0..5 = BATTERY_Type_t (5 = UV-K10 Pro BP1826SA), 6 = UNKNOWN.
+        const uint8_t type = g.core.battery_type < 7u ? g.core.battery_type : 6u;
         A->asset_read(T_BATTERY + type * T_BATTERY_STRIDE, out,
                       T_BATTERY_STRIDE);
         break;

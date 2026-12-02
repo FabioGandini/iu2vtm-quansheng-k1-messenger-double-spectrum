@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -281,16 +282,15 @@ void Main(void)
         gDebounceCounter = 0;
     }
 
-#ifdef K10_NO_LOW_BATTERY
-    // K10: no low-battery reduced service at boot; but if the main battery is
-    // absent (knob off, MCU possibly kept alive by USB-C), stay off until the
-    // switched rail is back. USB charging must not hide the knob state.
+#ifdef K10_KNOB_POWER_SWITCH
+    // K10: if the switched rail is absent (knob off, MCU possibly kept alive
+    // by USB-C), stay off until it is back. Checked before the battery level:
+    // a knob-off reading is not a flat battery. USB charging must not hide
+    // the knob state.
     if (gBatteryVoltageAverage < K10_MAIN_POWER_OFF_VOLTAGE)
         K10_MainPowerOff();
-    if (false)
-#else
-    if (!gChargingWithTypeC && gBatteryDisplayLevel == 0)
 #endif
+    if (!gChargingWithTypeC && gBatteryDisplayLevel == 0)
     {
         FUNCTION_Select(FUNCTION_POWER_SAVE);
 
