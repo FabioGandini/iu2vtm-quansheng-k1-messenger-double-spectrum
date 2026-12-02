@@ -30,18 +30,96 @@
 #include "driver/system.h"
 #include "py32f0xx.h"
 #include "py32f071_ll_gpio.h"
+#include "py32f071_ll_exti.h"
+#include "py32f071_ll_pwr.h"
+#include "py32f071_ll_cortex.h"
 #ifdef ENABLE_OVERLAY
     #include "sram-overlay.h"
 #endif
 
-#ifdef K10_NO_LOW_BATTERY
+#ifdef K10_KNOB_POWER_SWITCH
 // UV-K10 Pro: the volume-knob switch only cuts the switched rail (LCD, BK4829,
 // audio). The MCU stays powered from the pack (plus a backup capacitor), and
 // the PB0 divider measures the switched rail, so it reads about 0 V with the
-// knob off. The UV-K1 low-battery path used to put the radio
-// in reduced service in that case (it only looked off). Now: shut everything
-// down and wait for the knob to be turned back on. PTT while the rail is off
-// enters the stock bootloader, matching the UV-K1 power-on gesture.
+// knob off. Shut everything down, then sleep in STOP mode like the stock
+// firmware (FUN_08018864): PB7 is the stock knob sense (high = knob on), its
+// rising edge wakes the MCU, which resets so the bootloader runs again. PTT
+// while off enters the stock bootloader, matching the UV-K1 power-on gesture.
+
+static void K10_PttEscape(void)
+{
+#ifdef ENABLE_OVERLAY
+    overlay_FLASH_RebootToBootloader();
+#else
+    NVIC_SystemReset();
+#endif
+}
+
+// Fallback when PB7 does not confirm the knob is off: poll the rail as before.
+static void K10_WaitRailPolling(void)
+{
+    uint8_t railOnSamples = 0;
+
+    for (;;)
+    {
+        SYSTEM_DelayMs(100);
+
+        if (!LL_GPIO_IsInputPinSet(GPIOC, LL_GPIO_PIN_13))   // PTT pressed while off
+            K10_PttEscape();
+
+        uint16_t voltage, current;
+        BOARD_ADC_GetBatteryInfo(&voltage, &current);
+        if ((uint32_t)voltage * 760u / gBatteryCalibration[3] >= K10_MAIN_POWER_ON_VOLTAGE)
+        {
+            /* Do not reboot on the first rising-edge sample: while the knob
+             * rail is ramping it briefly reports a nearly empty battery. */
+            if (++railOnSamples >= 3u)
+                NVIC_SystemReset();
+        }
+        else
+            railOnSamples = 0;
+    }
+}
+
+// STOP mode until the knob is turned back on (PB7 rising) or PTT is pressed
+// (PC13 falling). Wake-up uses EXTI events (WFE), not interrupts, so no
+// handler is needed and IRQs stay masked. Never returns.
+static void K10_StopUntilKnobOn(void)
+{
+    __disable_irq();
+    SysTick->CTRL &= ~SysTick_CTRL_ENABLE_Msk;
+
+    // Event lines 7 (port B, knob on) and 13 (port C, PTT), no interrupt.
+    LL_EXTI_SetEXTISource(LL_EXTI_CONFIG_PORTB, LL_EXTI_CONFIG_LINE7);
+    LL_EXTI_SetEXTISource(LL_EXTI_CONFIG_PORTC, LL_EXTI_CONFIG_LINE13);
+    LL_EXTI_DisableIT(LL_EXTI_LINE_7 | LL_EXTI_LINE_13);
+    LL_EXTI_DisableFallingTrig(LL_EXTI_LINE_7);
+    LL_EXTI_EnableRisingTrig(LL_EXTI_LINE_7);
+    LL_EXTI_DisableRisingTrig(LL_EXTI_LINE_13);
+    LL_EXTI_EnableFallingTrig(LL_EXTI_LINE_13);
+    LL_EXTI_EnableEvent(LL_EXTI_LINE_7 | LL_EXTI_LINE_13);
+
+    // Same regulator setup as the stock firmware: VOS scale 4 (0.8 V) and the
+    // low-power regulator while in STOP.
+    LL_PWR_SetRegulVoltageScaling(LL_PWR_REGU_VOLTAGE_SCALE4);
+    LL_PWR_EnableLowPowerRunMode();
+    LL_LPM_EnableDeepSleep();
+
+    // Clear the core event latch, then look at the pins: an edge that came
+    // after this point stays latched and ends the next WFE at once.
+    __SEV();
+    __WFE();
+
+    for (;;)
+    {
+        if (!LL_GPIO_IsInputPinSet(GPIOC, LL_GPIO_PIN_13))   // PTT pressed
+            K10_PttEscape();
+        if (LL_GPIO_IsInputPinSet(GPIOB, LL_GPIO_PIN_7))     // knob back on
+            NVIC_SystemReset();
+        __WFE();
+    }
+}
+
 void K10_MainPowerOff(void)
 {
     // Commit a VFO change still waiting for its 20 ms save countdown.
@@ -59,33 +137,28 @@ void K10_MainPowerOff(void)
     ST7565_ShutDown();
 #endif
 
-    uint8_t railOnSamples = 0;
+    // PB7: stock knob sense, input with pull-down (stock FUN_080196b8).
+    LL_GPIO_SetPinMode(GPIOB, LL_GPIO_PIN_7, LL_GPIO_MODE_INPUT);
+    LL_GPIO_SetPinPull(GPIOB, LL_GPIO_PIN_7, LL_GPIO_PULL_DOWN);
+    SYSTEM_DelayMs(2);
 
-    for (;;)
+    // Sleep only when PB7 agrees that the knob is off. Otherwise (rail still
+    // ramping at boot, or a PB7 reading we do not expect) keep the proven
+    // polling loop: entering STOP with PB7 already high would never wake up.
+    if (LL_GPIO_IsInputPinSet(GPIOB, LL_GPIO_PIN_7))
+        K10_WaitRailPolling();
+
+    // Stock also releases every GPIOB pin before STOP: no pin drives the
+    // unpowered LCD, I2C or keypad lines. PB7 keeps its pull-down.
+    for (uint32_t pin = LL_GPIO_PIN_0; pin <= LL_GPIO_PIN_15; pin <<= 1)
     {
-        SYSTEM_DelayMs(100);
-
-        if (!LL_GPIO_IsInputPinSet(GPIOC, LL_GPIO_PIN_13))   // PTT pressed while off
-        {
-#ifdef ENABLE_OVERLAY
-            overlay_FLASH_RebootToBootloader();
-#else
-            NVIC_SystemReset();
-#endif
-        }
-
-        uint16_t voltage, current;
-        BOARD_ADC_GetBatteryInfo(&voltage, &current);
-        if ((uint32_t)voltage * 760u / gBatteryCalibration[3] >= K10_MAIN_POWER_ON_VOLTAGE)
-        {
-            /* Do not reboot on the first rising-edge sample: while the knob
-             * rail is ramping it briefly reports a nearly empty battery. */
-            if (++railOnSamples >= 3u)
-                NVIC_SystemReset();
-        }
-        else
-            railOnSamples = 0;
+        if (pin == LL_GPIO_PIN_7)
+            continue;
+        LL_GPIO_SetPinMode(GPIOB, pin, LL_GPIO_MODE_INPUT);
+        LL_GPIO_SetPinPull(GPIOB, pin, LL_GPIO_PULL_NO);
     }
+
+    K10_StopUntilKnobOn();
 }
 #endif
 //#include "debugging.h"
@@ -165,6 +238,21 @@ const uint16_t Voltage2PercentageTable[][7][2] = {
         {623, 0  },  // Fully discharged (between 630 and 600)
         {0,   0  },
     },
+
+    // UV-K10 Pro BP1826SA (2S Li-ion, 7.4 V, 2600 mAh, 8.4 V charged). The
+    // middle points are the stock bar thresholds read at 0x20118 (cal[1..4]
+    // = 6.90 / 7.31 / 7.60 / 8.01 V), placed on the F4HWN bar boundaries
+    // (5 / 17 / 41 / 65 %), so F4HWN shows the same bars as the stock
+    // firmware. Refine with a measured discharge curve.
+    [BATTERY_TYPE_BP1826SA_2600_K10] = {
+        {840, 100},  // Charge limit 8.40 V
+        {801, 65 },  // Stock: 5 bars above 8.01 V
+        {760, 41 },  // Stock: 4 bars above 7.60 V
+        {731, 17 },  // Stock: 3 bars above 7.31 V
+        {690, 5  },  // Stock: low battery below 6.90 V
+        {640, 0  },  // 3.20 V per cell, critical
+        {0,   0  },
+    },
 };
 
 /* Useless (for compilator only)
@@ -209,12 +297,22 @@ void BATTERY_GetReadings(const bool bDisplayBatteryLevel)
 
     gBatteryVoltageAverage = (Voltage * 760) / gBatteryCalibration[3];
 
+#ifdef K10_KNOB_POWER_SWITCH
+    // Knob off: the switched rail reads about 0 V. That is not a flat battery,
+    // so keep the last level (no low-battery popup); BATTERY_TimeSlice500ms
+    // and the boot check power the radio off.
+    if (gBatteryVoltageAverage < K10_MAIN_POWER_OFF_VOLTAGE)
+        return;
+#endif
+
     if(gBatteryVoltageAverage > 890)
         gBatteryDisplayLevel = 7; // battery overvoltage
     else if(gBatteryVoltageAverage < 630 && (gEeprom.BATTERY_TYPE == BATTERY_TYPE_1600_MAH || gEeprom.BATTERY_TYPE == BATTERY_TYPE_2200_MAH))
         gBatteryDisplayLevel = 0; // battery critical
     else if(gBatteryVoltageAverage < 600 && (gEeprom.BATTERY_TYPE == BATTERY_TYPE_3500_MAH))
         gBatteryDisplayLevel = 0; // battery critical
+    else if(gBatteryVoltageAverage < 640 && (gEeprom.BATTERY_TYPE == BATTERY_TYPE_BP1826SA_2600_K10))
+        gBatteryDisplayLevel = 0; // battery critical (3.20 V per cell)
     else {
         gBatteryDisplayLevel = 1;
         const uint8_t levels[] = {5,17,41,65,88};
@@ -266,9 +364,7 @@ void BATTERY_GetReadings(const bool bDisplayBatteryLevel)
             gLowBatteryConfirmed = false;
         else if (gBatteryDisplayLevel < 2)
         {
-#ifndef K10_NO_LOW_BATTERY
             gLowBattery = true;
-#endif
         }
         else
         {
@@ -287,8 +383,7 @@ void BATTERY_GetReadings(const bool bDisplayBatteryLevel)
 
 void BATTERY_TimeSlice500ms(void)
 {
-#ifdef K10_NO_LOW_BATTERY
-    gLowBattery = false;    // no popup, no beeps, no low-battery reduced service
+#ifdef K10_KNOB_POWER_SWITCH
     /* Detect the knob from a fresh PB0 sample.  The four-sample battery average
      * is deliberately slow and can mix old full-battery values with zeroes
      * from the off interval, missing the shutdown and briefly displaying 1%. */
@@ -297,7 +392,6 @@ void BATTERY_TimeSlice500ms(void)
     if ((uint32_t)voltage * 760u <
         (uint32_t)K10_MAIN_POWER_OFF_VOLTAGE * gBatteryCalibration[3])
         K10_MainPowerOff(); // knob switched off: does not return
-    return;
 #endif
 
     if (!gLowBattery) {

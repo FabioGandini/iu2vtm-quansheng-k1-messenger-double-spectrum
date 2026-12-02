@@ -260,7 +260,8 @@ const char gSubMenu_BATTYP[][11] FW_ASSET =
     "2200mAh K5",
     "3500mAh K5",
     "1400mAh K1",
-    "2500mAh K1"
+    "2500mAh K1",
+    "2600 K10"      // BATTERY_TYPE_BP1826SA_2600_K10 (UV-K10 Pro BP1826SA)
 };
 
 const char gSubMenu_SET_NAV[][17] FW_ASSET =
