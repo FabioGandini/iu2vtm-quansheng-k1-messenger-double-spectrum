@@ -1725,31 +1725,9 @@ void CheckKeys(void)
     const bool serialConfigInProgress = SerialConfigInProgress();
 
 #ifdef ENABLE_FEAT_F4HWN
-    const bool pttPhysicallyPressed = GPIO_IsPttPressed();
-    const bool isPressed = pttPhysicallyPressed && !serialConfigInProgress;
+    const bool isPressed = GPIO_IsPttPressed() && !serialConfigInProgress;
 #else
-    const bool pttPhysicallyPressed = !GPIO_CheckBit(&GPIOC->DATA, GPIOC_PIN_PTT);
-    const bool isPressed = pttPhysicallyPressed && !serialConfigInProgress;
-#endif
-
-#if defined(BOARD_UV_K10_PRO) && defined(K10_KNOB_POWER_SWITCH)
-    /* The K10 knob does not reset the MCU. Do not wait for the four-sample,
-     * 500 ms battery average to notice that the switched rail is off: a
-     * physical PTT press in that state is the K1-style bootloader gesture. */
-    if (pttPhysicallyPressed)
-    {
-        uint16_t voltage, current;
-        BOARD_ADC_GetBatteryInfo(&voltage, &current);
-        if ((uint32_t)voltage * 760u <
-            (uint32_t)K10_MAIN_POWER_OFF_VOLTAGE * gBatteryCalibration[3])
-        {
-#ifdef ENABLE_OVERLAY
-            overlay_FLASH_RebootToBootloader();
-#else
-            NVIC_SystemReset();
-#endif
-        }
-    }
+    const bool isPressed = !GPIO_CheckBit(&GPIOC->DATA, GPIOC_PIN_PTT) && !serialConfigInProgress;
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN

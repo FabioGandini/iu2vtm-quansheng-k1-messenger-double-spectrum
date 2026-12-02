@@ -33,9 +33,6 @@
 #include "py32f071_ll_exti.h"
 #include "py32f071_ll_pwr.h"
 #include "py32f071_ll_cortex.h"
-#ifdef ENABLE_OVERLAY
-    #include "sram-overlay.h"
-#endif
 
 #ifdef K10_KNOB_POWER_SWITCH
 // UV-K10 Pro: the volume-knob switch only cuts the switched rail (LCD, BK4829,
@@ -43,17 +40,10 @@
 // the PB0 divider measures the switched rail, so it reads about 0 V with the
 // knob off. Shut everything down, then sleep in STOP mode like the stock
 // firmware (FUN_08018864): PB7 is the stock knob sense (high = knob on), its
-// rising edge wakes the MCU, which resets so the bootloader runs again. PTT
-// while off enters the stock bootloader, matching the UV-K1 power-on gesture.
-
-static void K10_PttEscape(void)
-{
-#ifdef ENABLE_OVERLAY
-    overlay_FLASH_RebootToBootloader();
-#else
-    NVIC_SystemReset();
-#endif
-}
+// rising edge wakes the MCU, which resets so the bootloader runs again.
+// There is no PTT escape while off: the stock bootloader itself checks PB7 at
+// every reset (FUN_08000afc) and sleeps in STOP (FUN_080006ac) until the knob
+// is on. DFU is only entered by turning the knob on with PTT held.
 
 // Fallback when PB7 does not confirm the knob is off: poll the rail as before.
 static void K10_WaitRailPolling(void)
@@ -63,9 +53,6 @@ static void K10_WaitRailPolling(void)
     for (;;)
     {
         SYSTEM_DelayMs(100);
-
-        if (!LL_GPIO_IsInputPinSet(GPIOC, LL_GPIO_PIN_13))   // PTT pressed while off
-            K10_PttEscape();
 
         uint16_t voltage, current;
         BOARD_ADC_GetBatteryInfo(&voltage, &current);
@@ -81,23 +68,20 @@ static void K10_WaitRailPolling(void)
     }
 }
 
-// STOP mode until the knob is turned back on (PB7 rising) or PTT is pressed
-// (PC13 falling). Wake-up uses EXTI events (WFE), not interrupts, so no
-// handler is needed and IRQs stay masked. Never returns.
+// STOP mode until the knob is turned back on (PB7 rising). Wake-up uses an
+// EXTI event (WFE), not an interrupt, so no handler is needed and IRQs stay
+// masked. Never returns.
 static void K10_StopUntilKnobOn(void)
 {
     __disable_irq();
     SysTick->CTRL &= ~SysTick_CTRL_ENABLE_Msk;
 
-    // Event lines 7 (port B, knob on) and 13 (port C, PTT), no interrupt.
+    // Event line 7 on port B (knob on, rising edge), no interrupt.
     LL_EXTI_SetEXTISource(LL_EXTI_CONFIG_PORTB, LL_EXTI_CONFIG_LINE7);
-    LL_EXTI_SetEXTISource(LL_EXTI_CONFIG_PORTC, LL_EXTI_CONFIG_LINE13);
-    LL_EXTI_DisableIT(LL_EXTI_LINE_7 | LL_EXTI_LINE_13);
+    LL_EXTI_DisableIT(LL_EXTI_LINE_7);
     LL_EXTI_DisableFallingTrig(LL_EXTI_LINE_7);
     LL_EXTI_EnableRisingTrig(LL_EXTI_LINE_7);
-    LL_EXTI_DisableRisingTrig(LL_EXTI_LINE_13);
-    LL_EXTI_EnableFallingTrig(LL_EXTI_LINE_13);
-    LL_EXTI_EnableEvent(LL_EXTI_LINE_7 | LL_EXTI_LINE_13);
+    LL_EXTI_EnableEvent(LL_EXTI_LINE_7);
 
     // Same regulator setup as the stock firmware: VOS scale 4 (0.8 V) and the
     // low-power regulator while in STOP.
@@ -105,15 +89,13 @@ static void K10_StopUntilKnobOn(void)
     LL_PWR_EnableLowPowerRunMode();
     LL_LPM_EnableDeepSleep();
 
-    // Clear the core event latch, then look at the pins: an edge that came
+    // Clear the core event latch, then look at the pin: an edge that came
     // after this point stays latched and ends the next WFE at once.
     __SEV();
     __WFE();
 
     for (;;)
     {
-        if (!LL_GPIO_IsInputPinSet(GPIOC, LL_GPIO_PIN_13))   // PTT pressed
-            K10_PttEscape();
         if (LL_GPIO_IsInputPinSet(GPIOB, LL_GPIO_PIN_7))     // knob back on
             NVIC_SystemReset();
         __WFE();
