@@ -133,14 +133,12 @@ static void GPS_HwStart(void)
     usart.BaudRate          = gpsBauds[gpsBaudIdx];
     usart.TransferDirection = LL_USART_DIRECTION_TX_RX;
     LL_USART_Init(GPS_USART, &usart);
-    /* LL_USART_Init() derives BRR from LL_RCC_GetSystemClocksFreq(), which on
-     * the K10 reads 72 MHz from the RCC registers (HSI 24 MHz x PLL 3) while
-     * the peripheral clock really is 48 MHz: measured on the radio, a 9600 baud
-     * module only decoded with BRR 5000 (72 MHz / "14400"), and the debug view
-     * showed P 72000 / BRR 7500 at "9600". The stock firmware reads the GPS at
-     * 9600. Program BRR from SystemCoreClock, the 48 MHz the whole firmware is
-     * timed on (Core/Src/main.c). Oversampling 16 (LL default), USART disabled. */
-    LL_USART_WriteReg(GPS_USART, BRR, (SystemCoreClock + gpsBauds[gpsBaudIdx] / 2u) / gpsBauds[gpsBaudIdx]);
+    /* BRR is set by LL_USART_Init() from LL_RCC_GetSystemClocksFreq() (PCLK1),
+     * which now reads the real 48 MHz since HSE_VALUE is defined to the true
+     * 16 MHz crystal (HSE x 3 = 48; see the uv-k10-pro-clock-48-72 study and
+     * the global define in the top CMakeLists). "9600" -> BRR 5000, correct.
+     * The earlier manual BRR override, needed while HSE_VALUE was the wrong
+     * 24 MHz (clock read as 72), is no longer required. Oversampling 16 (LL). */
     LL_USART_EnableDMAReq_RX(GPS_USART);
 
     gpsReadPos = 0;

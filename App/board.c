@@ -49,6 +49,16 @@
     #include "sram-overlay.h"
 #endif
 
+// UV-K10 Pro clock sanity gate. The bootloader runs SYSCLK = PLL = HSE x 3 and
+// hardcodes SystemCoreClock to 48 MHz (confirmed in the stock firmware), so the
+// HSE input is 16 MHz. The PY32 CMSIS/HAL default HSE_VALUE is 24 MHz, which would
+// make the clock read as 72 MHz (wrong UART BRR / peripheral timings), so it is
+// forced to 16 MHz by add_compile_definitions() in the top CMakeLists. If that
+// ever stops reaching the clock code the 24 MHz default silently returns; break
+// the build loudly rather than ship that. See the uv-k10-pro-clock-48-72 study.
+_Static_assert(HSE_VALUE == 16000000U,
+    "UV-K10 Pro: HSE input is 16 MHz, not 24 (set HSE_VALUE=16000000U in CMake)");
+
 #if defined(ENABLE_OVERLAY)
     void BOARD_FLASH_Init(void)
     {

@@ -35,6 +35,9 @@
 
 #include "py32f0xx.h"
 
+/* UV-K10 Pro: the real HSE crystal is 16 MHz, forced via add_compile_definitions
+ * (HSE_VALUE=16000000U) in the top CMakeLists, so this 24 MHz fallback is NOT used.
+ * Do not trust the 24 here. See the uv-k10-pro-clock-48-72 study. */
 #if !defined  (HSE_VALUE)
 #define HSE_VALUE    24000000U    /*!< Value of the External oscillator in Hz */
 #endif /* HSE_VALUE */
