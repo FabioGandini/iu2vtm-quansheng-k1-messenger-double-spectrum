@@ -46,6 +46,9 @@
 #include "menu.h"
 #include "ui.h"
 #include "welcome.h"
+#ifdef ENABLE_FEAT_K10_GPS
+    #include "app/gps.h"
+#endif
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
     #include "driver/mb_flash.h"
     #include "multiboot.h"
@@ -392,7 +395,9 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
     X(ACTION_OPT_REMOVE_OFFSET,  "REMOVE\nOFFSET") \
     X(ACTION_OPT_FOXHUNT,        "FOX HUNT") \
     X(ACTION_OPT_BEACON,         "BEACON") \
-    X(ACTION_OPT_TONECALL,       "TONE CALL")
+    X(ACTION_OPT_TONECALL,       "TONE CALL") \
+    X(ACTION_OPT_GPS,            "GPS") \
+    X(ACTION_OPT_GPS_INFO,       "GPS INFO")
 
 #define SIDEFUNCTION_NAME_ENTRY(action, name) [action] = name,
 const char gSubMenu_SIDEFUNCTIONS[ACTION_OPT_LEN][14] FW_ASSET =
@@ -465,6 +470,9 @@ const char CategoryNames[CAT_COUNT][9] FW_ASSET = {
     [CAT_AUDIO]    = "Audio",
     [CAT_RADIO]    = "Radio",
     [CAT_DTMF]     = "DTMF",
+#ifdef ENABLE_FEAT_K10_GPS
+    [CAT_GPS]      = "GPS",
+#endif
     [CAT_SERVICE]  = "Service",
     [CAT_ALL]      = "All",
 };
@@ -528,6 +536,9 @@ static const uint8_t CatAudio[]   = {
 };
 static const uint8_t CatRadio[]   = { MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR };
 static const uint8_t CatDtmf[]    = { MENU_UPCODE, MENU_DWCODE, MENU_D_ST, MENU_D_PRE, MENU_D_LIVE_DEC };
+#ifdef ENABLE_FEAT_K10_GPS
+static const uint8_t CatGps[]     = { MENU_GPS, MENU_GPS_TZ, MENU_GPS_DST, MENU_GPS_INF };
+#endif
 static const uint8_t CatService[] = { MENU_F_LOCK, MENU_350EN, MENU_BATCAL, MENU_BATTYP, MENU_RESET };
 
 typedef struct { const uint8_t *ids; uint8_t len; } cat_list_t;
@@ -542,6 +553,9 @@ static const cat_list_t CategoryLists[CAT_COUNT] = {
     [CAT_AUDIO]    = { CatAudio,    ARRAY_SIZE(CatAudio)    },
     [CAT_RADIO]    = { CatRadio,    ARRAY_SIZE(CatRadio)    },
     [CAT_DTMF]     = { CatDtmf,     ARRAY_SIZE(CatDtmf)     },
+#ifdef ENABLE_FEAT_K10_GPS
+    [CAT_GPS]      = { CatGps,      ARRAY_SIZE(CatGps)      },
+#endif
     [CAT_SERVICE]  = { CatService,  ARRAY_SIZE(CatService)  },
     [CAT_ALL]      = { NULL, 0 },
 };
@@ -1640,6 +1654,21 @@ void UI_DisplayMenu(void)
             UI_MENU_DrawRgbEditor();
             already_printed = true;
             break;
+
+#ifdef ENABLE_FEAT_K10_GPS
+        case MENU_GPS:
+        case MENU_GPS_DST:
+            FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, gSubMenuSelection);
+            break;
+
+        case MENU_GPS_TZ:
+            GPS_FormatTz(String, gSubMenuSelection);
+            break;
+
+        case MENU_GPS_INF:
+            GPS_FormatInfo(String);
+            break;
+#endif
 
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
         case MENU_SET_CFG:

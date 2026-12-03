@@ -34,6 +34,9 @@
     #include "apps/app_overlay.h"
 #endif
 #include "app/scanner.h"
+#ifdef ENABLE_FEAT_K10_GPS
+    #include "app/gps.h"
+#endif
 #include "audio.h"
 #ifdef ENABLE_FMRADIO_EMBEDDED
     #include "driver/bk1080.h"
@@ -78,6 +81,16 @@ static void ACTION_1750(void);
 
 inline static void ACTION_ScanRestart() { ACTION_Scan(true); };
 
+#ifdef ENABLE_FEAT_K10_GPS
+// UV-K10 Pro: GNSS on/off from a side key (harmless on a radio without GNSS:
+// the driver then reports "NO GPS" after 3 s).
+static void ACTION_Gps(void)
+{
+    GPS_SetEnabled(!gGps.enabled);
+    gUpdateDisplay = true;
+}
+#endif
+
 void (*const action_opt_table[ACTION_OPT_LEN])(void) = {
     [ACTION_OPT_NONE] = &FUNCTION_NOP,
     [ACTION_OPT_POWER] = &ACTION_Power,
@@ -90,6 +103,11 @@ void (*const action_opt_table[ACTION_OPT_LEN])(void) = {
 
 #ifdef ENABLE_FLASHLIGHT
     [ACTION_OPT_FLASHLIGHT] = &ACTION_FlashLight,
+#endif
+
+#ifdef ENABLE_FEAT_K10_GPS
+    [ACTION_OPT_GPS] = &ACTION_Gps,
+    [ACTION_OPT_GPS_INFO] = &GPS_OpenScreen,
 #endif
 
 #ifdef ENABLE_VOX

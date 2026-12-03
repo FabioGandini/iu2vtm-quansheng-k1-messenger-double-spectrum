@@ -57,6 +57,9 @@
 #include "ui/inputbox.h"
 #include "ui/menu.h"
 #include "ui/ui.h"
+#ifdef ENABLE_FEAT_K10_GPS
+    #include "app/gps.h"
+#endif
 
 
 uint8_t gUnlockAllTxConfCnt;
@@ -537,6 +540,19 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
             //*pMin = 0;
             *pMax = SIDEFUNCTION_COUNT - 1;
             break;
+
+#ifdef ENABLE_FEAT_K10_GPS
+        case MENU_GPS:
+        case MENU_GPS_DST:
+            *pMax = 1;
+            break;
+        case MENU_GPS_TZ:
+            *pMax = GPS_TZ_COUNT - 1;
+            break;
+        case MENU_GPS_INF:
+            *pMax = 0;   // read only
+            break;
+#endif
 
 #ifdef ENABLE_FEAT_F4HWN
         case MENU_SET_PWR:
@@ -1029,6 +1045,22 @@ void MENU_AcceptSetting(void)
             SETTINGS_K10SaveKey3();
             break;
 
+#ifdef ENABLE_FEAT_K10_GPS
+        case MENU_GPS:
+            GPS_SetEnabled(gSubMenuSelection != 0);
+            break;
+        case MENU_GPS_TZ:
+            gGps.tz = gSubMenuSelection;
+            GPS_SaveSettings();
+            break;
+        case MENU_GPS_DST:
+            gGps.dst = gSubMenuSelection;
+            GPS_SaveSettings();
+            break;
+        case MENU_GPS_INF:
+            break;
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN
         case MENU_SET_PWR:
             gSetting_set_pwr = gSubMenuSelection;
@@ -1424,6 +1456,21 @@ void MENU_ShowCurrentSetting(void)
             gSubMenuSelection = id < ACTION_OPT_LEN ? id : ACTION_OPT_NONE;
             break;
         }
+
+#ifdef ENABLE_FEAT_K10_GPS
+        case MENU_GPS:
+            gSubMenuSelection = gGps.enabled;
+            break;
+        case MENU_GPS_TZ:
+            gSubMenuSelection = gGps.tz;
+            break;
+        case MENU_GPS_DST:
+            gSubMenuSelection = gGps.dst;
+            break;
+        case MENU_GPS_INF:
+            gSubMenuSelection = 0;
+            break;
+#endif
 
 #ifdef ENABLE_FEAT_F4HWN
         case MENU_SET_PWR:

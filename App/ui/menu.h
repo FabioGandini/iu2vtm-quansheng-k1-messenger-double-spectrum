@@ -171,7 +171,12 @@ enum
     MENU_F3SHRT,
     MENU_F3LONG,
     // UV-K10 Pro RGB backlight. Kept last so existing menu ids stay stable.
-    MENU_SET_RGB
+    MENU_SET_RGB,
+    // UV-K10 Pro GNSS. Appended so the other menu ids keep their values.
+    MENU_GPS,
+    MENU_GPS_TZ,
+    MENU_GPS_DST,
+    MENU_GPS_INF
 };
 
 #ifdef ENABLE_FEAT_F4HWN_MENU_CAT
@@ -186,6 +191,9 @@ enum {
     CAT_AUDIO,
     CAT_RADIO,
     CAT_DTMF,
+#ifdef ENABLE_FEAT_K10_GPS
+    CAT_GPS,
+#endif
     CAT_SERVICE,   // menu cache : n'apparait que si gF_LOCK
     CAT_ALL,       // liste plate complete, ordre et numeros d'origine
     CAT_COUNT

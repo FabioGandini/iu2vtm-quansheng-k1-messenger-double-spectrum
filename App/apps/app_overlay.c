@@ -16,6 +16,9 @@
  */
 
 #include "apps/app_overlay.h"
+#ifdef ENABLE_FEAT_K10_GPS
+    #include "app/gps.h"
+#endif
 #include "apps/app_config_proxy.h"
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
@@ -1101,9 +1104,23 @@ static uint8_t app_tx_power(uint8_t level)
     return own;
 }
 
-/* API level 4: RAM-only position supplied by the active K5Viewer link. */
+/* API level 4: live position. UV-K10 Pro: the onboard GNSS when it has a fix,
+ * otherwise the RAM-only position supplied by the active K5Viewer link. */
 static bool app_gps_position(app_gps_position_t *out)
 {
+#ifdef ENABLE_FEAT_K10_GPS
+    /* An app runs its own loop: the main loop's 10 ms slice, which parses the
+     * NMEA stream, is not running. Drain the DMA ring now so the answer is
+     * the latest fix, not the one from when the app started. */
+    GPS_Poll();
+    if (out != NULL && gGps.enabled && gGps.state == GPS_STATE_FIX) {
+        /* Micro-degrees to the API unit, 1/360000 degree: x 0.36 = x 9 / 25.
+         * |lon| <= 180e6, so x 9 stays below 2^31. */
+        out->lat_cas = gGps.lat * 9 / 25;
+        out->lon_cas = gGps.lon * 9 / 25;
+        return true;
+    }
+#endif
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
     if (out != NULL)
         return K5VIEWER_GetGps(&out->lat_cas, &out->lon_cas);

@@ -528,7 +528,8 @@ typedef struct app_api {
      * level changes nothing. Returns the VFO's own power level. */
     uint8_t  (*tx_power)(uint8_t level);
 
-    /* ---- API level 4: live position from a connected K5Viewer host ----
+    /* ---- API level 4: live position (UV-K10 Pro onboard GNSS fix, else a
+     * connected K5Viewer host) ----
      * Returns false when no valid fix was received recently. Nothing is
      * persisted: applications keep their own stored position as fallback. */
     bool     (*gps_position)(app_gps_position_t *out);

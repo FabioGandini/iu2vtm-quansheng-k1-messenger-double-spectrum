@@ -25,6 +25,9 @@
     #include "app/fm.h"
 #endif
 #include "app/scanner.h"
+#ifdef ENABLE_FEAT_K10_GPS
+    #include "app/gps.h"
+#endif
 #include "bitmaps.h"
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT_HOT_CFG
 #include "driver/mb_flash.h"
@@ -318,6 +321,23 @@ void UI_DisplayStatus()
         x1 = x + sizeof(gFontPttClassic) + 1u;
     }
     x += sizeof(gFontPttClassic) + 5u;
+#endif
+
+#ifdef ENABLE_FEAT_K10_GPS
+    {
+        /* GNSS bubble, columns 65..68. Columns 64..69 are the only ones never
+         * used by any status item (PTT ends at 63, the lock/F/mute/light slot
+         * starts at 70, the menu label clears 0..35, the RX/TX timer 0..34),
+         * so one blank column stays on each side. Bit 0 = top row. */
+        static const uint8_t gpsIcon[3][4] = {
+            { 0x0E, 0x3F, 0x3F, 0x0E },   // filled: position fix
+            { 0x0E, 0x31, 0x31, 0x0E },   // hollow: searching
+            { 0x0E, 0x35, 0x33, 0x0F },   // hollow + slash: no GNSS data
+        };
+        const uint8_t icon = GPS_StatusIcon();
+        if (icon != GPS_ICON_NONE)
+            memcpy(line + 65u, gpsIcon[icon - 1u], sizeof(gpsIcon[0]));
+    }
 #endif
 
     x = MAX(x1, 69u);

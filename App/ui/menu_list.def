@@ -152,6 +152,12 @@
     MENU_ITEM("SetFnt",      MENU_SET_FNT       )
 #endif
 #endif
+#ifdef ENABLE_FEAT_K10_GPS
+    MENU_ITEM("GPS",         MENU_GPS           ) // UV-K10 Pro GNSS on/off
+    MENU_ITEM("GpsTZ",       MENU_GPS_TZ        ) // timezone (UTC offset)
+    MENU_ITEM("GpsDST",      MENU_GPS_DST       ) // manual summer time, +1 h
+    MENU_ITEM("GpsInf",      MENU_GPS_INF       ) // time, date, position (read only)
+#endif
     // hidden menu items from here on
     // enabled if pressing both the PTT and upper side button at power-on
     MENU_ITEM("F Lock",      MENU_F_LOCK        )

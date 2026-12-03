@@ -76,6 +76,9 @@
 #include "ui/lock.h"
 #include "ui/welcome.h"
 #include "ui/menu.h"
+#ifdef ENABLE_FEAT_K10_GPS
+    #include "app/gps.h"
+#endif
 
 #include "external/printf/printf.h"
 
@@ -174,6 +177,10 @@ void Main(void)
 
         NVIC_SystemReset();
     }
+
+#ifdef ENABLE_FEAT_K10_GPS
+    GPS_Init();   // never blocks: a radio without GNSS shows "NO GPS" after 3 s
+#endif
 
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     RXTX_LOG_Init();

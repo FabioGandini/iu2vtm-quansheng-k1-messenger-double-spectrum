@@ -136,8 +136,10 @@ enum ACTION_OPT_t {
     ACTION_OPT_FOXHUNT        = 22,
     ACTION_OPT_BEACON         = 23,
     ACTION_OPT_TONECALL       = 24,
+    ACTION_OPT_GPS            = 25,   // UV-K10 Pro GNSS on/off
+    ACTION_OPT_GPS_INFO       = 26,   // UV-K10 Pro GNSS screen
 
-    ACTION_OPT_LEN            = 25
+    ACTION_OPT_LEN            = 27
 };
 
 #ifdef ENABLE_VOICE
@@ -368,5 +370,10 @@ void SETTINGS_K10SaveKey3(void);
 #define K10_RGB_DEFAULT_GREEN 255u
 #define K10_RGB_DEFAULT_BLUE  0u
 void SETTINGS_K10SaveRgb(uint8_t red, uint8_t green, uint8_t blue);
+
+// UV-K10 Pro GNSS: enabled, timezone index, manual summer time and a format
+// marker at 0xA186..0xA189 (app/gps.c). Kept outside gEeprom like the above.
+#define K10_GPS_ADDR          0x00A186u
+#define K10_GPS_MAGIC         0x5Bu   // 0x5A records (GPS on by default) are reset to off
 
 #endif

@@ -96,6 +96,15 @@ if(ENABLE_AIRCOPY OR ENABLE_UART OR ENABLE_USB)
     )
 endif()
 
+enable_feature(ENABLE_FEAT_K10_GPS
+    app/gps.c
+)
+# Raw NMEA stream view on the GPS screen (MENU), for bring-up only.
+enable_feature(ENABLE_FEAT_K10_GPS_DEBUG)
+if(ENABLE_FEAT_K10_GPS AND ENABLE_UART)
+    message(FATAL_ERROR "ENABLE_FEAT_K10_GPS uses USART1 (PA9/PA10), the port of ENABLE_UART: disable ENABLE_UART.")
+endif()
+
 enable_feature(ENABLE_UART
     driver/uart.c
     # driver/aes.c

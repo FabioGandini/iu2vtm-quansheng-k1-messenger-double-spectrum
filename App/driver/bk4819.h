@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -78,6 +79,10 @@ void     BK4819_InitAGC(bool amModulation);
 
 void     BK4819_ToggleGpioOut(BK4819_GPIO_PIN_t Pin, bool bSet);
 bool     BK4819_IsGpioOutSet(BK4819_GPIO_PIN_t Pin);
+// UV-K10 Pro supply enables on the old LED outputs (see bk4829.c).
+#define  BK4819_K10_GPS_EN  BK4819_GPIO5_PIN1_RED    // BK4829 pin 2, REG_33 bit 0
+#define  BK4819_K10_BT_EN   BK4819_GPIO6_PIN2_GREEN  // BK4829 pin 1, REG_33 bit 1
+void     BK4819_K10SetSupply(BK4819_GPIO_PIN_t Pin, bool on);
 
 void     BK4819_SetCDCSSCodeWord(uint32_t CodeWord);
 void     BK4819_SetCTCSSFrequency(uint32_t BaudRate);

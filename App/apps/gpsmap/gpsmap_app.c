@@ -1,4 +1,5 @@
-/* Copyright 2026 Armel F4HWN — Apache-2.0 */
+/* Copyright 2026 Armel F4HWN — Apache-2.0
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy */
 #include <stdint.h>
 #include <stdbool.h>
 #include "../app_api.h"
@@ -16,6 +17,7 @@ static uint8_t strip[128];
 typedef struct {
     uint32_t data_offset;
     int32_t home_x, home_y;
+    int32_t north, west, south, east;   /* bounds, 1/360000 degree */
     uint16_t columns, rows;
 } level_t;
 static level_t levels[GPS_MAP_LEVEL_COUNT];
@@ -105,6 +107,10 @@ static bool load_map(void)
             count != (uint32_t)map->columns * map->rows ||
             north <= south || east <= west)
             return false;
+        map->north = north;
+        map->west = west;
+        map->south = south;
+        map->east = east;
         map->home_x = map_position(HOME_LON_CAS, west, east,
                                    (uint32_t)map->columns * 128u);
         map->home_y = (int32_t)map->rows * 64 - 1 -
@@ -222,6 +228,23 @@ static void center_home(void)
     clamp_view();
 }
 
+/* Key 5: centre on the live GPS position (onboard GNSS on the UV-K10 Pro, or a
+ * K5Viewer host), else on the stored home point. A position outside the map
+ * lands on its nearest edge. */
+static void center_position(void)
+{
+    app_gps_position_t p;
+    if (A->api_level < APP_API_GPS || A->gps_position == NULL || !A->gps_position(&p)) {
+        center_home();
+        return;
+    }
+    const level_t *const map = &levels[level];
+    view_x = map_position(p.lon_cas, map->west, map->east, (uint32_t)map->columns * 128u);
+    view_y = (int32_t)map->rows * 64 - 1 -
+             map_position(p.lat_cas, map->south, map->north, (uint32_t)map->rows * 64u);
+    clamp_view();
+}
+
 static void select_level(uint8_t next)
 {
     const int32_t old_center_x = (int32_t)columns * 64;
@@ -255,7 +278,7 @@ static bool navigate(uint8_t key, bool reverse)
         return true;
     }
     if (key == APP_KEY_5) {
-        center_home();
+        center_position();
         return true;
     }
     if (key == APP_KEY_2) dy = -1;
