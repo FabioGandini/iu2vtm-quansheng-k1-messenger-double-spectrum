@@ -116,7 +116,8 @@ uint8_t MB_K10CalibrationStageWrite(uint32_t offset, const uint8_t *data, uint16
 uint8_t MB_K10CalibrationCommit(uint32_t expected_crc, uint32_t *out_crc);
 uint8_t MB_K10CalibrationRecover(void);
 
-#if defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_AIRCOPY_FLASH)
+#if defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_AIRCOPY_FLASH) || \
+    defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
 /* CRC-32 (zlib) over a physical external-flash range. */
 uint8_t MB_ExternalFlashCrc32(uint32_t address, uint32_t length, uint32_t *out_crc);
 #endif
@@ -185,12 +186,14 @@ uint8_t MB_AssetWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32
 /* independently afterwards. Bank 0 reuses the historical config region at    */
 /* 0x000000 - no migration.                                                   */
 /*                                                                            */
-/* External SPI flash map. UV-K10 Pro (BY25Q32ES, 4 MiB). The stock data in  */
-/* 0x010000-0x1FFFFF (factory calibration at 0x020000, fonts, voice, APRS) is */
-/* never written. Firmware-managed zones are compacted from 0x200000 onward: */
+/* External SPI flash map. UV-K10 Pro (BY25Q32ES, 4 MiB). Stock data below   */
+/* 0x0A6000 (factory calibration at 0x020000, fonts, voice, APRS) is never    */
+/* written. 0x160000-0x1FFFFF is reserved for offline maps.                  */
+/* Firmware-managed zones are compacted from 0x200000 onward:                 */
 /*   0x000000  bank 0 config  (channels/settings)      ] per-bank             */
 /*   0x020000  K10 factory calibration (protected; dedicated restore only)   */
 /*   0x0B0000  calibration restore staging + recovery marker (16 KiB)         */
+/*   0x160000  offline GPS maps (640 KiB), through 0x1FFFFF                   */
 /*   0x200000  boot logo (4 KiB)                       ] shared               */
 /*   0x201000  RX/TX log (32 KiB)                      ] shared               */
 /*   0x209000  alignment/free sector (4 KiB)                                  */

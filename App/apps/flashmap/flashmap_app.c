@@ -30,7 +30,7 @@
 #define NAV_REPEAT_MS       120u
 #define DESC_MAX            32u
 
-#define FW_SLOT_FIRST       9u
+#define FW_SLOT_FIRST       10u
 #define FW_SLOT_COUNT       5u
 #define CONFIG_FIRST        (FW_SLOT_FIRST + FW_SLOT_COUNT)
 #define CONFIG_COUNT        4u
@@ -183,12 +183,12 @@ static struct globals g;
 
 static const uint32_t first_starts[] = {
     0x000000u, 0x010000u, 0x020000u, 0x021000u, 0x050000u,
-    0x0A6000u, 0x200000u, 0x201000u, 0x209000u,
+    0x0A6000u, 0x160000u, 0x200000u, 0x201000u, 0x209000u,
 };
 
 static const uint32_t first_ends[] = {
     0x00FFFFu, 0x01FFFFu, 0x020FFFu, 0x04FFFFu, 0x0A5FFFu,
-    0x1FFFFFu, 0x200FFFu, 0x208FFFu, 0x209FFFu,
+    0x15FFFFu, 0x1FFFFFu, 0x200FFFu, 0x208FFFu, 0x209FFFu,
 };
 
 _Static_assert(sizeof(first_starts) / sizeof(first_starts[0]) == FW_SLOT_FIRST,
@@ -199,7 +199,7 @@ _Static_assert(sizeof(first_ends) / sizeof(first_ends[0]) == FW_SLOT_FIRST,
 /* Entry shown at the top for keys 0..9: core sections, 0 the end. */
 static const uint8_t section_entries[10] = {
     BREAK_ENTRY,                        /* SECURITY REGISTERS, then 1 to 3 */
-    0u, 2u, 6u, 7u,                     /* CONFIG 0, CALIBRATION, LOGO, LOG */
+    0u, 2u, 7u, 8u,                     /* CONFIG 0, CALIBRATION, LOGO, LOG */
     FW_SLOT_FIRST, CONFIG_FIRST, STATE_FIRST, APP_SLOT_FIRST, FW_ASSET_FIRST,
 };
 
@@ -581,16 +581,16 @@ static void format_label(uint16_t entry, char *out)
     } else if (entry < CONFIG_FIRST) {
         format_slot((uint8_t)(entry - FW_SLOT_FIRST), true, out);
     } else if (entry < STATE_FIRST) {
-        const uint16_t zone = 9u + entry - CONFIG_FIRST;
+        const uint16_t zone = 10u + entry - CONFIG_FIRST;
         asset_text(T_ZONE + zone * T_ZONE_STRIDE, out, T_ZONE_STRIDE);
     } else if (entry < APP_SLOT_FIRST) {
-        const uint16_t zone = 13u + entry - STATE_FIRST;
+        const uint16_t zone = 14u + entry - STATE_FIRST;
         asset_text(T_ZONE + zone * T_ZONE_STRIDE, out, T_ZONE_STRIDE);
     } else if (entry < FW_ASSET_FIRST) {
         format_slot((uint8_t)(entry - APP_SLOT_FIRST), false, out);
     } else {
         /* the break has no label of its own */
-        const uint16_t zone = 15u + entry - FW_ASSET_FIRST - (entry > BREAK_ENTRY);
+        const uint16_t zone = 16u + entry - FW_ASSET_FIRST - (entry > BREAK_ENTRY);
         asset_text(T_ZONE + zone * T_ZONE_STRIDE, out, T_ZONE_STRIDE);
     }
 }
@@ -604,7 +604,7 @@ static void format_description(uint16_t entry, char *out)
         format_fw_description((uint8_t)(entry - FW_SLOT_FIRST), out);
         return;
     } else if (entry < STATE_FIRST) {
-        description = 10u;
+        description = 11u;
     } else if (entry < APP_SLOT_FIRST) {
         format_state_description((uint8_t)(entry - STATE_FIRST), out);
         return;
@@ -612,7 +612,7 @@ static void format_description(uint16_t entry, char *out)
         format_app_description((uint8_t)(entry - APP_SLOT_FIRST), out);
         return;
     } else if (entry < BREAK_ENTRY) {
-        description = 12u;
+        description = 13u;
     } else {
         /* "37 bytes written", or "Blank, all bytes FF" */
         const uint16_t used = g.sec_used[entry - SEC_FIRST];
@@ -620,7 +620,7 @@ static void format_description(uint16_t entry, char *out)
             asset_text(T_SEC_USED, put_u32(out, used), T_SEC_USED_LEN);
             return;
         }
-        description = 13u;
+        description = 14u;
     }
     asset_text(T_DESC + description * T_DESC_STRIDE, out, T_DESC_STRIDE);
 }
@@ -635,11 +635,11 @@ static uint8_t entry_type(uint16_t entry)
         return 1u;
     if (entry == 1u || entry == 3u || entry == 4u)
         return 2u;
-    if (entry == 6u)
-        return 3u;
-    if (entry == 5u || entry == 8u)
-        return 4u;
     if (entry == 7u)
+        return 3u;
+    if (entry == 5u || entry == 6u || entry == 9u)
+        return 4u;
+    if (entry == 8u)
         return 5u;
     if (entry >= FW_SLOT_FIRST && entry < CONFIG_FIRST)
         return 6u;

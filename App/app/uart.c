@@ -62,6 +62,8 @@
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     #include "apps/app_overlay.h"
+    #include "apps/gpsmap_format.h"
+    #include "driver/py25q16.h"
 #endif
 
 #if defined(ENABLE_OVERLAY)
@@ -1779,6 +1781,144 @@ void UART_HandleCommand(uint32_t Port)
             Reply.Size        = (status == APP_OK) ? len : 0u;
             Reply.Offset      = offset;
             SendReply(Port, &Reply, sizeof(Reply.Header) + Reply.Header.Size);
+            break;
+        }
+
+        // ---- scoped offline GPS-map storage (Fusion + overlay apps) -------
+        // Unlike ENABLE_FEAT_F4HWN_EXT_FLASH_RW, these commands can only touch
+        // the reserved 0x160000-0x1FFFFF map region.
+        case 0x0762: // capabilities / geometry
+        {
+            if (pUART_Command->Header.Size != 0u) break;
+            struct __attribute__((packed)) {
+                Header_t Header;
+                uint32_t Base;
+                uint32_t Size;
+                uint16_t SectorSize;
+                uint16_t WriteChunk;
+                uint16_t Protocol;
+            } Reply;
+            Reply.Header.ID   = 0x0763;
+            Reply.Header.Size = sizeof(Reply) - sizeof(Reply.Header);
+            Reply.Base        = GPS_MAP_REGION_BASE;
+            Reply.Size        = GPS_MAP_REGION_SIZE;
+            Reply.SectorSize  = GPS_MAP_SECTOR_SIZE;
+            Reply.WriteChunk  = GPS_MAP_WRITE_CHUNK;
+            Reply.Protocol    = GPS_MAP_PROTOCOL_VERSION;
+            SendReply(Port, &Reply, sizeof(Reply));
+            break;
+        }
+
+        case 0x0764: // erase one map-region sector: offset(4) + timestamp(4)
+        {
+            if (pUART_Command->Header.Size != 8u) break;
+            gSerialConfigCountDown_500ms = 12;
+            const uint32_t offset = (uint32_t)pUART_Command->Data[0]
+                                  | ((uint32_t)pUART_Command->Data[1] << 8)
+                                  | ((uint32_t)pUART_Command->Data[2] << 16)
+                                  | ((uint32_t)pUART_Command->Data[3] << 24);
+            const uint32_t ts = (uint32_t)pUART_Command->Data[4]
+                              | ((uint32_t)pUART_Command->Data[5] << 8)
+                              | ((uint32_t)pUART_Command->Data[6] << 16)
+                              | ((uint32_t)pUART_Command->Data[7] << 24);
+            uint8_t status;
+            if (ts != mb_port_timestamp(Port)) status = MB_ERR_AUTH;
+            else if (offset >= GPS_MAP_REGION_SIZE ||
+                     (offset % GPS_MAP_SECTOR_SIZE) != 0u) status = MB_ERR_SIZE;
+            else {
+                PY25Q16_SectorErasePhysical(GPS_MAP_REGION_BASE + offset);
+                status = MB_OK;
+            }
+            struct __attribute__((packed)) {
+                Header_t Header;
+                uint32_t Offset;
+                uint8_t Status;
+            } Reply;
+            Reply.Header.ID = 0x0765;
+            Reply.Header.Size = 5u;
+            Reply.Offset = offset;
+            Reply.Status = status;
+            SendReply(Port, &Reply, sizeof(Reply));
+            break;
+        }
+
+        case 0x0766: // program map bytes: offset(4) + len(2) + timestamp(4) + data
+        {
+            if (pUART_Command->Header.Size < 10u) break;
+            gSerialConfigCountDown_500ms = 12;
+            const uint32_t offset = (uint32_t)pUART_Command->Data[0]
+                                  | ((uint32_t)pUART_Command->Data[1] << 8)
+                                  | ((uint32_t)pUART_Command->Data[2] << 16)
+                                  | ((uint32_t)pUART_Command->Data[3] << 24);
+            const uint16_t len = (uint16_t)pUART_Command->Data[4]
+                               | ((uint16_t)pUART_Command->Data[5] << 8);
+            const uint32_t ts = (uint32_t)pUART_Command->Data[6]
+                              | ((uint32_t)pUART_Command->Data[7] << 8)
+                              | ((uint32_t)pUART_Command->Data[8] << 16)
+                              | ((uint32_t)pUART_Command->Data[9] << 24);
+            uint8_t status;
+            if (ts != mb_port_timestamp(Port)) status = MB_ERR_AUTH;
+            else if (!len || len > GPS_MAP_WRITE_CHUNK ||
+                     len != pUART_Command->Header.Size - 10u ||
+                     offset > GPS_MAP_REGION_SIZE || len > GPS_MAP_REGION_SIZE - offset)
+                status = MB_ERR_SIZE;
+            else {
+                PY25Q16_WriteBufferPhysical(GPS_MAP_REGION_BASE + offset,
+                                            &pUART_Command->Data[10], len);
+                status = MB_OK;
+            }
+            struct __attribute__((packed)) {
+                Header_t Header;
+                uint32_t Offset;
+                uint16_t Size;
+                uint8_t Status;
+            } Reply;
+            Reply.Header.ID = 0x0767;
+            Reply.Header.Size = 7u;
+            Reply.Offset = offset;
+            Reply.Size = status == MB_OK ? len : 0u;
+            Reply.Status = status;
+            SendReply(Port, &Reply, sizeof(Reply));
+            break;
+        }
+
+        case 0x0768: // CRC-32: offset(4) + len(4) + timestamp(4)
+        {
+            if (pUART_Command->Header.Size != 12u) break;
+            gSerialConfigCountDown_500ms = 12;
+            const uint32_t offset = (uint32_t)pUART_Command->Data[0]
+                                  | ((uint32_t)pUART_Command->Data[1] << 8)
+                                  | ((uint32_t)pUART_Command->Data[2] << 16)
+                                  | ((uint32_t)pUART_Command->Data[3] << 24);
+            const uint32_t len = (uint32_t)pUART_Command->Data[4]
+                               | ((uint32_t)pUART_Command->Data[5] << 8)
+                               | ((uint32_t)pUART_Command->Data[6] << 16)
+                               | ((uint32_t)pUART_Command->Data[7] << 24);
+            const uint32_t ts = (uint32_t)pUART_Command->Data[8]
+                              | ((uint32_t)pUART_Command->Data[9] << 8)
+                              | ((uint32_t)pUART_Command->Data[10] << 16)
+                              | ((uint32_t)pUART_Command->Data[11] << 24);
+            uint32_t crc = 0u;
+            uint8_t status;
+            if (ts != mb_port_timestamp(Port)) status = MB_ERR_AUTH;
+            else if (!len || len > GPS_MAP_SECTOR_SIZE ||
+                     offset > GPS_MAP_REGION_SIZE || len > GPS_MAP_REGION_SIZE - offset)
+                status = MB_ERR_SIZE;
+            else status = MB_ExternalFlashCrc32(GPS_MAP_REGION_BASE + offset, len, &crc);
+            struct __attribute__((packed)) {
+                Header_t Header;
+                uint32_t Offset;
+                uint32_t Size;
+                uint32_t Crc32;
+                uint8_t Status;
+            } Reply;
+            Reply.Header.ID = 0x0769;
+            Reply.Header.Size = 13u;
+            Reply.Offset = offset;
+            Reply.Size = status == MB_OK ? len : 0u;
+            Reply.Crc32 = status == MB_OK ? crc : 0u;
+            Reply.Status = status;
+            SendReply(Port, &Reply, sizeof(Reply));
             break;
         }
 #endif
