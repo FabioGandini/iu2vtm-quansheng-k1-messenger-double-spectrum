@@ -696,6 +696,98 @@ def logo_pages(path):
                       for y in range(64)])
 
 
+def gpsmap_storage():
+    """A small valid UVMP v5 pyramid for the GPSMap catalog screenshot."""
+    base, sector, tile_size = 0x160000, 4096, 1024
+    levels = (10, 20, 50, 100, 250)
+
+    def tile(detail):
+        rows = [[0] * 128 for _ in range(64)]
+
+        def line(x0, y0, x1, y1):
+            dx, sx = abs(x1 - x0), 1 if x0 < x1 else -1
+            dy, sy = -abs(y1 - y0), 1 if y0 < y1 else -1
+            error = dx + dy
+            while True:
+                if 0 <= x0 < 128 and 0 <= y0 < 64:
+                    rows[y0][x0] = 1
+                if x0 == x1 and y0 == y1:
+                    break
+                twice = 2 * error
+                if twice >= dy:
+                    error += dy
+                    x0 += sx
+                if twice <= dx:
+                    error += dx
+                    y0 += sy
+
+        def road(points, offsets=(0,)):
+            for offset in offsets:
+                for start, end in zip(points, points[1:]):
+                    line(start[0] + offset, start[1], end[0] + offset, end[1])
+
+        font = {
+            "0": (7, 5, 5, 5, 7), "1": (2, 6, 2, 2, 7),
+            "2": (7, 1, 7, 4, 7), "3": (7, 1, 7, 1, 7),
+            "7": (7, 1, 2, 2, 2), "9": (7, 5, 7, 1, 7),
+            "A": (2, 5, 7, 5, 5), "D": (6, 5, 5, 5, 6),
+            "E": (7, 4, 6, 4, 7), "L": (4, 4, 4, 4, 7),
+            "M": (5, 7, 7, 5, 5), "N": (5, 7, 7, 7, 5),
+            "S": (7, 4, 7, 1, 7),
+        }
+
+        def label(x, y, text):
+            width = len(text) * 4 - 1
+            for py in range(max(0, y - 1), min(64, y + 6)):
+                for px in range(max(0, x - 1), min(128, x + width + 1)):
+                    rows[py][px] = 0
+            for char in text:
+                glyph = font[char]
+                for gy, bits in enumerate(glyph):
+                    for gx in range(3):
+                        if bits & (1 << (2 - gx)):
+                            rows[y + gy][x + gx] = 1
+                x += 4
+
+        # A restrained road map: one primary north-south route, one regional
+        # east-west route and only the branches that help the card read as a
+        # map at 128 x 64. Labels use a compact three-pixel bitmap alphabet.
+        road(((72, -4), (70, 18), (66, 34), (64, 68)), (-2, 2))
+        road(((-6, 40), (22, 37), (43, 39), (65, 34), (91, 29), (134, 31)))
+        road(((65, 34), (50, 23), (38, 10)))
+        road(((66, 43), (83, 52), (101, 63)))
+        road(((69, 20), (88, 14), (107, 6)))
+        if detail <= 50:
+            road(((22, 37), (13, 26), (3, 21)))
+            road(((43, 39), (35, 51), (21, 60)))
+            road(((91, 29), (103, 40), (126, 45)))
+        if detail <= 20:
+            road(((12, 26), (27, 21), (39, 10)))
+            road(((84, 52), (108, 54), (128, 50)))
+            label(5, 12, "MANSLE")
+            label(82, 35, "D739")
+            label(77, 14, "N10")
+            label(20, 50, "D27")
+        return lcd_pages(rows)
+
+    tiles = [tile(mpp) for mpp in levels]
+    header = bytearray(240)
+    struct.pack_into("<IHHI", header, 0, 0x504D5655, 5, len(header), 1)
+    struct.pack_into("<IHHHH", header, 68, len(tiles) * tile_size,
+                     len(levels), 0, 80, 32)
+    offset = sector
+    home_lat, home_lon = 16571185, 71284
+    for index, mpp in enumerate(levels):
+        struct.pack_into("<HHHHIIiiii", header, 80 + index * 32,
+                         mpp, 1, 1, 0, offset, 1,
+                         home_lat + 360000, home_lon - 360000,
+                         home_lat - 360000, home_lon + 360000)
+        offset += tile_size
+    struct.pack_into("<I", header, 40, zlib.crc32(header))
+    image = bytes(header).ljust(sector, b"\xff") + b"".join(tiles)
+    return {base: image}
+
+
 def tones_audio(*tones, fs=48000, seconds=6):
     """Steady tones (Hz, ADC LSB peak) around the 2048 bias."""
     return [int(2048 + sum(a * math.sin(2 * math.pi * f * i / fs) for f, a in tones))
@@ -760,6 +852,7 @@ SCENARIOS = {
                    handoff=b"V4130237\0\0\0\0" + struct.pack("<iii", cas(48, 58.20), cas(2, 35.40), 12345)
                            + bytes(8),
                    handoff_from="Sonde RS41"),
+    "gpsmap": dict(shots=[("main", 1500)], storage=gpsmap_storage()),
     # The games in play (MENU leaves the title screen), with a few moves.
     "breakout": dict(shots=[("title", 1400), ("game", 12000)], keys=[(2000, KEYS["MENU"], 100)],
                      card="game"),

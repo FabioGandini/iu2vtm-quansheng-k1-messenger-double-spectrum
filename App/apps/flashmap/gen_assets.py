@@ -21,7 +21,7 @@ a.table("T_DESC", [
     "Factory APRS data + blanks",
     "Factory display fonts",
     "Blank stock reserve",
-    "10/50/100/250 m, 640 KiB",
+    "10/20/50/100/250 m, 640 KiB",
     "128 x 64 startup bitmap",
     "RX/TX log, 1024 records",
     "Free alignment sector",
