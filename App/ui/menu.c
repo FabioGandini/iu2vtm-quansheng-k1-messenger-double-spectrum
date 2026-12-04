@@ -81,6 +81,13 @@ static const char gRgbLabels[][6] FW_ASSET =
 };
 _Static_assert(ARRAY_SIZE(gRgbLabels) == 3u, "one asset label per RGB channel");
 
+#ifdef ENABLE_FEAT_K10_GPS
+static const char gGpsUnavailableLabel[][7] FW_ASSET =
+{
+    "NO GPS"
+};
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN_SET_FNT
 static const char gSetFntLabels[][19] FW_ASSET =
 {
@@ -1690,7 +1697,7 @@ void UI_DisplayMenu(void)
                 /* Keep the same unavailable-feature presentation as the
                  * side-key menus.  A three-line GPS page would overlap the
                  * bottom N/A badge, so use its short label instead. */
-                strcpy(String, "NO GPS");
+                FW_ASSETS_STRCPY(String, gGpsUnavailableLabel, 0);
                 strcpy(top_right_badge, "N/A");
                 top_right_badge_line = 5;
             }
