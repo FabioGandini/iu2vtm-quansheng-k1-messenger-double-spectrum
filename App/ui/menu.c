@@ -1669,14 +1669,31 @@ void UI_DisplayMenu(void)
         case MENU_GPS:
         case MENU_GPS_DST:
             FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, gSubMenuSelection);
+            if (!GPS_IsPresent()) {
+                strcpy(top_right_badge, "N/A");
+                top_right_badge_line = 5;
+            }
             break;
 
         case MENU_GPS_TZ:
             GPS_FormatTz(String, gSubMenuSelection);
+            if (!GPS_IsPresent()) {
+                strcpy(top_right_badge, "N/A");
+                top_right_badge_line = 5;
+            }
             break;
 
         case MENU_GPS_INF:
-            GPS_FormatInfo(String, gSubMenuSelection);
+            if (GPS_IsPresent()) {
+                GPS_FormatInfo(String, gSubMenuSelection);
+            } else {
+                /* Keep the same unavailable-feature presentation as the
+                 * side-key menus.  A three-line GPS page would overlap the
+                 * bottom N/A badge, so use its short label instead. */
+                strcpy(String, "NO GPS");
+                strcpy(top_right_badge, "N/A");
+                top_right_badge_line = 5;
+            }
             break;
 #endif
 

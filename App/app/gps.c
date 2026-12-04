@@ -48,6 +48,9 @@ static const uint32_t gpsBauds[] = { 9600u, 115200u, 38400u };
 #define GPS_ABSENT_500MS (GPS_BAUD_SWITCH * (uint8_t)ARRAY_SIZE(gpsBauds))  // every rate tried: "NO GPS"
 static uint8_t gpsBaudIdx;
 static bool    gpsConfigured;               // sentence filter sent at the current rate
+enum { GPS_PRESENCE_UNKNOWN = 0, GPS_PRESENCE_PRESENT, GPS_PRESENCE_ABSENT };
+static uint8_t gpsPresence;
+static bool    gpsProbeOnly;                 // detection while the saved setting is OFF
 
 gps_t gGps;
 
@@ -198,20 +201,33 @@ void GPS_Init(void)
         gGps.dst     = 0;
     }
 
-    // Escape hatch: EXIT held at power-on keeps the GNSS off for this session
-    // (not saved), so a GNSS problem can never lock the radio up at boot.
-    if (KEYBOARD_Poll() == KEY_EXIT)
+    /* Escape hatch: EXIT held at power-on keeps the GNSS, including the
+     * presence probe, off for this session (not saved). */
+    const bool skipGps = KEYBOARD_Poll() == KEY_EXIT;
+    if (skipGps)
         gGps.enabled = 0;
 
+    gpsPresence = GPS_PRESENCE_UNKNOWN;
+    gpsProbeOnly = false;
     GPS_ResetData();
     if (gGps.enabled)
         GPS_HwStart();
+    else if (!skipGps) {
+        /* K10 Basic has no GNSS module.  Probe it in the background even when
+         * the user setting is OFF; the GPS menus will display N/A if no valid
+         * NMEA is heard at any of the stock baud rates. */
+        gpsProbeOnly = true;
+        GPS_HwStart();
+    }
 }
 
 void GPS_SetEnabled(bool on)
 {
+    if (on && gpsPresence == GPS_PRESENCE_ABSENT)
+        return;
     if ((gGps.enabled != 0) == on)
         return;
+    gpsProbeOnly = false;
     gGps.enabled = on;
     GPS_ResetData();
     if (on)
@@ -290,6 +306,16 @@ static void GPS_ParseLine(void)
     }
     GPS_DBG(gpsRxOk++);
 
+    gpsPresence = GPS_PRESENCE_PRESENT;
+    if (gpsProbeOnly) {
+        /* Presence is all the OFF-state probe needed.  Do not leave the
+         * module powered or alter the live OFF state. */
+        gpsProbeOnly = false;
+        GPS_HwStop();
+        gGps.state = GPS_STATE_OFF;
+        return;
+    }
+
     gpsSilence500ms = 0;
     if (!gpsConfigured) {
         // The stock only turns GSV off ($PCAS03,1,1,1,0,1,1,1,1*03). Keep just
@@ -346,7 +372,7 @@ static void GPS_ParseLine(void)
 
 void GPS_Poll(void)
 {
-    if (!gGps.enabled)
+    if (!gGps.enabled && !gpsProbeOnly)
         return;
 
     // NDTR counts down to 0 and reloads: a read of 0 must map to index 0,
@@ -381,11 +407,16 @@ void GPS_Poll(void)
 
 uint8_t GPS_StatusIcon(void)
 {
-    if (!gGps.enabled)
+    if (!gGps.enabled || gpsPresence != GPS_PRESENCE_PRESENT)
         return GPS_ICON_NONE;
     if (gGps.state == GPS_STATE_FIX)
         return GPS_ICON_FIX;
     return GPS_ICON_NO_FIX;
+}
+
+bool GPS_IsPresent(void)
+{
+    return gpsPresence == GPS_PRESENCE_PRESENT;
 }
 
 void GPS_Tick500ms(void)
@@ -407,12 +438,24 @@ void GPS_Tick500ms(void)
 #endif
     if (gScreenToDisplay == DISPLAY_GPS)
         gUpdateDisplay = true;               // refresh even when the GPS is off
-    if (!gGps.enabled)
+    if (!gGps.enabled && !gpsProbeOnly)
         return;
     if (gpsSilence500ms < 255)
         gpsSilence500ms++;
 
     if (gpsSilence500ms == GPS_ABSENT_500MS) {
+        if (gpsPresence == GPS_PRESENCE_UNKNOWN) {
+            /* A complete auto-baud pass found no valid sentence: this is a
+             * K10 Basic (or a missing/dead module).  Stop probing; the GPS
+             * menu values and side-key actions will now report N/A. */
+            gpsPresence = GPS_PRESENCE_ABSENT;
+            gpsProbeOnly = false;
+            GPS_HwStop();
+            gGps.state = gGps.enabled ? GPS_STATE_ABSENT : GPS_STATE_OFF;
+            gUpdateStatus = true;
+            gUpdateDisplay = true;
+            return;
+        }
         // Nothing understood at any rate: no module, unpowered or dead.
         GPS_ResetData();
         gpsSilence500ms = GPS_ABSENT_500MS;

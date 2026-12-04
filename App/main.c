@@ -179,7 +179,7 @@ void Main(void)
     }
 
 #ifdef ENABLE_FEAT_K10_GPS
-    GPS_Init();   // never blocks: a radio without GNSS shows "NO GPS" after 3 s
+    GPS_Init();   // non-blocking presence probe also distinguishes K10 Basic
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG

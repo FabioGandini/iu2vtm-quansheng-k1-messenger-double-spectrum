@@ -16,9 +16,9 @@
 /*
  * UV-K10 Pro GNSS receiver (ATGM336H-5N on USART1, PA9/PA10, NMEA 9600 8N1).
  *
- * Some radios have no GNSS module: the driver never waits on it. When it is
- * enabled and no valid NMEA sentence arrives within GPS_ABSENT_500MS ticks,
- * the state becomes GPS_STATE_ABSENT and the rest of the firmware carries on.
+ * Some radios (K10 Basic) have no GNSS module: the driver never waits on it.
+ * A background presence probe listens at the three stock baud rates, even if
+ * GPS is set to OFF; the menu layer displays N/A when none is received.
  */
 
 #ifndef APP_GPS_H
@@ -58,11 +58,12 @@ typedef struct {
 
 extern gps_t gGps;
 
-void GPS_Init(void);              // load the settings, start the UART if enabled
+void GPS_Init(void);              // load settings and start the presence probe
 void GPS_SetEnabled(bool on);     // menu / side key, saved
 void GPS_SaveSettings(void);
 void GPS_Poll(void);              // every 10 ms: drain the DMA ring, parse NMEA
 void GPS_Tick500ms(void);         // silence watchdog
+bool GPS_IsPresent(void);         // valid NMEA seen since boot (false on K10 Basic)
 
 // Status bar marker: none (GNSS off), filled (fix), or outline (no fix).
 enum { GPS_ICON_NONE = 0, GPS_ICON_FIX, GPS_ICON_NO_FIX };

@@ -2020,6 +2020,18 @@ static void MENU_Key_MENU(const bool bKeyPressed, const bool bKeyHeld)
     {
         const int m = UI_MENU_GetCurrentMenuId();
 
+#ifdef ENABLE_FEAT_K10_GPS
+        /* N/A is an unavailable state, not an editable GPS configuration.
+         * Keep the entries visible on K10 Basic but refuse to open them. */
+        if (!GPS_IsPresent() &&
+            (m == MENU_GPS || m == MENU_GPS_TZ || m == MENU_GPS_DST ||
+             m == MENU_GPS_INF))
+        {
+            gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+            return;
+        }
+#endif
+
         #ifdef ENABLE_VOICE
             if (m != MENU_SCR)
                 gAnotherVoiceID = MenuList[gMenuIndices[gMenuCursor]].voice_id;

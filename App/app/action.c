@@ -82,8 +82,8 @@ static void ACTION_1750(void);
 inline static void ACTION_ScanRestart() { ACTION_Scan(true); };
 
 #ifdef ENABLE_FEAT_K10_GPS
-// UV-K10 Pro: GNSS on/off from a side key (harmless on a radio without GNSS:
-// the driver then reports "NO GPS" after 3 s).
+// UV-K10 Pro: GNSS on/off from a side key. ACTION_IsAvailable() rejects this
+// action on a K10 Basic once the background presence probe has completed.
 static void ACTION_Gps(void)
 {
     GPS_SetEnabled(!gGps.enabled);
@@ -171,6 +171,12 @@ bool ACTION_IsAvailable(uint8_t action)
 {
     if (action >= ACTION_OPT_LEN || action_opt_table[action] == NULL)
         return false;
+
+#ifdef ENABLE_FEAT_K10_GPS
+    if ((action == ACTION_OPT_GPS || action == ACTION_OPT_GPS_INFO) &&
+        !GPS_IsPresent())
+        return false;
+#endif
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     /* An action that opens an overlay app is available once an app holds
