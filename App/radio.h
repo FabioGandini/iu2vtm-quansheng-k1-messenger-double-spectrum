@@ -30,7 +30,7 @@
 // writers keep its three sectors protected; only the journalled, CRC-checked
 // UV Studio calibration restore may replace them:
 //   0x20000 + band*24 : squelch record, 6 x (base, signed step) per level
-//   0x200A8 + band*16 : TX power, Low/Mid/High x 3 DAC points (UV-K5 layout)
+//   0x200A8 + band*16 : TX power, Low/Mid/High x 3 DAC points + PA gain
 //   0x20118 battery (6 x u16), 0x20128 VOX1, 0x20140 VOX0, 0x20158 mic,
 //   0x20160 crystal correction + volume/DAC gains (UV-K5 0x1F88 layout)
 // The 0x200A8.. part is the UV-K5 0x1ED0.. layout moved by K10_CAL_SHIFT.
@@ -127,6 +127,7 @@ typedef struct VFO_Info_t
     uint8_t        TX_LOCK;
     uint8_t        OUTPUT_POWER;
     uint8_t        TXP_CalculatedSetting;
+    uint8_t        TXP_CalculatedGain;
     bool           FrequencyReverse;
 
     uint8_t        SCRAMBLING_TYPE;

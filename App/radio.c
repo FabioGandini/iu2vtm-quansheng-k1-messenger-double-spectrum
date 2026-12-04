@@ -48,6 +48,46 @@ VFO_Info_t    *gCurrentVfo;
 DCS_CodeType_t gCurrentCodeType;
 VfoState_t     VfoState[2];
 
+#ifdef K10_STOCK_CAL
+static uint8_t RADIO_InterpolateK10Power(
+    const uint8_t settingLow,
+    const uint8_t settingHigh,
+    const int32_t frequencyLow,
+    const int32_t frequencyHigh,
+    const int32_t frequency)
+{
+    // Work in 1 kHz units so the signed 32-bit product cannot overflow on
+    // the extended receive ranges. TX power calibration does not need finer
+    // frequency resolution.
+    const int32_t span   = (frequencyHigh - frequencyLow) / 100;
+    const int32_t offset = (frequency - frequencyLow) / 100;
+    const int32_t delta  = (int32_t)settingHigh - settingLow;
+
+    return (uint8_t)(settingLow + (delta * offset) / span);
+}
+
+static uint8_t RADIO_CalculateK10OutputPower(
+    const uint8_t settingLow,
+    const uint8_t settingMid,
+    const uint8_t settingHigh,
+    const int32_t lowerLimit,
+    const int32_t middle,
+    const int32_t upperLimit,
+    const int32_t frequency)
+{
+    if (frequency <= lowerLimit)
+        return settingLow;
+
+    if (frequency >= upperLimit)
+        return settingHigh;
+
+    if (frequency <= middle)
+        return RADIO_InterpolateK10Power(settingLow, settingMid, lowerLimit, middle, frequency);
+
+    return RADIO_InterpolateK10Power(settingMid, settingHigh, middle, upperLimit, frequency);
+}
+#endif
+
 const char gModulationStr[MODULATION_UKNOWN][4] = {
     [MODULATION_FM]="FM",
     [MODULATION_AM]="AM",
@@ -661,7 +701,6 @@ void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
     //      32 32 32 64 64 64 94 8c 8c ff ff ff ff ff ff ff 470 MHz
 
     uint8_t Txp[3];
-    uint8_t Op = 0; // Low eeprom calibration data 
     uint8_t currentPower = pInfo->OUTPUT_POWER;
 
     if (currentPower == OUTPUT_POWER_USER)
@@ -669,16 +708,42 @@ void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
     else
         currentPower--;
 
+#ifdef K10_STOCK_CAL
+    // The K10 record contains the three bias points for Low, Mid and High,
+    // followed by the PA gain used by the stock firmware. The UV-K1-derived
+    // power divisors put the K10 LDMOS below its useful control range. Its
+    // response also differs sharply between VHF and UHF, so use separate
+    // empirical scaling around the calibrated Low and Mid settings.
+    static const uint8_t lowPercentVhf[5] = {76, 82, 86, 87, 92};
+    static const uint8_t lowPercentUhf[5] = {82, 86, 89, 92, 100};
+    static const uint8_t midPercentVhf = 105;
+    static const uint8_t midPercentUhf = 102;
+    const uint8_t *lowPercent = (Band == BAND3_137MHz) ? lowPercentVhf : lowPercentUhf;
+    const uint8_t midPercent = (Band == BAND3_137MHz) ? midPercentVhf : midPercentUhf;
+    uint8_t calibration[10];
+
+    PY25Q16_ReadBuffer(0x100D0 + K10_CAL_SHIFT + (Band * 16), calibration, sizeof(calibration));
+
+    for (uint8_t p = 0; p < ARRAY_SIZE(Txp); p++)
+    {
+        if (currentPower < ARRAY_SIZE(lowPercentVhf))
+            Txp[p] = ((uint16_t)calibration[p] * lowPercent[currentPower] + 50u) / 100u;
+        else if (currentPower == 5)
+            Txp[p] = MIN(((uint16_t)calibration[3 + p] * midPercent + 50u) / 100u, 255u);
+        else
+            Txp[p] = calibration[6 + p];
+    }
+
+    pInfo->TXP_CalculatedGain = calibration[9] & 0x3Fu;
+#else
+    uint8_t Op = 0; // Low eeprom calibration data
+
     if (currentPower == 5)
         Op = 1; // Mid eeprom calibration data
     else if (currentPower == 6)
         Op = 2; // High eeprom calibration data
 
-#ifdef K10_STOCK_CAL
-    PY25Q16_ReadBuffer(0x100D0 + K10_CAL_SHIFT + (Band * 16) + (Op * 3), Txp, 3);
-#else
     PY25Q16_ReadBuffer(0x100D0 + (Band * 16) + (Op * 3), Txp, 3);
-#endif
 
 #ifdef ENABLE_FEAT_F4HWN
     // make low and mid even lower
@@ -767,8 +832,13 @@ void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
         }
     #endif
 #endif
+#endif
 
+#ifdef K10_STOCK_CAL
+    pInfo->TXP_CalculatedSetting = RADIO_CalculateK10OutputPower(
+#else
     pInfo->TXP_CalculatedSetting = FREQUENCY_CalculateOutputPower(
+#endif
         Txp[0],
         Txp[1],
         Txp[2],
@@ -1096,7 +1166,11 @@ static void RADIO_SetTxParametersEx(bool fm)
 
     SYSTEM_DelayMs(fm * 5);
 
+#ifdef K10_STOCK_CAL
+    BK4819_SetupPowerAmplifierWithGain(gCurrentVfo->TXP_CalculatedSetting, gCurrentVfo->TXP_CalculatedGain);
+#else
     BK4819_SetupPowerAmplifier(gCurrentVfo->TXP_CalculatedSetting, gCurrentVfo->pTX->Frequency);
+#endif
 
     SYSTEM_DelayMs(fm * 10);
 

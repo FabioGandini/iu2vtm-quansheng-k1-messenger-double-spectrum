@@ -299,8 +299,13 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
         "250m",
         "500m",
         "1",
+#if BOARD_UV_K10_PRO
+        "5",
+        "9"
+#else
         "2",
         "5"
+#endif
     };
 
     const char gSubMenu_SET_PTT[][8] FW_ASSET =
