@@ -550,7 +550,7 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
             *pMax = GPS_TZ_COUNT - 1;
             break;
         case MENU_GPS_INF:
-            *pMax = 0;   // read only
+            *pMax = 1;   // read-only pages: position, then status/time
             break;
 #endif
 
@@ -1468,7 +1468,9 @@ void MENU_ShowCurrentSetting(void)
             gSubMenuSelection = gGps.dst;
             break;
         case MENU_GPS_INF:
-            gSubMenuSelection = 0;
+            // Position is the useful default with a fix; otherwise show why
+            // no position is available. UP/DOWN then switches pages normally.
+            gSubMenuSelection = gGps.state == GPS_STATE_FIX ? 0 : 1;
             break;
 #endif
 

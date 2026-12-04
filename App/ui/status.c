@@ -307,7 +307,13 @@ void UI_DisplayStatus()
         FW_ASSETS_COPY(line + x, gFontVox);
         x1 = x + sizeof(gFontVox) + 1u;
     }
+#ifdef ENABLE_FEAT_K10_GPS
+    // Leave two visible blank columns between VX and CL/OP. This moves the
+    // PTT marker four columns left and gives the GNSS marker columns 60..69.
+    x += sizeof(gFontVox) + 1u;
+#else
     x += sizeof(gFontVox) + 5u;
+#endif
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN
@@ -325,18 +331,18 @@ void UI_DisplayStatus()
 
 #ifdef ENABLE_FEAT_K10_GPS
     {
-        /* GNSS bubble, columns 65..68. Columns 64..69 are the only ones never
-         * used by any status item (PTT ends at 63, the lock/F/mute/light slot
-         * starts at 70, the menu label clears 0..35, the RX/TX timer 0..34),
-         * so one blank column stays on each side. Bit 0 = top row. */
-        static const uint8_t gpsIcon[3][4] = {
-            { 0x0E, 0x3F, 0x3F, 0x0E },   // filled: position fix
-            { 0x0E, 0x31, 0x31, 0x0E },   // hollow: searching
-            { 0x0E, 0x35, 0x33, 0x0F },   // hollow + slash: no GNSS data
+        /* Location marker, columns 60..69. CL/OP now ends at 59 and the
+         * lock/F/mute/light slot starts at 70. Both forms use rows 0..6 only,
+         * like the light icon; bit 7 (the bottom row) stays clear. */
+        static const uint8_t gpsIcon[2][10] = {
+            // Filled body with a hollow centre: position fix.
+            { 0x00, 0x0E, 0x1B, 0x35, 0x6F, 0x35, 0x1B, 0x0E, 0x00, 0x00 },
+            // Outline: GPS enabled, without a position fix.
+            { 0x00, 0x0E, 0x1B, 0x31, 0x61, 0x31, 0x1B, 0x0E, 0x00, 0x00 },
         };
         const uint8_t icon = GPS_StatusIcon();
         if (icon != GPS_ICON_NONE)
-            memcpy(line + 65u, gpsIcon[icon - 1u], sizeof(gpsIcon[0]));
+            memcpy(line + 60u, gpsIcon[icon - 1u], sizeof(gpsIcon[0]));
     }
 #endif
 

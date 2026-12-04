@@ -64,12 +64,12 @@ void GPS_SaveSettings(void);
 void GPS_Poll(void);              // every 10 ms: drain the DMA ring, parse NMEA
 void GPS_Tick500ms(void);         // silence watchdog
 
-// Status bar bubble: none (GNSS off), fix, searching, or no GNSS data.
-enum { GPS_ICON_NONE = 0, GPS_ICON_FIX, GPS_ICON_SEARCH, GPS_ICON_ABSENT };
+// Status bar marker: none (GNSS off), filled (fix), or outline (no fix).
+enum { GPS_ICON_NONE = 0, GPS_ICON_FIX, GPS_ICON_NO_FIX };
 uint8_t GPS_StatusIcon(void);
 
 void GPS_FormatTz(char *s, uint8_t index);  // "UTC+05:45"
-void GPS_FormatInfo(char *s);               // multi-line text for the info menu (<= 64 bytes)
+void GPS_FormatInfo(char *s, uint8_t page); // 3-line page for the info menu (<= 64 bytes)
 
 // Full-screen GPS view, opened by the "GPS INFO" side-key action, no timeout.
 void GPS_OpenScreen(void);

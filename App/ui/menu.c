@@ -960,8 +960,13 @@ void UI_DisplayMenu(void)
     if (gIsInSubMenu)
         FW_ASSETS_COPY(gFrameBuffer[0] + (8 * menu_list_width) + 1, BITMAP_CurrentIndicator);
 
-    // draw the menu index number/count
-    sprintf(String, "%2u.%u", 1 + gMenuCursor, gMenuListCount);
+    // Draw the menu index, or the current GPS info page while it is open.
+#ifdef ENABLE_FEAT_K10_GPS
+    if (gIsInSubMenu && m == MENU_GPS_INF)
+        sprintf(String, "P%u/2", (unsigned)gSubMenuSelection + 1u);
+    else
+#endif
+        sprintf(String, "%2u.%u", 1 + gMenuCursor, gMenuListCount);
 
     UI_PrintStringSmallNormal(String, 2, 0, 6);
 
@@ -1007,7 +1012,12 @@ void UI_DisplayMenu(void)
             }
 
     #ifdef ENABLE_FEAT_F4HWN
-            sprintf(String, "%02u/%02u", 1 + menu_index, menu_count);
+    #ifdef ENABLE_FEAT_K10_GPS
+            if (gIsInSubMenu && m == MENU_GPS_INF)
+                sprintf(String, "P%u/2", (unsigned)gSubMenuSelection + 1u);
+            else
+    #endif
+                sprintf(String, "%02u/%02u", 1 + menu_index, menu_count);
             UI_PrintStringSmallNormal(String, 6, 0, 6);
     #endif
         }
@@ -1666,7 +1676,7 @@ void UI_DisplayMenu(void)
             break;
 
         case MENU_GPS_INF:
-            GPS_FormatInfo(String);
+            GPS_FormatInfo(String, gSubMenuSelection);
             break;
 #endif
 

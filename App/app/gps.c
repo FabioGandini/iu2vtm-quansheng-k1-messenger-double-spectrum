@@ -385,14 +385,12 @@ uint8_t GPS_StatusIcon(void)
         return GPS_ICON_NONE;
     if (gGps.state == GPS_STATE_FIX)
         return GPS_ICON_FIX;
-    if (gGps.state == GPS_STATE_ABSENT)
-        return GPS_ICON_ABSENT;
-    return GPS_ICON_SEARCH;
+    return GPS_ICON_NO_FIX;
 }
 
 void GPS_Tick500ms(void)
 {
-    // Redraw the status bar only when the bubble changes.
+    // Redraw the status bar only when the marker changes.
     static uint8_t shownIcon = 0xFF;
     const uint8_t icon = GPS_StatusIcon();
     if (icon != shownIcon) {
@@ -483,24 +481,44 @@ static void GPS_FormatCoord(char *s, int32_t v, uint8_t degDigits, char pos, cha
             (unsigned)(a / 1000000), (unsigned)((a % 1000000) / 10), v < 0 ? neg : pos);
 }
 
-void GPS_FormatInfo(char *s)
+// Menu coordinates use four decimals so longitude fits the 9-character value
+// pane with the regular 8-pixel menu font.
+static void GPS_FormatMenuCoord(char *s, int32_t v, uint8_t degDigits, char pos, char neg)
 {
+    const uint32_t a = (uint32_t)(v < 0 ? -v : v);
+    sprintf(s, degDigits == 2 ? "%02u.%04u%c" : "%03u.%04u%c",
+            (unsigned)(a / 1000000), (unsigned)((a % 1000000) / 100), v < 0 ? neg : pos);
+}
+
+void GPS_FormatInfo(char *s, uint8_t page)
+{
+    if (page == 0) {
+        if (gGps.state != GPS_STATE_FIX) {
+            strcpy(s, "NO FIX\n--\n--");
+            return;
+        }
+
+        char *p = s;
+        GPS_FormatMenuCoord(p, gGps.lat, 2, 'N', 'S');
+        p += strlen(p);
+        *p++ = '\n';
+        GPS_FormatMenuCoord(p, gGps.lon, 3, 'E', 'W');
+        p += strlen(p);
+        *p++ = '\n';
+        sprintf(p, "%d M", gGps.alt);
+        return;
+    }
+
     char *p = s;
+    p += sprintf(p, "%s\n%u SAT\n", gpsStateName[gGps.state], gGps.sats);
     if (gGps.timeValid) {
         uint8_t hh, mm, dd, mo;
         uint16_t yy;
         GPS_LocalTime(&hh, &mm, &dd, &mo, &yy);
-        p += sprintf(p, "%02u:%02u:%02u\n%02u/%02u/%04u\n", hh, mm, gGps.sec, dd, mo, yy);
+        sprintf(p, "%02u:%02u:%02u", hh, mm, gGps.sec);
+    } else {
+        strcpy(p, "--:--:--");
     }
-    if (gGps.state == GPS_STATE_FIX) {
-        GPS_FormatCoord(p, gGps.lat, 2, 'N', 'S');
-        p += strlen(p);
-        *p++ = '\n';
-        GPS_FormatCoord(p, gGps.lon, 3, 'E', 'W');
-        p += strlen(p);
-        *p++ = '\n';
-    }
-    sprintf(p, "%s %uSAT", gpsStateName[gGps.state], gGps.sats);
 }
 
 // ---------------------------------------------------------------------------
