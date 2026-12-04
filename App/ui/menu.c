@@ -905,6 +905,27 @@ static const char *UI_MENU_Name(uint8_t index, char *buffer)
     return buffer;
 }
 
+/* Format the bottom-left counter for the menus whose selection is a page,
+ * rather than a setting.  The total comes from the same limits used by the
+ * navigation, so SysInf automatically follows its optional pages. */
+static bool UI_MENU_FormatPageIndicator(char *buffer, int menu)
+{
+    if (!gIsInSubMenu || (menu != MENU_GPS_INF && menu != MENU_VOL))
+        return false;
+
+    int32_t minimum;
+    int32_t maximum;
+    if (MENU_GetLimits((uint8_t)menu, &minimum, &maximum) != 0 ||
+        maximum < minimum || gSubMenuSelection < minimum ||
+        gSubMenuSelection > maximum)
+        return false;
+
+    sprintf(buffer, "P%u/%u",
+            (unsigned)(gSubMenuSelection - minimum + 1),
+            (unsigned)(maximum - minimum + 1));
+    return true;
+}
+
 void UI_DisplayMenu(void)
 {
     const unsigned int menu_list_width = 6; // max no. of characters on the menu list (left side)
@@ -967,12 +988,8 @@ void UI_DisplayMenu(void)
     if (gIsInSubMenu)
         FW_ASSETS_COPY(gFrameBuffer[0] + (8 * menu_list_width) + 1, BITMAP_CurrentIndicator);
 
-    // Draw the menu index, or the current GPS info page while it is open.
-#ifdef ENABLE_FEAT_K10_GPS
-    if (gIsInSubMenu && m == MENU_GPS_INF)
-        sprintf(String, "P%u/2", (unsigned)gSubMenuSelection + 1u);
-    else
-#endif
+    // Draw the menu index, or the current page for a paginated submenu.
+    if (!UI_MENU_FormatPageIndicator(String, m))
         sprintf(String, "%2u.%u", 1 + gMenuCursor, gMenuListCount);
 
     UI_PrintStringSmallNormal(String, 2, 0, 6);
@@ -1019,11 +1036,7 @@ void UI_DisplayMenu(void)
             }
 
     #ifdef ENABLE_FEAT_F4HWN
-    #ifdef ENABLE_FEAT_K10_GPS
-            if (gIsInSubMenu && m == MENU_GPS_INF)
-                sprintf(String, "P%u/2", (unsigned)gSubMenuSelection + 1u);
-            else
-    #endif
+            if (!UI_MENU_FormatPageIndicator(String, m))
                 sprintf(String, "%02u/%02u", 1 + menu_index, menu_count);
             UI_PrintStringSmallNormal(String, 6, 0, 6);
     #endif

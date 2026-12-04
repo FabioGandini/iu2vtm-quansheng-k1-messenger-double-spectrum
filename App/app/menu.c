@@ -1468,9 +1468,11 @@ void MENU_ShowCurrentSetting(void)
             gSubMenuSelection = gGps.dst;
             break;
         case MENU_GPS_INF:
-            // Position is the useful default with a fix; otherwise show why
-            // no position is available. UP/DOWN then switches pages normally.
-            gSubMenuSelection = gGps.state == GPS_STATE_FIX ? 0 : 1;
+            /* Prefer position with a fix.  Without a fix, status/time is only
+             * more useful when a valid time is actually available; otherwise
+             * start on the NO FIX position page. */
+            gSubMenuSelection = gGps.state != GPS_STATE_FIX && gGps.timeValid
+                              ? 1 : 0;
             break;
 #endif
 
