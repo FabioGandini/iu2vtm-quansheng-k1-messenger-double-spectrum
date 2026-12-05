@@ -98,6 +98,16 @@ static bool flagSaveVfo;
 static bool flagSaveSettings;
 static bool flagSaveChannel;
 
+#ifdef ENABLE_VOX
+enum {
+    VOX_ATTACK_COUNTDOWN_10MS = 50 / 10,
+    VOX_USER_INPUT_BLANK_COUNTDOWN_10MS = 800 / 10,
+};
+
+static bool     gVoxAttackPending;
+static uint8_t  gVoxAttackCountdown_10ms;
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN_SLEEP
 static KEY_Code_t gSleepWakeKey = KEY_INVALID;
 #endif
@@ -1347,6 +1357,39 @@ void APP_HandleEndTransmission(void) {
 }
 
 #ifdef ENABLE_VOX
+static void VoxResetDetector(void)
+{
+    g_VOX_Lost = false;
+    gVoxPauseCountdown = 0;
+    gVoxAttackPending = false;
+    gVoxAttackCountdown_10ms = 0;
+}
+
+static void VoxSuspendForUserInput(void)
+{
+    const bool stopVoxTx = gVOX_NoiseDetected &&
+        gCurrentFunction == FUNCTION_TRANSMIT && !gPttIsPressed;
+
+    gVoxResumeCountdown = VOX_USER_INPUT_BLANK_COUNTDOWN_10MS;
+    VoxResetDetector();
+    gVOX_NoiseDetected = false;
+    gVoxStopCountdown_10ms = 0;
+
+    if (stopVoxTx) {
+        APP_HandleEndTransmission();
+
+        // A keypad action must be handled immediately. Do not leave it in
+        // the TX key path while a configured repeater-tail delay expires.
+        if (gCurrentFunction == FUNCTION_TRANSMIT) {
+            gRTTECountdown_10ms = 0;
+            FUNCTION_Select(FUNCTION_FOREGROUND);
+        }
+
+        gUpdateStatus = true;
+        gUpdateDisplay = true;
+    }
+}
+
 static void HandleVox(void)
 {
 #ifdef ENABLE_DTMF_CALLING
@@ -1354,13 +1397,49 @@ static void HandleVox(void)
         return;
 #endif
 
-    if (gVoxResumeCountdown == 0) {
-        if (gVoxPauseCountdown)
-            return;
+    // Keep menu navigation safe from key clicks and UI beeps. VOX remains a
+    // saved/enabled setting, but detection resumes only after the menu has
+    // fully closed and the normal 800 ms blanking period has elapsed.
+    if (gScreenToDisplay == DISPLAY_MENU || gRequestDisplayScreen == DISPLAY_MENU) {
+        VoxSuspendForUserInput();
+        return;
+    }
+
+    if (gVoxResumeCountdown > 0) {
+        VoxResetDetector();
+    }
+    else if (gRxIdleMode) {
+        VoxResetDetector();
     }
     else {
-        g_VOX_Lost         = false;
-        gVoxPauseCountdown = 0;
+        if (gVoxPauseCountdown > 0)
+            return;
+
+        // BK4829 on the UV-K10 Pro exposes a valid microphone amplitude in
+        // REG_64 but no usable VOX interrupt. Recreate its hysteresis in
+        // software and reject impulses shorter than the attack time.
+        uint16_t amplitude;
+        BK4819_GetVoxAmp(&amplitude);
+
+        if (!g_VOX_Lost) {
+            if (amplitude > gEeprom.VOX1_THRESHOLD) {
+                if (!gVoxAttackPending) {
+                    gVoxAttackPending = true;
+                    gVoxAttackCountdown_10ms = VOX_ATTACK_COUNTDOWN_10MS;
+                }
+                else if (gVoxAttackCountdown_10ms == 0) {
+                    gVoxAttackPending = false;
+                    g_VOX_Lost = true;
+                }
+            }
+            else {
+                gVoxAttackPending = false;
+                gVoxAttackCountdown_10ms = 0;
+            }
+        }
+        else if (amplitude < gEeprom.VOX0_THRESHOLD) {
+            g_VOX_Lost = false;
+        }
     }
 
 #ifdef ENABLE_FMRADIO_EMBEDDED
@@ -1373,6 +1452,13 @@ static void HandleVox(void)
 
     if (gScanStateDir != SCAN_OFF)
         return;
+
+    // A previous VOX request may have been rejected (serial session, invalid
+    // TX state, etc.). Do not let its software latch prevent a later retry.
+    if (gVOX_NoiseDetected && gCurrentFunction != FUNCTION_TRANSMIT) {
+        gVOX_NoiseDetected = false;
+        gVoxStopCountdown_10ms = 0;
+    }
 
     if (gVOX_NoiseDetected) {
         if (g_VOX_Lost)
@@ -1390,8 +1476,6 @@ static void HandleVox(void)
     }
 
     if (g_VOX_Lost) {
-        gVOX_NoiseDetected = true;
-
         if (gCurrentFunction == FUNCTION_POWER_SAVE)
             FUNCTION_Select(FUNCTION_FOREGROUND);
 
@@ -1400,6 +1484,12 @@ static void HandleVox(void)
             gDTMF_ReplyState = DTMF_REPLY_NONE;
 #endif
             RADIO_PrepareTX();
+            gVOX_NoiseDetected = gCurrentFunction == FUNCTION_TRANSMIT;
+
+            if (!gVOX_NoiseDetected) {
+                g_VOX_Lost = false;
+                gVoxResumeCountdown = VOX_USER_INPUT_BLANK_COUNTDOWN_10MS;
+            }
             gUpdateDisplay = true;
         }
     }
@@ -1813,6 +1903,14 @@ void CheckKeys(void)
     // scan the hardware keys
     KEY_Code_t Key = KEYBOARD_Poll();
 
+#ifdef ENABLE_VOX
+    // Act on the first raw sample, before the normal 20 ms key debounce. A
+    // K10 key click can otherwise start VOX TX before ProcessKey() sees it,
+    // after which the TX key path would swallow (notably) a short MENU press.
+    if (Key != KEY_INVALID)
+        VoxSuspendForUserInput();
+#endif
+
     if (Key != KEY_INVALID) // any key pressed
         boot_counter_10ms = 0;   // cancel boot screen/beeps if any key pressed
 
@@ -1999,6 +2097,9 @@ void APP_TimeSlice10ms(void)
 
     if (gVoxPauseCountdown > 0)
         gVoxPauseCountdown--;
+
+    if (gVoxAttackCountdown_10ms > 0)
+        gVoxAttackCountdown_10ms--;
 #endif
 
     if (gCurrentFunction == FUNCTION_TRANSMIT) {
@@ -2445,6 +2546,14 @@ static void TX1750_Off(void)
 
 static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 {
+#ifdef ENABLE_VOX
+    // Key clicks are picked up very strongly by the K10 microphone. Blank VOX
+    // as soon as any non-PTT key event is decoded, including the release click.
+    // The usual audio/voice paths use the same 800 ms resume delay.
+    if (Key != KEY_PTT && Key != KEY_INVALID)
+        VoxSuspendForUserInput();
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN_SLEEP
     if (gSleepWakeKey != KEY_INVALID) {
         if (Key == gSleepWakeKey && !bKeyPressed)
@@ -2693,6 +2802,23 @@ static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
     }
 
     if (gCurrentFunction == FUNCTION_TRANSMIT) {
+#ifdef ENABLE_VOX
+        // A VOX-started TX must always remain cancellable from the same long
+        // key action. The normal TX key path below consumes action keys as
+        // DTMF/1750 input and would otherwise never reach ACTION_Handle().
+        const bool voxOffLongPress = bKeyHeld && gEeprom.VOX_SWITCH &&
+            (Key == KEY_7 ||
+             (Key == KEY_SIDE1 && gEeprom.KEY_1_LONG_PRESS_ACTION == ACTION_OPT_VOX) ||
+             (Key == KEY_SIDE2 && gEeprom.KEY_2_LONG_PRESS_ACTION == ACTION_OPT_VOX) ||
+             (Key == KEY_K10_SIDE3 && gK10Key3LongAction == ACTION_OPT_VOX) ||
+             (Key == KEY_MENU && gEeprom.KEY_M_LONG_PRESS_ACTION == ACTION_OPT_VOX));
+
+        if (voxOffLongPress) {
+            ACTION_Vox();
+            goto Skip;
+        }
+#endif
+
 #ifdef ENABLE_TX1750
         if (!gTx1750Active)
 #endif

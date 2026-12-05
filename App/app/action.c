@@ -718,7 +718,27 @@ static void ACTION_1750(void)
 #ifdef ENABLE_VOX
 void ACTION_Vox(void)
 {
-    gEeprom.VOX_SWITCH   = !gEeprom.VOX_SWITCH;
+    const bool enable = !gEeprom.VOX_SWITCH;
+    const bool stopVoxTx = !enable && gVOX_NoiseDetected &&
+        gCurrentFunction == FUNCTION_TRANSMIT && !gPttIsPressed;
+
+    gEeprom.VOX_SWITCH = enable;
+
+    g_VOX_Lost = false;
+    gVOX_NoiseDetected = false;
+    gVoxPauseCountdown = 0;
+    gVoxStopCountdown_10ms = 0;
+    gVoxResumeCountdown = enable ? 80 : 0;
+
+    if (!enable) {
+        BK4819_DisableVox();
+
+        if (stopVoxTx) {
+            APP_HandleEndTransmission();
+            gUpdateDisplay = true;
+        }
+    }
+
     gRequestSaveSettings = true;
     gFlagReconfigureVfos = true;
     gUpdateStatus        = true;
