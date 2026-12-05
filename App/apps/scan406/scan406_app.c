@@ -63,12 +63,12 @@
  * alarm is under the trigger: the localisation pass gave the channel's floor
  * the burst's level.
  *
- * Alarm: a beep every second, the flashlight (PC13, driven directly: no API
- * service) and the green LED blinking, the screen inverted, every ALARM_MS.
+ * Alarm: a beep every second, the green LED blinking and the screen inverted,
+ * every ALARM_MS.
  * Any key acknowledges it (that key does nothing else). For a first-generation
  * burst in AUTO, it also ends after AUTO_ALARM_MS so EPIRB 406 is listening
  * before the next burst, about 50 s after the one detected. WATCH and GEN2
- * still wait for a key. The flashlight is left as it was found.
+ * still wait for a key.
  *
  * TEST mode (key 0, saved): the same channels on 433 MHz, 406.0xx MHz
  * becoming 433.619 + xx kHz: B 433.644, D 433.650 (the usual generator
@@ -112,7 +112,7 @@
 #define DRAW_SWEEPS 6u         /* about 250 ms between frames             */
 #define BEEP_HZ     1536u      /* 3 << 9: a cheap Thumb constant          */
 #define BEEP_MS     150u
-#define ALARM_MS    250u       /* flashlight, LED and screen toggle; a beep every 4 */
+#define ALARM_MS    250u       /* LED and screen toggle; a beep every 4 */
 #define AUTO_ALARM_MS 30000u   /* leave AUTO time to catch the next ~50 s burst      */
 
 /* PA4 capture, from the localisation (the cycle clock and the capture are API
@@ -166,13 +166,6 @@
 
 /* g.type: what the last burst was (T_KIND entries, in this order) */
 enum { K_1G = 1, K_CUT, K_ERR, K_OK, K_2G, K_ELT };
-
-/* The flashlight (PC13, an output from boot), its output data register. The
- * host test points it at a variable. */
-#ifndef GPIOC_ODR
-#define GPIOC_ODR   (*(volatile uint32_t *)0x50000814u)
-#endif
-#define TORCH       (1u << 13)
 
 #define COL_X       3u         /* first bar column, 11 px per channel     */
 #define COL_W       11u
@@ -531,17 +524,15 @@ static void help(void){
     while (newKey(1000) == APP_KEY_INVALID) {}
 }
 
-/* Until a key is pressed, or the AUTO deadline: beep, flash, invert. */
+/* Until a key is pressed, or the AUTO deadline: beep, blink the LED, invert. */
 __attribute__((noinline)) static void alarm(bool autoExit){
     const app_api_t *A = g.A;
-    const uint32_t torch = GPIOC_ODR & TORCH;
     draw();
     const uint32_t started = A->ticks_ms();
     uint8_t key = APP_KEY_INVALID;
     for (unsigned k = 0; key == APP_KEY_INVALID; k++) {
         unsigned t = 0;
         if (!(k & 3u)) { A->play_tone(BEEP_HZ, BEEP_MS); t = BEEP_MS; }   /* part of the wait */
-        GPIOC_ODR ^= TORCH;
         A->led(!(k & 1u));
         uint8_t *p = A->status_line;   /* the status line, then the 7 frame lines */
         for (unsigned n = 0; n < 8u * 128u; n++, p++) {
@@ -555,7 +546,6 @@ __attribute__((noinline)) static void alarm(bool autoExit){
         if (autoExit && A->ticks_ms() - started >= AUTO_ALARM_MS) break;
     }
     A->led(false);
-    GPIOC_ODR = (GPIOC_ODR & ~TORCH) | torch;
 }
 
 static void draw(void){

@@ -163,10 +163,6 @@ enable_feature(ENABLE_PWRON_PASSWORD
     ui/lock.c
 )
 enable_feature(ENABLE_DTMF_CALLING)
-enable_feature(ENABLE_FLASHLIGHT
-    app/flashlight.c
-)
-
 # ---- CUSTOM MODS ----
 
 enable_feature(ENABLE_SPECTRUM

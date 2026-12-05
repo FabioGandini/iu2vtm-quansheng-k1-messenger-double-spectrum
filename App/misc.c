@@ -281,7 +281,7 @@ bool              g_CxCSS_TAIL_Found;
 #endif
 bool              g_SquelchLost;
 
-volatile uint16_t gFlashLightBlinkCounter;
+volatile uint16_t gUiTick10ms;
 
 bool              gFlagEndTransmission;
 uint16_t          gNextMrChannel;

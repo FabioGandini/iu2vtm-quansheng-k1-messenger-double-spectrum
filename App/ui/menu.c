@@ -480,7 +480,6 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
 
 #define SIDEFUNCTION_NAMES(X) \
     X(ACTION_OPT_NONE,           "NONE") \
-    X(ACTION_OPT_FLASHLIGHT,     "FLASH\nLIGHT") \
     X(ACTION_OPT_POWER,          "POWER") \
     X(ACTION_OPT_MONITOR,        "MONITOR") \
     X(ACTION_OPT_SCAN,           "SCAN") \

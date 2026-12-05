@@ -24,9 +24,6 @@
 #include "app/common.h"
 #include "app/dtmf.h"
 #include "app/main.h"
-#ifdef ENABLE_FLASHLIGHT
-    #include "app/flashlight.h"
-#endif
 #ifdef ENABLE_FMRADIO_EMBEDDED
     #include "app/fm.h"
 #endif
@@ -101,10 +98,6 @@ void (*const action_opt_table[ACTION_OPT_LEN])(void) = {
     [ACTION_OPT_VFO_MR] = &COMMON_SwitchVFOMode,
     [ACTION_OPT_SWITCH_DEMODUL] = &ACTION_SwitchDemodul,
 
-#ifdef ENABLE_FLASHLIGHT
-    [ACTION_OPT_FLASHLIGHT] = &ACTION_FlashLight,
-#endif
-
 #ifdef ENABLE_FEAT_K10_GPS
     [ACTION_OPT_GPS] = &ACTION_Gps,
     [ACTION_OPT_GPS_INFO] = &GPS_OpenScreen,
@@ -159,13 +152,16 @@ void (*const action_opt_table[ACTION_OPT_LEN])(void) = {
 };
 
 static_assert(ARRAY_SIZE(action_opt_table) == ACTION_OPT_LEN);
-static_assert(ACTION_OPT_RXTX_LOG == 18);
-static_assert(ACTION_OPT_BEAM == 19);
-static_assert(ACTION_OPT_POWER_HIGH == 20);
-static_assert(ACTION_OPT_REMOVE_OFFSET == 21);
-static_assert(ACTION_OPT_FOXHUNT == 22);
-static_assert(ACTION_OPT_BEACON == 23);
-static_assert(ACTION_OPT_TONECALL == 24);
+static_assert(ACTION_OPT_RXTX_LOG == 17);
+static_assert(ACTION_OPT_BEAM == 18);
+static_assert(ACTION_OPT_POWER_HIGH == 19);
+static_assert(ACTION_OPT_REMOVE_OFFSET == 20);
+static_assert(ACTION_OPT_FOXHUNT == 21);
+static_assert(ACTION_OPT_BEACON == 22);
+static_assert(ACTION_OPT_TONECALL == 23);
+static_assert(ACTION_OPT_GPS == 24);
+static_assert(ACTION_OPT_GPS_INFO == 25);
+static_assert(ACTION_OPT_LEN == 26);
 
 bool ACTION_IsAvailable(uint8_t action)
 {

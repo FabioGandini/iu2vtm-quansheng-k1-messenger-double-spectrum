@@ -108,38 +108,37 @@ enum {
 };
 
 enum ACTION_OPT_t {
-    /* Persisted in EEPROM: never renumber or make these values conditional. */
+    /* Persisted in EEPROM: keep values explicit and identical in CHIRP. */
     ACTION_OPT_NONE           = 0,
-    ACTION_OPT_FLASHLIGHT     = 1,
-    ACTION_OPT_POWER          = 2,
-    ACTION_OPT_MONITOR        = 3,
-    ACTION_OPT_SCAN           = 4,
-    ACTION_OPT_VOX            = 5,
-    ACTION_OPT_FM             = 6,
-    ACTION_OPT_1750           = 7,
-    ACTION_OPT_KEYLOCK        = 8,
-    ACTION_OPT_A_B            = 9,
-    ACTION_OPT_VFO_MR         = 10,
-    ACTION_OPT_SWITCH_DEMODUL = 11,
-    ACTION_OPT_RXMODE         = 12,
-    ACTION_OPT_MAINONLY       = 13,
-    ACTION_OPT_PTT            = 14,
-    ACTION_OPT_WN             = 15,
-    ACTION_OPT_MUTE           = 16,
-    ACTION_OPT_RXA            = 17,
+    ACTION_OPT_POWER          = 1,
+    ACTION_OPT_MONITOR        = 2,
+    ACTION_OPT_SCAN           = 3,
+    ACTION_OPT_VOX            = 4,
+    ACTION_OPT_FM             = 5,
+    ACTION_OPT_1750           = 6,
+    ACTION_OPT_KEYLOCK        = 7,
+    ACTION_OPT_A_B            = 8,
+    ACTION_OPT_VFO_MR         = 9,
+    ACTION_OPT_SWITCH_DEMODUL = 10,
+    ACTION_OPT_RXMODE         = 11,
+    ACTION_OPT_MAINONLY       = 12,
+    ACTION_OPT_PTT            = 13,
+    ACTION_OPT_WN             = 14,
+    ACTION_OPT_MUTE           = 15,
+    ACTION_OPT_RXA            = 16,
 
     /* Preset-specific actions keep their IDs even when not compiled. */
-    ACTION_OPT_RXTX_LOG       = 18,
-    ACTION_OPT_BEAM           = 19,
-    ACTION_OPT_POWER_HIGH     = 20,
-    ACTION_OPT_REMOVE_OFFSET  = 21,
-    ACTION_OPT_FOXHUNT        = 22,
-    ACTION_OPT_BEACON         = 23,
-    ACTION_OPT_TONECALL       = 24,
-    ACTION_OPT_GPS            = 25,   // UV-K10 Pro GNSS on/off
-    ACTION_OPT_GPS_INFO       = 26,   // UV-K10 Pro GNSS screen
+    ACTION_OPT_RXTX_LOG       = 17,
+    ACTION_OPT_BEAM           = 18,
+    ACTION_OPT_POWER_HIGH     = 19,
+    ACTION_OPT_REMOVE_OFFSET  = 20,
+    ACTION_OPT_FOXHUNT        = 21,
+    ACTION_OPT_BEACON         = 22,
+    ACTION_OPT_TONECALL       = 23,
+    ACTION_OPT_GPS            = 24,   // UV-K10 Pro GNSS on/off
+    ACTION_OPT_GPS_INFO       = 25,   // UV-K10 Pro GNSS screen
 
-    ACTION_OPT_LEN            = 27
+    ACTION_OPT_LEN            = 26
 };
 
 #ifdef ENABLE_VOICE

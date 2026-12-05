@@ -33,9 +33,6 @@
     #include "app/gps.h"
 #endif
 #include "app/dtmf.h"
-#ifdef ENABLE_FLASHLIGHT
-    #include "app/flashlight.h"
-#endif
 #ifdef ENABLE_FMRADIO_EMBEDDED
     #include "app/fm.h"
 #endif
@@ -1522,28 +1519,17 @@ void APP_Update(void)
 #ifdef ENABLE_FEAT_F4HWN
     if (gCurrentFunction == FUNCTION_TRANSMIT && (gTxTimeoutReachedAlert || SerialConfigInProgress()))
     {
-        if(gSetting_set_tot >= 2)
+        if(gSetting_set_tot >= 2 && gEeprom.BACKLIGHT_TIME != 0)
         {
-            if (gEeprom.BACKLIGHT_TIME == 0) {
-                if (gBlinkCounter == 0 || gBlinkCounter == 250)
-                {
-#ifdef ENABLE_FLASHLIGHT
-                    GPIO_TogglePin(GPIO_PIN_FLASHLIGHT);
-#endif
-                }
-            }
-            else
+            if (gBlinkCounter == 0)
             {
-                if (gBlinkCounter == 0)
-                {
-                    //BACKLIGHT_TurnOn();
-                    BACKLIGHT_SetBrightness(gEeprom.BACKLIGHT_MAX);
-                }
-                else if(gBlinkCounter == 15000)
-                {
-                    //BACKLIGHT_TurnOff();
-                    BACKLIGHT_SetBrightness(gEeprom.BACKLIGHT_MIN);
-                }
+                //BACKLIGHT_TurnOn();
+                BACKLIGHT_SetBrightness(gEeprom.BACKLIGHT_MAX);
+            }
+            else if(gBlinkCounter == 15000)
+            {
+                //BACKLIGHT_TurnOff();
+                BACKLIGHT_SetBrightness(gEeprom.BACKLIGHT_MIN);
             }
         }
 
@@ -1990,7 +1976,7 @@ void APP_TimeSlice10ms(void)
 
     BACKLIGHT_Update();
 
-    gFlashLightBlinkCounter++;
+    gUiTick10ms++;
     MENU_RgbBlinkTick10ms();
 
 #ifdef ENABLE_UART
@@ -2019,13 +2005,13 @@ void APP_TimeSlice10ms(void)
     if (gCurrentFunction == FUNCTION_TRANSMIT)
     {   // transmitting
 #if defined(ENABLE_AUDIO_BAR) && !defined(ENABLE_FEAT_F4HWN_AUDIO_SCOPE)
-        if (gSetting_mic_bar && (gFlashLightBlinkCounter % (150 / 10)) == 0) // once every 150ms
+        if (gSetting_mic_bar && (gUiTick10ms % (150 / 10)) == 0) // once every 150ms
             UI_DisplayAudioBar();
 #endif
     }
 
 #ifdef ENABLE_FEAT_F4HWN_AUDIO_SCOPE
-    if (gSetting_mic_bar && (gFlashLightBlinkCounter % (20 / 10)) == 0) // once every 20ms
+    if (gSetting_mic_bar && (gUiTick10ms % (20 / 10)) == 0) // once every 20ms
         // Sample audio amplitude and refresh display during TX only (FM RX has no usable audio register)
         UI_DisplayAudioScope();
 #endif
@@ -2083,12 +2069,6 @@ void APP_TimeSlice10ms(void)
 #ifdef ENABLE_FMRADIO_EMBEDDED
     if (gFmRadioMode && gFmRadioCountdown_500ms > 0)   // 1of11
         return;
-#endif
-
-#if !defined(ENABLE_FEAT_F4HWN) || defined(ENABLE_FEAT_F4HWN_RESCUE_OPS)
-    #ifdef ENABLE_FLASHLIGHT
-        FlashlightTimeSlice();
-    #endif
 #endif
 
 #ifdef ENABLE_VOX

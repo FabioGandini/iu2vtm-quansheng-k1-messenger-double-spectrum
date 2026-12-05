@@ -37,15 +37,11 @@ with the speaker off, so a beacon heard while the radio is in a pocket is not
 missed. The beeps are played after the burst (about 0.75 s, within the 1.5 s
 re-arm delay), and the next burst of a real beacon comes about 50 s later.
 
-Since v3.6 the flashlight (the white lamp on top, PC13, driven directly as in
-Scan 406) then blinks, about 4 main-loop passes on and 4 off, until a key is
-pressed: the first new key acknowledges it and does nothing else. It does not
-wait for the key and makes no sound of its own, so the next burst is still
-decoded while it blinks. The app turns the lamp off on exit (the loader does
-not touch PC13), so a lamp switched on before launching the app is off
-afterwards. (v3.3 to v3.5 also repeated the beeps; each beep group takes the
-receiver away for about 800 ms, and with the 3.4 timing a burst 50 s later
-was damaged. Dropped in 3.6.)
+The first new key after a decode acknowledges the alert and does nothing else.
+The app does not wait for it, so the next burst can still be decoded. PC13 is
+the K10 PTT input and is never driven by the overlay. Versions 3.3 to 3.5 also
+repeated the beeps; each group took the receiver away for about 800 ms and
+could damage a burst 50 s later. This was dropped in 3.6.
 
 Each burst is detected on RSSI (10 dB above the floor), sampled for up to 900 ms
 and decoded. The five latest messages stay in RAM, newest first. A new decode is
@@ -184,9 +180,7 @@ keys 4, 5 and 6 into one line to add key 7: its size is the stack buffer of
 `handleKey()`, and 8 more bytes there cost 24 bytes of code. **4,080 bytes,
 16 free.**
 
-v3.6 space: the decode alarm on the flashlight. The three decode beeps are
-`beep(n)` (kept from 3.5). Found in the
-existing code, without removing a feature: the noise floor at launch is one
+The three decode beeps are `beep(n)` (kept from 3.5). The noise floor at launch is one
 RSSI read instead of the mean of 16 (the loop tracks it within about 60 ms;
 20 bytes); the noise floor is divided by
 64 with `>> 6` instead of `/ 64` (no signed-division fix-up, three places, 32
@@ -543,4 +537,4 @@ a real bias reproduced on the host at the measured level.
 
 `APP_VER` in `build.sh` is bumped for every build that goes on a radio and is
 stored in the `.app` metadata. The status-bar title stays simply `EPIRB 406`.
-Current source: **v3.6** (decode alarm: the flashlight blinks until a key): 4,084 of 4,096 bytes (v3.0, key 7, the position to QR Map: 4,080; v2.9: 4,072; v2.6, three decode beeps: 4,092; v2.5, one beep: 4,088; v2.4: 4,072).
+Current source: **v3.7** (K10: no access to the PTT pin from the decode alert). The build script reports the current size.
