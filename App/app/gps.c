@@ -666,6 +666,13 @@ static void GPS_PrintRight(const char *s, uint8_t line)
     UI_PrintStringSmallNormal(s, (uint8_t)(LCD_WIDTH - strlen(s) * 7u), 0, line);
 }
 
+// Small inverse label, matching the tags used throughout the firmware UI.
+static void GPS_Tag(const char *s, uint8_t x, uint8_t line)
+{
+    GUI_DisplaySmallestInverse(s, x, line, false, true,
+                               (uint8_t)(x + strlen(s) * 4u));
+}
+
 void GPS_Display(void)
 {
     char s[20];
@@ -678,49 +685,56 @@ void GPS_Display(void)
     }
 #endif
 
-    // Header: title left, state right.
-    UI_PrintStringSmallBold("GPS", 0, 0, 0);
-    if (gGps.state == GPS_STATE_FIX)
-        sprintf(s, "FIX %u SAT", gGps.sats);
-    else
-        strcpy(s, gpsStateName[gGps.state]);
-    GPS_PrintRight(s, 0);
+    // GPS INFO has no OFF or missing-module screen. The action normally
+    // rejects both cases; this also closes the view if the state changes while
+    // it is already open.
+    if (!gGps.enabled || !GPS_IsPresent() || gGps.state == GPS_STATE_ABSENT) {
+        gRequestDisplayScreen = DISPLAY_MAIN;
+        gUpdateStatus = true;
+        return;
+    }
 
-    if (!gGps.enabled) {
-        UI_PrintStringSmallNormal("GPS OFF", 0, 127, 3);
-        UI_PrintStringSmallNormal("MENU > GPS", 0, 127, 4);
-    } else if (gGps.state == GPS_STATE_ABSENT) {
-        UI_PrintStringSmallNormal("NO GPS DATA", 0, 127, 3);
+    // Local date and time.
+    if (gGps.timeValid) {
+        uint8_t hh, mm, dd, mo;
+        uint16_t yy;
+        GPS_LocalTime(&hh, &mm, &dd, &mo, &yy);
+        // One line, 17 characters (limit 18): "03/12/26 14:32:05".
+        sprintf(s, "%02u/%02u/%02u %02u:%02u:%02u", dd, mo, yy % 100u, hh, mm, gGps.sec);
+        UI_PrintStringSmallNormal(s, 0, 127, 0);
     } else {
-        // Local date and time.
-        if (gGps.timeValid) {
-            uint8_t hh, mm, dd, mo;
-            uint16_t yy;
-            GPS_LocalTime(&hh, &mm, &dd, &mo, &yy);
-            // One line, 17 characters (limit 18): "03/12/26 14:32:05".
-            sprintf(s, "%02u/%02u/%02u %02u:%02u:%02u", dd, mo, yy % 100u, hh, mm, gGps.sec);
-            UI_PrintStringSmallBold(s, 0, 127, 2);
-        } else {
-            UI_PrintStringSmallBold("--/--/-- --:--:--", 0, 127, 2);
-        }
-        GPS_FormatTz(s, gGps.tz);
-        if (gGps.dst)
-            strcat(s, " DST");
-        UI_PrintStringSmallNormal(s, 0, 127, 3);
+        UI_PrintStringSmallNormal("--/--/-- --:--:--", 0, 127, 0);
+    }
 
-        // Position.
-        if (gGps.state == GPS_STATE_FIX) {
-            strcpy(s, "LAT ");
-            GPS_FormatCoord(s + 4, gGps.lat, 2, 'N', 'S');
-            UI_PrintStringSmallNormal(s, 0, 127, 4);
-            strcpy(s, "LON ");
-            GPS_FormatCoord(s + 4, gGps.lon, 3, 'E', 'W');
-            UI_PrintStringSmallNormal(s, 0, 127, 5);
-            sprintf(s, "ALT %d M", gGps.alt);
-            UI_PrintStringSmallNormal(s, 0, 127, 6);
-        } else {
-            UI_PrintStringSmallNormal(gGps.state == GPS_STATE_WAIT ? "WAITING DATA" : "SEARCHING...", 0, 127, 4);
-        }
+    // State, local time zone and satellites form a compact bottom strip.
+    // Dynamic offsets keep every UTC quarter-hour and optional DST suffix
+    // fitting on the same line without changing the status bar above.
+    const char *state = gpsStateName[gGps.state];
+    GPS_Tag(state, 2, 6);
+    GPS_FormatTz(s, gGps.tz);
+    if (gGps.dst)
+        strcat(s, " DST");
+    GPS_Tag(s, (uint8_t)(8u + strlen(state) * 4u), 6);
+    if (gGps.state == GPS_STATE_FIX || gGps.state == GPS_STATE_SEARCH) {
+        sprintf(s, "%02u SAT", gGps.sats);
+        GPS_Tag(s, (uint8_t)(126u - strlen(s) * 4u), 6);
+    }
+
+    // Position.
+    if (gGps.state == GPS_STATE_FIX) {
+        GPS_Tag("LAT", 2, 2);
+        GPS_FormatCoord(s, gGps.lat, 2, 'N', 'S');
+        GPS_PrintRight(s, 2);
+
+        GPS_Tag("LON", 2, 3);
+        GPS_FormatCoord(s, gGps.lon, 3, 'E', 'W');
+        GPS_PrintRight(s, 3);
+
+        GPS_Tag("ALT", 2, 4);
+        sprintf(s, "%d M", gGps.alt);
+        GPS_PrintRight(s, 4);
+    } else {
+        UI_PrintStringSmallNormal(gGps.state == GPS_STATE_WAIT ? "WAITING DATA" : "SEARCHING...", 0, 127, 2);
     }
 
     ST7565_BlitFullScreen();

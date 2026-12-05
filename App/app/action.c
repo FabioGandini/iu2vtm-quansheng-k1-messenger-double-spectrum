@@ -176,6 +176,8 @@ bool ACTION_IsAvailable(uint8_t action)
     if ((action == ACTION_OPT_GPS || action == ACTION_OPT_GPS_INFO) &&
         !GPS_IsPresent())
         return false;
+    if (action == ACTION_OPT_GPS_INFO && !gGps.enabled)
+        return false;
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
