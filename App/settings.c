@@ -322,6 +322,11 @@ gEeprom.FreqChannel[1]   = IS_FREQ_CHANNEL(Data16[5]) ? Data16[5] : (FREQ_CHANNE
         }
         BACKLIGHT_SetRGB(rgb[0], rgb[1], rgb[2]);
     }
+    {   // UV-K10 Pro keypad mapping profile
+        uint8_t keymap;
+        PY25Q16_ReadBuffer(K10_KEYPAD_MAP_ADDR, &keymap, sizeof(keymap));
+        gK10KeypadMap = keymap <= K10_KEYPAD_MAP_K10 ? keymap : K10_KEYPAD_MAP_K1;
+    }
     gEeprom.SCAN_RESUME_MODE             = (Data[5] < 105)            ? Data[5] : 14;
     gEeprom.AUTO_KEYPAD_LOCK             = (Data[6] < 41)             ? Data[6] : 0;
 #ifdef ENABLE_FEAT_F4HWN
@@ -977,6 +982,7 @@ void SETTINGS_SaveFM(void)
 
 uint8_t gK10Key3ShortAction;
 uint8_t gK10Key3LongAction;
+uint8_t gK10KeypadMap;
 
 void SETTINGS_K10SaveKey3(void)
 {
@@ -988,6 +994,12 @@ void SETTINGS_K10SaveRgb(uint8_t red, uint8_t green, uint8_t blue)
 {
     const uint8_t rgb[4] = { red, green, blue, K10_RGB_MAGIC };
     PY25Q16_WriteBuffer(K10_RGB_ADDR, rgb, sizeof(rgb), false);
+}
+
+void SETTINGS_K10SaveKeypadMap(void)
+{
+    PY25Q16_WriteBuffer(K10_KEYPAD_MAP_ADDR, &gK10KeypadMap,
+                        sizeof(gK10KeypadMap), false);
 }
 
 void SETTINGS_SaveVfoIndices(void)

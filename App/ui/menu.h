@@ -176,7 +176,11 @@ enum
     MENU_GPS,
     MENU_GPS_TZ,
     MENU_GPS_DST,
-    MENU_GPS_INF
+    MENU_GPS_INF,
+    // UV-K10 Pro keypad mapping profile. Appended to keep existing ids stable.
+    MENU_KEYMAP,
+    // Read-only, paginated help for the active K1/K10 keypad profile.
+    MENU_KEYHELP
 };
 
 #ifdef ENABLE_FEAT_F4HWN_MENU_CAT
@@ -278,6 +282,7 @@ extern const char            gSubMenu_F_LOCK[F_LOCK_LEN][25];
 extern const char            gSubMenu_RX_TX[4][6];
 extern const char            gSubMenu_BAT_TXT[3][8];
 extern const char            gSubMenu_BATTYP[BATTERY_TYPE_UNKNOWN][11];
+extern const char            gSubMenu_KEYMAP[2][4];
 
 #ifndef ENABLE_FEAT_F4HWN
     extern const char        gSubMenu_SCRAMBLER[11][7];

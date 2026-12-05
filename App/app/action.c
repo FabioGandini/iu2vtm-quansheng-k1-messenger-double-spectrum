@@ -532,17 +532,15 @@ void ACTION_Handle(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             if (bKeyHeld)
                 func = gEeprom.KEY_M_LONG_PRESS_ACTION;
             break;
-        // UV-K10 Pro dedicated keys (short press only)
+        // UV-K10 Pro dedicated keys: short and long presses share the same action.
         case KEY_K10_AB:
-            if (!bKeyHeld)
-                func = ACTION_OPT_A_B;
+            func = ACTION_OPT_A_B;
             break;
         case KEY_K10_VM:
-            if (!bKeyHeld)
-                func = ACTION_OPT_VFO_MR;
+            func = ACTION_OPT_VFO_MR;
             break;
         case KEY_K10_BAND:
-            if (!bKeyHeld && !bKeyPressed)      // on release, like F + 1
+            if (bKeyHeld == bKeyPressed)        // short release or long threshold
                 MAIN_K10_NextBand();
             return;
         default:

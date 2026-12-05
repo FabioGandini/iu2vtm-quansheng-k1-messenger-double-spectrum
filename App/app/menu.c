@@ -335,6 +335,14 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
 
     switch (menu_id)
     {
+        case MENU_KEYHELP:
+            *pMax = 4;
+            break;
+
+        case MENU_KEYMAP:
+            *pMax = K10_KEYPAD_MAP_K10;
+            break;
+
         case MENU_SQL:
             //*pMin = 0;
             *pMax = 9;
@@ -656,6 +664,11 @@ void MENU_AcceptSetting(void)
     switch (menu_id)
     {
         default:
+            return;
+
+        case MENU_KEYMAP:
+            gK10KeypadMap = gSubMenuSelection;
+            SETTINGS_K10SaveKeypadMap();
             return;
 
         case MENU_SQL:
@@ -1142,6 +1155,14 @@ void MENU_ShowCurrentSetting(void)
     }
     switch (menu_id)
     {
+        case MENU_KEYHELP:
+            gSubMenuSelection = 0;
+            break;
+
+        case MENU_KEYMAP:
+            gSubMenuSelection = gK10KeypadMap;
+            break;
+
         case MENU_SQL:
             gSubMenuSelection = gEeprom.SQUELCH_LEVEL;
             break;

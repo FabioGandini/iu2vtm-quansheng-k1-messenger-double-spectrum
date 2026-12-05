@@ -139,6 +139,102 @@ const char gSubMenu_OFF_ON[][4] FW_ASSET =
     "ON"
 };
 
+const char gSubMenu_KEYMAP[][4] FW_ASSET =
+{
+    "K1",
+    "K10"
+};
+
+typedef struct {
+    char long_action[11];
+    char f_action[11];
+} key_help_entry_t;
+
+#ifdef ENABLE_FMRADIO
+    #define KEY_HELP_FM "FM RADIO"
+#else
+    #define KEY_HELP_FM "N/A"
+#endif
+
+#ifdef ENABLE_VOX
+    #define KEY_HELP_VOX "VOX"
+#else
+    #define KEY_HELP_VOX "N/A"
+#endif
+
+#ifdef ENABLE_NOAA
+    #define KEY_HELP_K1_F5 "WEATHER"
+    #define KEY_HELP_WEATHER "WEATHER"
+#elif defined(ENABLE_SPECTRUM)
+    #define KEY_HELP_K1_F5 "SPECTRUM"
+    #define KEY_HELP_WEATHER "N/A"
+#else
+    #define KEY_HELP_K1_F5 "N/A"
+    #define KEY_HELP_WEATHER "N/A"
+#endif
+
+#ifdef ENABLE_SPECTRUM
+    #define KEY_HELP_SPECTRUM "SPECTRUM"
+#else
+    #define KEY_HELP_SPECTRUM "N/A"
+#endif
+
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    #define KEY_HELP_F7 "APP MENU"
+#elif defined(ENABLE_FEAT_F4HWN_GAME)
+    #define KEY_HELP_F7 "GAME"
+#else
+    #define KEY_HELP_F7 KEY_HELP_VOX
+#endif
+
+static const key_help_entry_t gKeyHelpK1[15] FW_ASSET =
+{
+    { KEY_HELP_FM,    KEY_HELP_FM    }, // 0
+    { "BAND",         "BAND"         }, // 1
+    { "VFO A/B",      "VFO A/B"      }, // 2
+    { "VFO/MEM",      "VFO/MEM"      }, // 3
+    { "FREQ COPY",    "FREQ COPY"    }, // 4
+    { "RANGE/LIST",   KEY_HELP_K1_F5 }, // 5
+    { "POWER",        "POWER"        }, // 6
+    { KEY_HELP_VOX,   KEY_HELP_F7    }, // 7
+    { "REVERSE",      "BL DEMAND"    }, // 8
+    { "CALL",         "BACKLIGHT"    }, // 9
+    { "SCAN",         "CSS SEARCH"   }, // *
+    { "F MODE",       "KEY LOCK"     }, // #
+    { "VFO A/B",      "VFO A/B"      }, // dedicated A/B
+    { "VFO/MEM",      "VFO/MEM"      }, // dedicated V/M
+    { "BAND/COPY",    "BAND/COPY"    }  // dedicated BAND
+};
+
+static const key_help_entry_t gKeyHelpK10[15] FW_ASSET =
+{
+    { KEY_HELP_FM,       KEY_HELP_FM       }, // 0
+    { "SQL +1",          "MONITOR"         }, // 1
+    { "MSG N/A",         KEY_HELP_VOX      }, // 2
+    { "MODE",            "REVERSE"         }, // 3
+    { "FREQ COPY",       "FREQ COPY"       }, // 4
+    { "CSS SEARCH",      "RANGE/LIST"      }, // 5
+    { KEY_HELP_WEATHER,  KEY_HELP_WEATHER  }, // 6
+    { "POWER",           KEY_HELP_F7       }, // 7
+    { KEY_HELP_SPECTRUM, "BL DEMAND"       }, // 8
+    { "CALL",            "BACKLIGHT"       }, // 9
+    { "SCAN",            "CSS SEARCH"      }, // *
+    { "F MODE",          "KEY LOCK"        }, // #
+    { "VFO A/B",         "VFO A/B"         }, // dedicated A/B
+    { "VFO/MEM",         "VFO/MEM"         }, // dedicated V/M
+    { "BAND/COPY",       "BAND/COPY"       }  // dedicated BAND
+};
+
+_Static_assert(ARRAY_SIZE(gKeyHelpK1) == ARRAY_SIZE(gKeyHelpK10),
+               "one help entry per key and profile");
+
+#undef KEY_HELP_FM
+#undef KEY_HELP_VOX
+#undef KEY_HELP_K1_F5
+#undef KEY_HELP_WEATHER
+#undef KEY_HELP_SPECTRUM
+#undef KEY_HELP_F7
+
 const char* gSubMenu_NA = "N/A";
 
 const char gSubMenu_RXMode[][16] FW_ASSET =
@@ -516,7 +612,7 @@ static const uint8_t CatKeys[]    = {
 #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
     MENU_SET_KEY,
 #endif
-    MENU_SET_PTT, MENU_1_CALL,
+    MENU_SET_PTT, MENU_1_CALL, MENU_KEYMAP, MENU_KEYHELP,
 };
 static const uint8_t CatPower[]   = {
     MENU_SAVE, MENU_BAT_TXT,
@@ -814,6 +910,70 @@ static void UI_MENU_DrawFixedCapsule(const char *text, uint8_t cap_left,
     }
 }
 
+static void UI_MENU_DrawKeyHelp(uint8_t page)
+{
+    const key_help_entry_t *table = gK10KeypadMap == K10_KEYPAD_MAP_K10
+                                  ? gKeyHelpK10 : gKeyHelpK1;
+    char capsule[8];
+    char action[sizeof(gKeyHelpK1[0].long_action)];
+
+    for (uint8_t slot = 0; slot < 3u; slot++)
+    {
+        const uint8_t key = (uint8_t)(page * 3u + slot);
+        const uint8_t first_line = (uint8_t)(1u + slot * 2u);
+        const bool dedicated = key >= 12u;
+        const uint8_t capsule_w = dedicated ? 31u : 23u;
+        const uint8_t action_x = dedicated ? 84u : 76u;
+
+        if (key < 10u)
+        {
+            strcpy(capsule, "LNG 0");
+            capsule[4] = (char)('0' + key);
+        }
+        else if (key == 10u)
+            strcpy(capsule, "LNG *");
+        else if (key == 11u)
+            strcpy(capsule, "SHT #");
+        else if (key == 12u)
+            strcpy(capsule, "SHT A/B");
+        else if (key == 13u)
+            strcpy(capsule, "SHT V/M");
+        else
+            strcpy(capsule, "SHT BND");
+
+        UI_MENU_DrawFixedCapsule(capsule, 50u, capsule_w,
+                                 (uint8_t)(first_line * 8u + 1u));
+        FW_ASSETS_ReadStr(action, table[key].long_action,
+                          sizeof(table[key].long_action));
+        GUI_DisplaySmallest(action, action_x,
+                            (uint8_t)(first_line * 8u + 1u), false, true);
+
+        if (key < 10u)
+        {
+            strcpy(capsule, "F + 0");
+            capsule[4] = (char)('0' + key);
+        }
+        else if (key == 10u)
+            strcpy(capsule, "F + *");
+        else if (key == 11u)
+            strcpy(capsule, "LNG #");
+        else if (key == 12u)
+            strcpy(capsule, "LNG A/B");
+        else if (key == 13u)
+            strcpy(capsule, "LNG V/M");
+        else
+            strcpy(capsule, "LNG BND");
+
+        UI_MENU_DrawFixedCapsule(capsule, 50u, capsule_w,
+                                 (uint8_t)((first_line + 1u) * 8u + 1u));
+        FW_ASSETS_ReadStr(action, table[key].f_action,
+                          sizeof(table[key].f_action));
+        GUI_DisplaySmallest(action, action_x,
+                            (uint8_t)((first_line + 1u) * 8u + 1u),
+                            false, true);
+    }
+}
+
 static void UI_MENU_DrawScanMixSummary(const uint8_t area_x1,
                                        const uint8_t area_x2)
 {
@@ -915,7 +1075,8 @@ static const char *UI_MENU_Name(uint8_t index, char *buffer)
  * navigation, so SysInf automatically follows its optional pages. */
 static bool UI_MENU_FormatPageIndicator(char *buffer, int menu)
 {
-    if (!gIsInSubMenu || (menu != MENU_GPS_INF && menu != MENU_VOL))
+    if (!gIsInSubMenu ||
+        (menu != MENU_GPS_INF && menu != MENU_VOL && menu != MENU_KEYHELP))
         return false;
 
     int32_t minimum;
@@ -1082,6 +1243,16 @@ void UI_DisplayMenu(void)
 
     switch (m)
     {
+        case MENU_KEYHELP:
+            UI_MENU_DrawKeyHelp(gIsInSubMenu
+                              ? (uint8_t)gSubMenuSelection : 0u);
+            already_printed = true;
+            break;
+
+        case MENU_KEYMAP:
+            FW_ASSETS_STRCPY(String, gSubMenu_KEYMAP, gSubMenuSelection);
+            break;
+
         case MENU_SQL:
             sprintf(String, "%d", gSubMenuSelection);
             break;

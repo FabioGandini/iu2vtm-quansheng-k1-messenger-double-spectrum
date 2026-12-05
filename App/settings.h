@@ -376,4 +376,12 @@ void SETTINGS_K10SaveRgb(uint8_t red, uint8_t green, uint8_t blue);
 #define K10_GPS_ADDR          0x00A186u
 #define K10_GPS_MAGIC         0x5Bu   // 0x5A records (GPS on by default) are reset to off
 
+// UV-K10 Pro keypad mapping profile.  Kept outside gEeprom so the overlay
+// ABI/layout remains unchanged.  Unknown/erased values fall back to K1.
+#define K10_KEYPAD_MAP_ADDR 0x00A18Au
+#define K10_KEYPAD_MAP_K1   0u
+#define K10_KEYPAD_MAP_K10  1u
+extern uint8_t gK10KeypadMap;
+void SETTINGS_K10SaveKeypadMap(void);
+
 #endif
