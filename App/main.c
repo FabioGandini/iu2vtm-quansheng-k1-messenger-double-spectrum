@@ -68,7 +68,8 @@
     #include "driver/uart.h"
 #endif
 #ifdef ENABLE_USB
-#include "driver/vcp.h"
+    #include "app/uart.h"
+    #include "driver/vcp.h"
 #endif
 #include "helper/battery.h"
 #include "helper/boot.h"
@@ -134,6 +135,22 @@ void Main(void)
 #endif
 #ifdef ENABLE_USB
     VCP_Init();
+#endif
+
+#if defined(ENABLE_USB) && defined(ENABLE_FEAT_F4HWN_FW_ASSETS)
+    /* A freshly flashed firmware has no matching assets yet.  UV Studio sends
+     * them over VCP immediately after the DFU reboot, but the normal command
+     * service only starts once all radio initialisation has completed.  Give
+     * the installer an early service window so a reset or a slow peripheral
+     * cannot make the host time out before the main loop is reached. */
+    if (!FW_ASSETS_IsValid())
+    {
+        for (uint32_t waitMs = 0; waitMs < 30000u && !FW_ASSETS_IsValid(); waitMs++)
+        {
+            UART_ServiceCommands();
+            SYSTEM_DelayMs(1);
+        }
+    }
 #endif
 
     // Not implementing authentic device checks
