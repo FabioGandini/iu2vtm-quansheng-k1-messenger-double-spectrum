@@ -73,6 +73,11 @@ _Static_assert(ARRAY_SIZE(MenuListId) == ARRAY_SIZE(MenuListName), "menu list ta
 
 const uint8_t FIRST_HIDDEN_MENU_ITEM = MENU_F_LOCK;
 
+static const char gBatCalLabel[][4] FW_ASSET =
+{
+    "CAL"
+};
+
 static const char gRgbLabels[][6] FW_ASSET =
 {
     "RED",
@@ -1846,8 +1851,10 @@ void UI_DisplayMenu(void)
 
         case MENU_BATCAL:
         {
+            char label[sizeof(gBatCalLabel[0])];
             const uint16_t vol = (uint32_t)gBatteryVoltageAverage * gBatteryCalibration[3] / gSubMenuSelection;
-            sprintf(String, "%u.%02uV\n%u", vol / 100, vol % 100, gSubMenuSelection);
+            FW_ASSETS_STRCPY(label, gBatCalLabel, 0);
+            sprintf(String, "%u.%02uV\n%s %u", vol / 100, vol % 100, label, gSubMenuSelection);
             break;
         }
 
