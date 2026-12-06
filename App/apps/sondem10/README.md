@@ -45,7 +45,7 @@ samples per chip. The decoder DPLL tracks this small difference.
 | `3` / `F`+`3` | Cycle attenuation forward / backward |
 | `4` | Restore the VFO frequency |
 | `5` | Decode beep on/off, saved |
-| `MENU` | Open GeoNav (bearing, distance from the APRS position) once a position is decoded; its `EXIT` comes back here with the last frame |
+| `MENU` | Open GeoNav (bearing and distance from the live GPS position, or the APRS fallback) once a position is decoded; its `EXIT` comes back here with the last frame |
 | `EXIT` | Quit |
 
 ## Supported frame

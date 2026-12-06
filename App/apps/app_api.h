@@ -56,7 +56,8 @@
  *      (deferred update of the current VFO)
  *   4  mr: memory-channel query, scan-list name and deferred selection;
  *      tx_power (the PA setting of the app's own transmissions);
- *      gps_position: fresh position supplied by a connected K5Viewer host */
+ *      gps_position: fresh onboard UV-K10 Pro GNSS position, with a connected
+ *      K5Viewer host as fallback */
 #define APP_ABI_MAJOR  1u
 #define APP_API_LEVEL  4u
 
@@ -75,7 +76,7 @@
 #define APP_API_ASSETS 2u
 /* Minimum API level for the memory-channel service. */
 #define APP_API_MEMORY 4u
-/* Minimum API level for the live K5Viewer GPS service. */
+/* Minimum API level for the live GPS service. */
 #define APP_API_GPS    4u
 
 /* KEY codes mirrored from driver/keyboard.h (enum KEY_Code_e). Kept in sync by

@@ -1,7 +1,7 @@
 # APRS Edit
 
 APRS Edit is the companion profile editor for APRS TX. It edits the source
-callsign, SSID, position, digipeater path, APRS symbol and comment without
+callsign, SSID, fallback position, digipeater path, APRS symbol and comment without
 duplicating the transmitter, AX.25 encoder or AFSK generator.
 
 The profile is a versioned 117-byte block. Its comment field holds up to 89 printable
@@ -47,6 +47,9 @@ updated profile.
 - `SSID`: number keys set 0-9; `UP`/`DOWN` covers the complete 0-15 range.
 - `LATITUDE` / `LONGITUDE`: number keys replace and advance, `UP`/`DOWN` moves the digit
   cursor, and `*` toggles N/S or E/W. Invalid coordinates cannot be validated.
+  These fields are the persistent fallback used when neither the onboard
+  UV-K10 Pro GNSS nor K5Viewer supplies a recent live fix; they are never
+  overwritten automatically by GPS reception.
 - `PATH`: `UP`/`DOWN` selects `DIRECT`, `WIDE1-1`, `WIDE1-1,WIDE2-1` or
   `ARISS` (the ISS digipeater, 145.825 MHz). APRS Edit 1.2 and APRS TX 1.7 share
   the `APC7` profile marker: paired with an older APRS TX it shows

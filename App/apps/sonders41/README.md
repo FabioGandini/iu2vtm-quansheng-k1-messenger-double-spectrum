@@ -99,7 +99,7 @@ version 0.7).
 | `4` | Restore the VFO frequency |
 | `5` | Decode beep on/off, saved |
 | `7` | Show the position as a QR code in QR Map (Google Maps, Apple Maps, `geo:`, OpenStreetMap or text; the serial beside it) once a position is decoded; its `EXIT` starts this app again, with an empty screen |
-| `MENU` | Open GeoNav (bearing, distance from the APRS position) once a position is decoded; its `EXIT` comes back here with the last frame |
+| `MENU` | Open GeoNav (bearing and distance from the live GPS position, or the APRS fallback) once a position is decoded; its `EXIT` comes back here with the last frame |
 | `EXIT` | Quit |
 
 ## Supported frame

@@ -31,6 +31,7 @@
 #include "ui/helper.h"
 #include "ui/ui.h"
 #include "misc.h"
+#include "scheduler.h"
 #include "driver/py25q16.h"
 #include "settings.h"
 
@@ -41,6 +42,8 @@
 #define GPS_POWER_PIN    BK4819_K10_GPS_EN
 #define GPS_DMA_CHANNEL  LL_DMA_CHANNEL_2   // free on the K10: ENABLE_UART is off
 #define GPS_BAUD_SWITCH  4u                 // 2 s without a valid sentence: try the next rate
+#define GPS_FIX_MAX_AGE_10MS 300u            // RMC is normally emitted once per second
+#define GPS_FIX_WAIT_10MS    120u            // one RMC period, plus the sentence time
 
 /* Auto-baud like the stock firmware (FUN_0801a7c0, table at 0x0801DF54 =
  * 115200, 9600, 38400), the ATGM336H factory rate (9600) first. */
@@ -48,6 +51,9 @@ static const uint32_t gpsBauds[] = { 9600u, 115200u, 38400u };
 #define GPS_ABSENT_500MS (GPS_BAUD_SWITCH * (uint8_t)ARRAY_SIZE(gpsBauds))  // every rate tried: "NO GPS"
 static uint8_t gpsBaudIdx;
 static bool    gpsConfigured;               // sentence filter sent at the current rate
+static uint32_t gpsFixUpdated10ms;           // last valid RMC position
+static uint32_t gpsLastPoll10ms;              // detects an untrustworthy DMA backlog
+static uint32_t gpsRmcSequence;               // every checksum-valid RMC, fix or no fix
 enum { GPS_PRESENCE_UNKNOWN = 0, GPS_PRESENCE_PRESENT, GPS_PRESENCE_ABSENT };
 static uint8_t gpsPresence;
 static bool    gpsProbeOnly;                 // detection while the saved setting is OFF
@@ -175,6 +181,7 @@ static void GPS_ResetData(void)
     gGps.tz      = tz;
     gGps.dst     = dst;
     gGps.state   = en ? GPS_STATE_WAIT : GPS_STATE_OFF;
+    gpsFixUpdated10ms = 0;
     gpsSilence500ms = 0;
 }
 
@@ -347,9 +354,11 @@ static void GPS_ParseLine(void)
             gGps.lat   = GPS_Coord(la, *ns);
             gGps.lon   = GPS_Coord(lo, *ew);
             gGps.state = GPS_STATE_FIX;
+            gpsFixUpdated10ms = SCHEDULER_GetTick10ms();
         } else {
             gGps.state = GPS_STATE_SEARCH;
         }
+        gpsRmcSequence++;
     } else if (strncmp(type, "GGA", 3) == 0) {
         uint8_t n = 0;
         f = GPS_Field(7);   // satellites in use
@@ -370,14 +379,20 @@ static void GPS_ParseLine(void)
     }
 }
 
+static uint16_t GPS_DmaWritePos(void)
+{
+    /* NDTR counts down to 0 and reloads: a read of 0 maps to index 0. */
+    return (uint16_t)((sizeof(gpsDma) -
+                       LL_DMA_GetDataLength(DMA1, GPS_DMA_CHANNEL)) % sizeof(gpsDma));
+}
+
 void GPS_Poll(void)
 {
     if (!gGps.enabled && !gpsProbeOnly)
         return;
 
-    // NDTR counts down to 0 and reloads: a read of 0 must map to index 0,
-    // or the loop below would never meet writePos (512) and hang the radio.
-    const uint16_t writePos = (uint16_t)((sizeof(gpsDma) - LL_DMA_GetDataLength(DMA1, GPS_DMA_CHANNEL)) % sizeof(gpsDma));
+    gpsLastPoll10ms = SCHEDULER_GetTick10ms();
+    const uint16_t writePos = GPS_DmaWritePos();
     while (gpsReadPos != writePos) {
         const char c = (char)gpsDma[gpsReadPos];
 #ifdef ENABLE_FEAT_K10_GPS_DEBUG
@@ -405,11 +420,76 @@ void GPS_Poll(void)
     }
 }
 
+static bool GPS_FixIsRecent(void)
+{
+    return gGps.state == GPS_STATE_FIX &&
+           SCHEDULER_GetTick10ms() - gpsFixUpdated10ms <= GPS_FIX_MAX_AGE_10MS;
+}
+
+bool GPS_GetPosition(int32_t *lat, int32_t *lon)
+{
+    /* No module (K10 Basic) or one gone silent: the receiver is stopped or
+     * mute, so waiting for an RMC would only cost 1.2 s per request. */
+    if (lat == NULL || lon == NULL || !gGps.enabled ||
+        gpsPresence == GPS_PRESENCE_ABSENT || gGps.state == GPS_STATE_ABSENT)
+        return false;
+
+    /* An overlay that asks rarely (the APRS TX beacon timer) leaves the
+     * 512-byte DMA ring unread for minutes. Its contents have no arrival
+     * timestamp: if the receiver went silent, parsing its last old RMC now
+     * would make that position look fresh. Drop an untrustworthy backlog and
+     * accept only an RMC received after this request. */
+    const uint32_t now = SCHEDULER_GetTick10ms();
+    const bool staleBacklog = now - gpsLastPoll10ms > GPS_FIX_MAX_AGE_10MS;
+    uint32_t rmcSequence = gpsRmcSequence;
+
+    if (staleBacklog) {
+        /* Wait below even while the module is undetected (an overlay took the
+         * foreground before its first valid sentence, and the probe concludes
+         * only in the main loop): a request that comes rarely would otherwise
+         * drop the backlog every time and never recognise the module. */
+        gpsReadPos = GPS_DmaWritePos();
+        gpsLineLen = 0;
+    } else {
+        GPS_Poll();
+        if (GPS_FixIsRecent()) {
+            *lat = gGps.lat;
+            *lon = gGps.lon;
+            return true;
+        }
+        /* A current no-fix RMC is authoritative, and a module still undetected
+         * (WAIT) is not worth waiting for. Waiting is useful only when the
+         * previous fix merely aged while the stream stayed between RMCs. */
+        if (gGps.state != GPS_STATE_FIX)
+            return false;
+        rmcSequence = gpsRmcSequence;
+    }
+
+    const uint32_t start = SCHEDULER_GetTick10ms();
+    while (gpsRmcSequence == rmcSequence &&
+           SCHEDULER_GetTick10ms() - start < GPS_FIX_WAIT_10MS)
+        GPS_Poll();
+
+    /* No new RMC for a whole period: the old fix is lost and the next call
+     * must not spend another 1.2 s waiting for the same silent receiver. */
+    if (gpsRmcSequence == rmcSequence) {
+        if (gGps.state == GPS_STATE_FIX)
+            gGps.state = GPS_STATE_SEARCH;
+        return false;
+    }
+    if (!GPS_FixIsRecent())
+        return false;
+
+    *lat = gGps.lat;
+    *lon = gGps.lon;
+    return true;
+}
+
 uint8_t GPS_StatusIcon(void)
 {
     if (!gGps.enabled || gpsPresence != GPS_PRESENCE_PRESENT)
         return GPS_ICON_NONE;
-    if (gGps.state == GPS_STATE_FIX)
+    if (GPS_FixIsRecent())
         return GPS_ICON_FIX;
     return GPS_ICON_NO_FIX;
 }

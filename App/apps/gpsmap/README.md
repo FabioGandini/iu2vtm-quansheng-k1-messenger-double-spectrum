@@ -11,8 +11,10 @@ to open the App Index, then select GPS Map. `EXIT` closes it.
 `1` zooms in and `3` zooms out through the five native levels (10 m, 20 m,
 50 m, 100 m and 250 m per pixel); `*` cycles forwards and `F` then `*`
 cycles backwards. `2` / `4` / `6` / `8` scroll continuously by two pixels,
-including across tile boundaries. `5` centres precisely on
-`46.03107, 0.19801`, clamped to the stored area.
+including across tile boundaries. `5` centres on the live position (the
+onboard UV-K10 Pro GNSS first, then K5Viewer), clamped
+to the stored area. Without a recent live fix it centres on the home point
+stored in the map package.
 The map remains visible under the status HUD: `GPSMap` is shown at the left,
 the active zoom in a capsule, and the standard battery indicator at the right.
 

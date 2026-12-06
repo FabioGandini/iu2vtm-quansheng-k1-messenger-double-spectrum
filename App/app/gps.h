@@ -64,6 +64,13 @@ void GPS_SaveSettings(void);
 void GPS_Poll(void);              // every 10 ms: drain the DMA ring, parse NMEA
 void GPS_Tick500ms(void);         // silence watchdog
 bool GPS_IsPresent(void);         // valid NMEA seen since boot (false on K10 Basic)
+/* Poll the receiver and return only a recent onboard fix, in micro-degrees.
+ * This remains reliable while an overlay owns the foreground loop and the
+ * normal 10 ms / 500 ms application slices are suspended. After a long gap it
+ * discards the untimestamped DMA backlog and waits up to one RMC period (1.2 s)
+ * for a newly received position, which also lets a module still undetected
+ * be recognised by an overlay that asks rarely. */
+bool GPS_GetPosition(int32_t *lat, int32_t *lon);
 
 // Status bar marker: none (GNSS off), filled (fix), or outline (no fix).
 enum { GPS_ICON_NONE = 0, GPS_ICON_FIX, GPS_ICON_NO_FIX };

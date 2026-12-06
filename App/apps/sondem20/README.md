@@ -45,7 +45,7 @@ Keys (UV-K5 and UV-K1):
 | 3 / `F`+3 | Cycle front-end attenuator forward / backward (0 / 6 / 15 / 27 dB / BYP / BYP+) |
 | 4 | Back to the VFO frequency |
 | 5 | Decode beep on/off, saved |
-| MENU | Open GeoNav (bearing, distance from the APRS position) once a position is decoded; its `EXIT` comes back here with the last frame |
+| MENU | Open GeoNav (bearing and distance from the live GPS position, or the APRS fallback) once a position is decoded; its `EXIT` comes back here with the last frame |
 | EXIT | Quit (the VFO is untouched; the offset is saved and applied again at the next launch) |
 
 `F` is a latched modifier: press and release `F`, then press the number key;
