@@ -783,6 +783,32 @@ static uint8_t log2_approx(unsigned int value) {
 
 #ifdef ENABLE_AUDIO_BAR
 
+#ifdef ENABLE_VOX
+void UI_DisplayVoxDebug(void)
+{
+    if (!gSetting_mic_bar || !gEeprom.VOX_SWITCH || gRxIdleMode ||
+        gScreenToDisplay != DISPLAY_MAIN)
+        return;
+
+    uint16_t amplitude;
+    char text[24];
+#ifdef ENABLE_FEAT_F4HWN
+    const unsigned int line = isMainOnly() ? 5u : 3u;
+#else
+    const unsigned int line = 3u;
+#endif
+
+    BK4819_GetVoxAmp(&amplitude);
+    sprintf(text, "V%u/%u L%uN%uC%uX%u", amplitude, APP_GetVoxTriggerThreshold(),
+            g_VOX_Lost, gVOX_NoiseDetected, SerialConfigInProgress(),
+            gScanStateDir != SCAN_OFF);
+
+    memset(gFrameBuffer[line], 0, LCD_WIDTH);
+    UI_PrintStringSmallNormal(text, 2, 0, line);
+    ST7565_BlitLine(line);
+}
+#endif
+
 void UI_DisplayAudioBar(void)
 {
     if (gSetting_mic_bar)

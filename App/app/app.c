@@ -99,10 +99,18 @@ static bool flagSaveChannel;
 enum {
     VOX_ATTACK_COUNTDOWN_10MS = 50 / 10,
     VOX_USER_INPUT_BLANK_COUNTDOWN_10MS = 800 / 10,
+    VOX_NOISE_LOW_SAMPLE_COUNT = 8,
+    VOX_NOISE_MARGIN_STEP = 15,
 };
 
 static bool     gVoxAttackPending;
 static uint8_t  gVoxAttackCountdown_10ms;
+static bool     gVoxNoiseLearning;
+static uint16_t gVoxNoiseLastTick;
+static uint16_t gVoxNoiseFloor;
+static uint16_t gVoxTriggerThreshold;
+static uint16_t gVoxReleaseThreshold;
+static uint16_t gVoxNoiseLowSamples[VOX_NOISE_LOW_SAMPLE_COUNT];
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_SLEEP
@@ -1354,6 +1362,91 @@ void APP_HandleEndTransmission(void) {
 }
 
 #ifdef ENABLE_VOX
+static void VoxUpdateThresholds(void)
+{
+    uint8_t level = gEeprom.VOX_LEVEL;
+    if (level >= 10)
+        level = 9;
+
+    uint16_t trigger = gEeprom.VOX1_THRESHOLD;
+    uint16_t release = gEeprom.VOX0_THRESHOLD;
+
+    if (gVoxNoiseFloor > 0) {
+        const uint16_t margin = (uint16_t)(level + 1u) * VOX_NOISE_MARGIN_STEP;
+        const uint16_t adaptiveTrigger = gVoxNoiseFloor + margin;
+        const uint16_t adaptiveRelease = gVoxNoiseFloor + (margin / 2u);
+
+        if (trigger < adaptiveTrigger)
+            trigger = adaptiveTrigger;
+        if (release < adaptiveRelease)
+            release = adaptiveRelease;
+    }
+
+    if (release >= trigger)
+        release = trigger > 0 ? trigger - 1u : 0u;
+
+    gVoxTriggerThreshold = trigger;
+    gVoxReleaseThreshold = release;
+}
+
+uint16_t APP_GetVoxTriggerThreshold(void)
+{
+    return gVoxTriggerThreshold > 0 ? gVoxTriggerThreshold : gEeprom.VOX1_THRESHOLD;
+}
+
+static void VoxNoiseLearningStart(void)
+{
+    for (uint8_t i = 0; i < VOX_NOISE_LOW_SAMPLE_COUNT; i++)
+        gVoxNoiseLowSamples[i] = UINT16_MAX;
+
+    gVoxNoiseLastTick = (uint16_t)(gUiTick10ms - 1u);
+    gVoxNoiseLearning = true;
+}
+
+static void VoxNoiseLearningSample(void)
+{
+    if (gVoxNoiseLastTick == gUiTick10ms || gRxIdleMode ||
+        gCurrentFunction == FUNCTION_TRANSMIT || FUNCTION_IsRx())
+        return;
+
+    gVoxNoiseLastTick = gUiTick10ms;
+
+    uint16_t amplitude;
+    BK4819_GetVoxAmp(&amplitude);
+    if (amplitude == 0)
+        return;
+
+    for (uint8_t i = 0; i < VOX_NOISE_LOW_SAMPLE_COUNT; i++) {
+        if (amplitude < gVoxNoiseLowSamples[i]) {
+            for (uint8_t j = VOX_NOISE_LOW_SAMPLE_COUNT - 1u; j > i; j--)
+                gVoxNoiseLowSamples[j] = gVoxNoiseLowSamples[j - 1u];
+            gVoxNoiseLowSamples[i] = amplitude;
+            break;
+        }
+    }
+}
+
+static void VoxNoiseLearningFinish(void)
+{
+    if (!gVoxNoiseLearning)
+        return;
+
+    uint32_t sum = 0;
+    uint8_t count = 0;
+    for (uint8_t i = 0; i < VOX_NOISE_LOW_SAMPLE_COUNT; i++) {
+        if (gVoxNoiseLowSamples[i] != UINT16_MAX) {
+            sum += gVoxNoiseLowSamples[i];
+            count++;
+        }
+    }
+
+    if (count > 0)
+        gVoxNoiseFloor = (uint16_t)(sum / count);
+
+    gVoxNoiseLearning = false;
+    VoxUpdateThresholds();
+}
+
 static void VoxResetDetector(void)
 {
     g_VOX_Lost = false;
@@ -1368,6 +1461,7 @@ static void VoxSuspendForUserInput(void)
         gCurrentFunction == FUNCTION_TRANSMIT && !gPttIsPressed;
 
     gVoxResumeCountdown = VOX_USER_INPUT_BLANK_COUNTDOWN_10MS;
+    gVoxNoiseLearning = false;
     VoxResetDetector();
     gVOX_NoiseDetected = false;
     gVoxStopCountdown_10ms = 0;
@@ -1403,12 +1497,17 @@ static void HandleVox(void)
     }
 
     if (gVoxResumeCountdown > 0) {
+        if (!gVoxNoiseLearning)
+            VoxNoiseLearningStart();
+        VoxNoiseLearningSample();
         VoxResetDetector();
     }
     else if (gRxIdleMode) {
         VoxResetDetector();
     }
     else {
+        VoxNoiseLearningFinish();
+
         if (gVoxPauseCountdown > 0)
             return;
 
@@ -1418,8 +1517,19 @@ static void HandleVox(void)
         uint16_t amplitude;
         BK4819_GetVoxAmp(&amplitude);
 
+        // Follow a quieter environment quickly, but only while no possible
+        // speech event is pending. A louder floor is learned on the next
+        // normal VOX arming period instead of chasing the user's voice.
+        if (amplitude > 0 && !gVoxAttackPending && !g_VOX_Lost) {
+            if (gVoxNoiseFloor == 0)
+                gVoxNoiseFloor = amplitude;
+            else if (amplitude < gVoxNoiseFloor)
+                gVoxNoiseFloor = (uint16_t)((3u * gVoxNoiseFloor + amplitude + 2u) / 4u);
+        }
+        VoxUpdateThresholds();
+
         if (!g_VOX_Lost) {
-            if (amplitude > gEeprom.VOX1_THRESHOLD) {
+            if (amplitude > gVoxTriggerThreshold) {
                 if (!gVoxAttackPending) {
                     gVoxAttackPending = true;
                     gVoxAttackCountdown_10ms = VOX_ATTACK_COUNTDOWN_10MS;
@@ -1434,7 +1544,7 @@ static void HandleVox(void)
                 gVoxAttackCountdown_10ms = 0;
             }
         }
-        else if (amplitude < gEeprom.VOX0_THRESHOLD) {
+        else if (amplitude < gVoxReleaseThreshold) {
             g_VOX_Lost = false;
         }
     }
@@ -2009,6 +2119,13 @@ void APP_TimeSlice10ms(void)
             UI_DisplayAudioBar();
 #endif
     }
+
+#if defined(ENABLE_VOX) && defined(ENABLE_AUDIO_BAR)
+    // Temporary VOX diagnostic; uncomment to replace MicBar while testing.
+    // if (gSetting_mic_bar && gEeprom.VOX_SWITCH &&
+    //     (gUiTick10ms % (150 / 10)) == 0)
+    //     UI_DisplayVoxDebug();
+#endif
 
 #ifdef ENABLE_FEAT_F4HWN_AUDIO_SCOPE
     if (gSetting_mic_bar && (gUiTick10ms % (20 / 10)) == 0) // once every 20ms
@@ -2783,11 +2900,29 @@ static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 
     if (gCurrentFunction == FUNCTION_TRANSMIT) {
 #ifdef ENABLE_VOX
+        // On the K10 keypad map the built-in VOX shortcut is F+2, not the K1
+        // long-7 action. Preserve that two-key sequence while a VOX-started
+        // TX would normally consume both keys as DTMF input.
+        if (gEeprom.VOX_SWITCH && gK10KeypadMap == K10_KEYPAD_MAP_K10) {
+            if (Key == KEY_F) {
+                GENERIC_Key_F(bKeyPressed, bKeyHeld);
+                goto Skip;
+            }
+
+            if (gWasFKeyPressed && Key == KEY_2) {
+                if (!bKeyPressed && !bKeyHeld) {
+                    HideFKeyIcon();
+                    ACTION_Vox();
+                }
+                goto Skip;
+            }
+        }
+
         // A VOX-started TX must always remain cancellable from the same long
         // key action. The normal TX key path below consumes action keys as
         // DTMF/1750 input and would otherwise never reach ACTION_Handle().
         const bool voxOffLongPress = bKeyHeld && gEeprom.VOX_SWITCH &&
-            (Key == KEY_7 ||
+            ((gK10KeypadMap == K10_KEYPAD_MAP_K1 && Key == KEY_7) ||
              (Key == KEY_SIDE1 && gEeprom.KEY_1_LONG_PRESS_ACTION == ACTION_OPT_VOX) ||
              (Key == KEY_SIDE2 && gEeprom.KEY_2_LONG_PRESS_ACTION == ACTION_OPT_VOX) ||
              (Key == KEY_K10_SIDE3 && gK10Key3LongAction == ACTION_OPT_VOX) ||
