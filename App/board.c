@@ -217,6 +217,12 @@ void BOARD_ADC_GetBatteryInfo(uint16_t *pVoltage, uint16_t *pCurrent)
 void BOARD_Init(void)
 {
     BOARD_GPIO_Init();
+#ifdef K10_KNOB_POWER_SWITCH
+    /* Stock order (FUN_080189a8 -> FUN_080196b8): the knob is checked and its
+     * interrupt armed right after the GPIOs, before anything talks to the
+     * switched-rail devices.  Knob off: STOP mode, this does not return. */
+    K10_KnobInit();
+#endif
     /* Blank and initialise the LCD as soon as its GPIOs are available. */
     ST7565_Init();
     BACKLIGHT_InitHardware();

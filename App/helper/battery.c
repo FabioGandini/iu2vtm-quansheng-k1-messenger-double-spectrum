@@ -27,7 +27,9 @@
 #include "ui/battery.h"
 #include "ui/menu.h"
 #include "ui/ui.h"
+#include "driver/bk4819.h"
 #include "driver/system.h"
+#include "driver/systick.h"
 #include "py32f0xx.h"
 #include "py32f071_ll_gpio.h"
 #include "py32f071_ll_exti.h"
@@ -35,18 +37,95 @@
 #include "py32f071_ll_cortex.h"
 
 #ifdef K10_KNOB_POWER_SWITCH
-// UV-K10 Pro: the volume-knob switch only cuts the switched rail (LCD, BK4829,
-// audio). The MCU stays powered from the pack (plus a backup capacitor), and
-// the PB0 divider measures the switched rail, so it reads about 0 V with the
-// knob off. Shut everything down, then sleep in STOP mode like the stock
-// firmware (FUN_08018864): PB7 is the stock knob sense (high = knob on), its
-// rising edge wakes the MCU, which resets so the bootloader runs again.
-// There is no PTT escape while off: the stock bootloader itself checks PB7 at
-// every reset (FUN_08000afc) and sleeps in STOP (FUN_080006ac) until the knob
-// is on. DFU is only entered by turning the knob on with PTT held.
+// UV-K10 Pro power switch, as in the stock firmware.
+//
+// The volume-knob switch only cuts the switched rail (buck and 3.3 V LDO: LCD,
+// BK4829, audio). The MCU stays powered from the pack through its own LDO, so
+// "off" is a STOP-mode sleep, exactly as in the stock firmware:
+// - boot (stock FUN_080196b8): PB7, the knob sense, is an input with
+//   pull-down; low = knob off, sleep at once. Otherwise EXTI line 7 (port B,
+//   falling edge) is armed with the highest priority;
+// - knob turned off (stock FUN_0801aad8, EXTI4_15): PB7 is read 7 times,
+//   500 us apart, and the power-off then runs from the interrupt itself, so
+//   no main-loop path can delay it while the switched rail collapses;
+// - power-off (stock FUN_08018864): K10_MainPowerOff(). It never returns: the
+//   knob turned on (PB7 rising) resets the MCU, and the stock bootloader
+//   checks PB7 again at every reset (FUN_08000afc, FUN_080006ac).
+// There is no PTT escape while off: DFU is entered by turning the knob on with
+// PTT held.
 
-// Fallback when PB7 does not confirm the knob is off: poll the rail as before.
-static void K10_WaitRailPolling(void)
+#define K10_KNOB_PIN              LL_GPIO_PIN_7
+#define K10_KNOB_EXTI_LINE        LL_EXTI_LINE_7
+#define K10_KNOB_DEBOUNCE_SAMPLES 7u
+#define K10_KNOB_DEBOUNCE_US      500u
+
+// Peripherals the stock power-off stops and holds in reset (FUN_08018864):
+// GPIOA, GPIOC and GPIOF (every pin back to its reset state: analog, high
+// impedance, so nothing drives or back-powers the unpowered LCD, BK4829,
+// flash or GNSS), DMA, TIM2/TIM3 (backlight), SPI2 (flash), USB (the host sees
+// the radio disconnect), DAC, ADC, TIM1 (backlight), SPI1 (LCD), USART1
+// (GNSS), TIM15 and TIM16. GPIOB and PWR keep their clocks.
+#define K10_OFF_IOPENR   (RCC_IOPENR_GPIOAEN | RCC_IOPENR_GPIOCEN | RCC_IOPENR_GPIOFEN)
+#define K10_OFF_IOPRSTR  (RCC_IOPRSTR_GPIOARST | RCC_IOPRSTR_GPIOCRST | RCC_IOPRSTR_GPIOFRST)
+#define K10_OFF_APBENR1  (RCC_APBENR1_TIM2EN | RCC_APBENR1_TIM3EN | RCC_APBENR1_SPI2EN \
+                          | RCC_APBENR1_USBEN | RCC_APBENR1_DACEN)
+#define K10_OFF_APBRSTR1 (RCC_APBRSTR1_TIM2RST | RCC_APBRSTR1_TIM3RST | RCC_APBRSTR1_SPI2RST \
+                          | RCC_APBRSTR1_USBDRST | RCC_APBRSTR1_DACRST)
+#define K10_OFF_APBENR2  (RCC_APBENR2_ADCEN | RCC_APBENR2_TIM1EN | RCC_APBENR2_SPI1EN \
+                          | RCC_APBENR2_USART1EN | RCC_APBENR2_TIM15EN | RCC_APBENR2_TIM16EN)
+#define K10_OFF_APBRSTR2 (RCC_APBRSTR2_ADCRST | RCC_APBRSTR2_TIM1RST | RCC_APBRSTR2_SPI1RST \
+                          | RCC_APBRSTR2_USART1RST | RCC_APBRSTR2_TIM15RST | RCC_APBRSTR2_TIM16RST)
+
+static bool K10_KnobIsOn(void)
+{
+    return LL_GPIO_IsInputPinSet(GPIOB, K10_KNOB_PIN) != 0u;
+}
+
+// Stock FUN_0801aad8: the knob is off once PB7 reads low 7 times, 500 us
+// apart. SYSTICK_DelayUs only polls the SysTick counter, so this also works
+// from an interrupt handler.
+static bool K10_KnobConfirmedOff(void)
+{
+    for (uint8_t sample = 0; sample < K10_KNOB_DEBOUNCE_SAMPLES; sample++)
+    {
+        if (K10_KnobIsOn())
+            return false;
+        SYSTICK_DelayUs(K10_KNOB_DEBOUNCE_US);
+    }
+    return true;
+}
+
+void K10_KnobInit(void)
+{
+    // Stock FUN_080196b8: PB7 input with pull-down, read once.
+    LL_GPIO_SetPinMode(GPIOB, K10_KNOB_PIN, LL_GPIO_MODE_INPUT);
+    LL_GPIO_SetPinPull(GPIOB, K10_KNOB_PIN, LL_GPIO_PULL_DOWN);
+    if (!K10_KnobIsOn())
+        K10_MainPowerOff();
+
+    // Knob turned off later: falling edge, EXTI4_15 interrupt, top priority.
+    // The stock bootloader leaves line 7 armed (FUN_08000afc) and only masks
+    // IRQ 7 in the NVIC before the jump (FUN_0800092c): stale flags go first.
+    LL_EXTI_SetEXTISource(LL_EXTI_CONFIG_PORTB, LL_EXTI_CONFIG_LINE7);
+    LL_EXTI_DisableEvent(K10_KNOB_EXTI_LINE);
+    LL_EXTI_DisableRisingTrig(K10_KNOB_EXTI_LINE);
+    LL_EXTI_EnableFallingTrig(K10_KNOB_EXTI_LINE);
+    LL_EXTI_ClearFlag(K10_KNOB_EXTI_LINE);
+    LL_EXTI_EnableIT(K10_KNOB_EXTI_LINE);
+    NVIC_SetPriority(EXTI4_15_IRQn, 0);
+    NVIC_ClearPendingIRQ(EXTI4_15_IRQn);
+    NVIC_EnableIRQ(EXTI4_15_IRQn);
+
+    // A knob turned off between the read above and the arming left no edge.
+    if (K10_KnobConfirmedOff())
+        K10_MainPowerOff();
+}
+
+// Knob on, but the switched rail still ramping up (quick OFF/ON: the knob-on
+// edge restarts the MCU at once). Wait for the rail, then restart so the whole
+// boot runs with the LCD, BK4829 and flash powered. Turning the knob off in
+// the meantime still powers the radio off through the PB7 interrupt.
+void K10_RestartWhenRailUp(void)
 {
     uint8_t railOnSamples = 0;
 
@@ -58,8 +137,8 @@ static void K10_WaitRailPolling(void)
         BOARD_ADC_GetBatteryInfo(&voltage, &current);
         if ((uint32_t)voltage * 760u / gBatteryCalibration[3] >= K10_MAIN_POWER_ON_VOLTAGE)
         {
-            /* Do not reboot on the first rising-edge sample: while the knob
-             * rail is ramping it briefly reports a nearly empty battery. */
+            /* Do not restart on the first sample: while the rail is ramping
+             * it briefly reports a nearly empty battery. */
             if (++railOnSamples >= 3u)
                 NVIC_SystemReset();
         }
@@ -68,79 +147,86 @@ static void K10_WaitRailPolling(void)
     }
 }
 
-// STOP mode until the knob is turned back on (PB7 rising). Wake-up uses an
-// EXTI event (WFE), not an interrupt, so no handler is needed and IRQs stay
-// masked. Never returns.
-static void K10_StopUntilKnobOn(void)
+void EXTI4_15_IRQHandler(void)
 {
+    if (!LL_EXTI_IsActiveFlag(K10_KNOB_EXTI_LINE))
+        return;
+
+    LL_EXTI_ClearFlag(K10_KNOB_EXTI_LINE);
+
+    // A bounce that ends low raises the flag again, so this runs once more.
+    if (K10_KnobConfirmedOff())
+        K10_MainPowerOff();
+}
+
+void K10_MainPowerOff(void)
+{
+    // Also runs from the EXTI interrupt: nothing may preempt it from here on,
+    // and nothing below waits for an interrupt. Nothing is saved either (the
+    // stock firmware saves nothing at this point): the flash may already be
+    // losing its supply.
     __disable_irq();
+
+    // Stock first step, while the collapsing rail still feeds the BK4829:
+    // every BK4829 GPIO output low, so GPS_EN and BT_EN drop at once.
+    BK4819_K10AllSuppliesOff();
+
+    // Stop the peripherals and hold them in reset, as the stock firmware does.
+    // The backlight PWM, the audio PA enable, the LCD, flash, BK4829 and GNSS
+    // lines and the USB pull-up all end up released.
+    RCC->IOPENR  &= ~K10_OFF_IOPENR;
+    RCC->AHBENR  &= ~RCC_AHBENR_DMAEN;
+    RCC->APBENR1 &= ~K10_OFF_APBENR1;
+    RCC->APBENR2 &= ~K10_OFF_APBENR2;
+    RCC->IOPRSTR  |= K10_OFF_IOPRSTR;
+    RCC->AHBRSTR  |= RCC_AHBRSTR_DMARST;
+    RCC->APBRSTR1 |= K10_OFF_APBRSTR1;
+    RCC->APBRSTR2 |= K10_OFF_APBRSTR2;
+
     SysTick->CTRL &= ~SysTick_CTRL_ENABLE_Msk;
 
-    // Event line 7 on port B (knob on, rising edge), no interrupt.
-    LL_EXTI_SetEXTISource(LL_EXTI_CONFIG_PORTB, LL_EXTI_CONFIG_LINE7);
-    LL_EXTI_DisableIT(LL_EXTI_LINE_7);
-    LL_EXTI_DisableFallingTrig(LL_EXTI_LINE_7);
-    LL_EXTI_EnableRisingTrig(LL_EXTI_LINE_7);
-    LL_EXTI_EnableEvent(LL_EXTI_LINE_7);
+    // Stock: every GPIOB pin becomes an input without pull (LCD CS, keypad,
+    // I2C, BLE UART and backlight lines). PB7 keeps its pull-down, so it
+    // cannot float while asleep.
+    for (uint32_t pin = LL_GPIO_PIN_0; pin <= LL_GPIO_PIN_15; pin <<= 1)
+    {
+        if (pin == K10_KNOB_PIN)
+            continue;
+        LL_GPIO_SetPinMode(GPIOB, pin, LL_GPIO_MODE_INPUT);
+        LL_GPIO_SetPinPull(GPIOB, pin, LL_GPIO_PULL_NO);
+    }
+    LL_GPIO_SetPinMode(GPIOB, K10_KNOB_PIN, LL_GPIO_MODE_INPUT);
+    LL_GPIO_SetPinPull(GPIOB, K10_KNOB_PIN, LL_GPIO_PULL_DOWN);
 
-    // Same regulator setup as the stock firmware: VOS scale 4 (0.8 V) and the
-    // low-power regulator while in STOP.
+    // Wake-up source: EXTI line 7 on port B, rising edge (knob on), as an
+    // event, not an interrupt: no handler runs and IRQs stay masked.
+    LL_EXTI_SetEXTISource(LL_EXTI_CONFIG_PORTB, LL_EXTI_CONFIG_LINE7);
+    LL_EXTI_DisableIT(K10_KNOB_EXTI_LINE);
+    LL_EXTI_DisableFallingTrig(K10_KNOB_EXTI_LINE);
+    LL_EXTI_EnableRisingTrig(K10_KNOB_EXTI_LINE);
+    LL_EXTI_EnableEvent(K10_KNOB_EXTI_LINE);
+    LL_EXTI_ClearFlag(K10_KNOB_EXTI_LINE);
+
+    // Stock regulator setup for STOP: VOS scale 4 (0.8 V) and the low-power
+    // regulator.
+    RCC->APBENR1 |= RCC_APBENR1_PWREN;
     LL_PWR_SetRegulVoltageScaling(LL_PWR_REGU_VOLTAGE_SCALE4);
     LL_PWR_EnableLowPowerRunMode();
     LL_LPM_EnableDeepSleep();
 
-    // Clear the core event latch, then look at the pin: an edge that came
-    // after this point stays latched and ends the next WFE at once.
+    // Clear the core event latch, then look at the pin: an edge that comes
+    // after this point stays latched and ends the next WFE at once. The stock
+    // firmware resets after any wake-up and lets the bootloader re-check PB7;
+    // checking it here first only skips the reset on a spurious wake-up.
     __SEV();
     __WFE();
 
     for (;;)
     {
-        if (LL_GPIO_IsInputPinSet(GPIOB, LL_GPIO_PIN_7))     // knob back on
+        if (K10_KnobIsOn())
             NVIC_SystemReset();
         __WFE();
     }
-}
-
-void K10_MainPowerOff(void)
-{
-    // Commit a VFO change still waiting for its 20 ms save countdown.
-    if (gVfoStateChanged)
-    {
-        gScheduleVfoSave = true;
-        SETTINGS_SaveVfoIndicesFlush();
-    }
-
-    BACKLIGHT_TurnOff();
-    BACKLIGHT_K10_HardOff();
-    LL_GPIO_ResetOutputPin(GPIOA, LL_GPIO_PIN_6);   // audio PA off
-    FUNCTION_Select(FUNCTION_POWER_SAVE);
-#ifdef ENABLE_FEAT_F4HWN_SLEEP
-    ST7565_ShutDown();
-#endif
-
-    // PB7: stock knob sense, input with pull-down (stock FUN_080196b8).
-    LL_GPIO_SetPinMode(GPIOB, LL_GPIO_PIN_7, LL_GPIO_MODE_INPUT);
-    LL_GPIO_SetPinPull(GPIOB, LL_GPIO_PIN_7, LL_GPIO_PULL_DOWN);
-    SYSTEM_DelayMs(2);
-
-    // Sleep only when PB7 agrees that the knob is off. Otherwise (rail still
-    // ramping at boot, or a PB7 reading we do not expect) keep the proven
-    // polling loop: entering STOP with PB7 already high would never wake up.
-    if (LL_GPIO_IsInputPinSet(GPIOB, LL_GPIO_PIN_7))
-        K10_WaitRailPolling();
-
-    // Stock also releases every GPIOB pin before STOP: no pin drives the
-    // unpowered LCD, I2C or keypad lines. PB7 keeps its pull-down.
-    for (uint32_t pin = LL_GPIO_PIN_0; pin <= LL_GPIO_PIN_15; pin <<= 1)
-    {
-        if (pin == LL_GPIO_PIN_7)
-            continue;
-        LL_GPIO_SetPinMode(GPIOB, pin, LL_GPIO_MODE_INPUT);
-        LL_GPIO_SetPinPull(GPIOB, pin, LL_GPIO_PULL_NO);
-    }
-
-    K10_StopUntilKnobOn();
 }
 #endif
 //#include "debugging.h"
@@ -281,8 +367,8 @@ void BATTERY_GetReadings(const bool bDisplayBatteryLevel)
 
 #ifdef K10_KNOB_POWER_SWITCH
     // Knob off: the switched rail reads about 0 V. That is not a flat battery,
-    // so keep the last level (no low-battery popup); BATTERY_TimeSlice500ms
-    // and the boot check power the radio off.
+    // so keep the last level (no low-battery popup); the PB7 knob sense powers
+    // the radio off.
     if (gBatteryVoltageAverage < K10_MAIN_POWER_OFF_VOLTAGE)
         return;
 #endif
@@ -366,13 +452,9 @@ void BATTERY_GetReadings(const bool bDisplayBatteryLevel)
 void BATTERY_TimeSlice500ms(void)
 {
 #ifdef K10_KNOB_POWER_SWITCH
-    /* Detect the knob from a fresh PB0 sample.  The four-sample battery average
-     * is deliberately slow and can mix old full-battery values with zeroes
-     * from the off interval, missing the shutdown and briefly displaying 1%. */
-    uint16_t voltage, current;
-    BOARD_ADC_GetBatteryInfo(&voltage, &current);
-    if ((uint32_t)voltage * 760u <
-        (uint32_t)K10_MAIN_POWER_OFF_VOLTAGE * gBatteryCalibration[3])
+    /* Backup for the PB7 falling-edge interrupt: the knob is read here too,
+     * with the same debounce.  PB7 high costs a single read. */
+    if (K10_KnobConfirmedOff())
         K10_MainPowerOff(); // knob switched off: does not return
 #endif
 

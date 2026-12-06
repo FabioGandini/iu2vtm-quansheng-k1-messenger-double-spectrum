@@ -307,12 +307,11 @@ void Main(void)
     }
 
 #ifdef K10_KNOB_POWER_SWITCH
-    // K10: if the switched rail is absent (knob off, MCU possibly kept alive
-    // by USB-C), stay off until it is back. Checked before the battery level:
-    // a knob-off reading is not a flat battery. USB charging must not hide
-    // the knob state.
+    // K10: the knob is on here (K10_KnobInit sleeps otherwise), but after a
+    // quick OFF/ON the switched rail can still be ramping up. Checked before
+    // the battery level: that reading is not a flat battery.
     if (gBatteryVoltageAverage < K10_MAIN_POWER_OFF_VOLTAGE)
-        K10_MainPowerOff();
+        K10_RestartWhenRailUp();
 #endif
     if (!gChargingWithTypeC && gBatteryDisplayLevel == 0)
     {

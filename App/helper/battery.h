@@ -25,15 +25,18 @@
 
 #if defined(BOARD_UV_K10_PRO)
 // UV-K10 Pro: the volume-knob switch only cuts the switched rail (LCD, BK4829,
-// audio). The MCU stays powered and PB0 (ADC IN8) reads about 0 V with the
-// knob off. This is not a flat battery: the knob state is handled on its own
-// (K10_MainPowerOff) and is checked before any low-battery logic.
+// audio). The MCU stays powered and sleeps in STOP mode like the stock
+// firmware; PB7 is the knob sense (see battery.c). PB0 (ADC IN8) reads about
+// 0 V with the knob off: this is not a flat battery.
 #define K10_KNOB_POWER_SWITCH
 
-// Main battery considered absent (knob off) below 5.00 V, back above 6.00 V
-// (units: 10 mV). No usable 2S pack sits below 6 V.
+// Switched rail considered off below 5.00 V, back above 6.00 V (units:
+// 10 mV): an off reading is kept out of the battery level. No usable 2S pack
+// sits below 6 V.
 #define K10_MAIN_POWER_OFF_VOLTAGE 500u
 #define K10_MAIN_POWER_ON_VOLTAGE  600u
+void K10_KnobInit(void);
+void K10_RestartWhenRailUp(void);
 void K10_MainPowerOff(void);
 #endif
 

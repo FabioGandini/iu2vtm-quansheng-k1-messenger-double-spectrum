@@ -83,6 +83,7 @@ bool     BK4819_IsGpioOutSet(BK4819_GPIO_PIN_t Pin);
 #define  BK4819_K10_GPS_EN  BK4819_GPIO5_PIN1_RED    // BK4829 pin 2, REG_33 bit 0
 #define  BK4819_K10_BT_EN   BK4819_GPIO6_PIN2_GREEN  // BK4829 pin 1, REG_33 bit 1
 void     BK4819_K10SetSupply(BK4819_GPIO_PIN_t Pin, bool on);
+void     BK4819_K10AllSuppliesOff(void);
 
 void     BK4819_SetCDCSSCodeWord(uint32_t CodeWord);
 void     BK4819_SetCTCSSFrequency(uint32_t BaudRate);

@@ -460,6 +460,17 @@ void BK4819_K10SetSupply(BK4819_GPIO_PIN_t Pin, bool on)
     BK4819_WriteRegister(BK4819_REG_33, gBK4819_GpioOutState);
 }
 
+// UV-K10 Pro power-off, first step of the stock FUN_08018864: REG_33 = 0x8000,
+// every BK4829 GPIO output low, so GPS_EN and BT_EN drop. The stock value is
+// written whatever the driver state, because this runs from the knob
+// interrupt, possibly before BK4819_Init or in the middle of a bus transfer:
+// SDA is taken back as an output in case a register read was interrupted.
+void BK4819_K10AllSuppliesOff(void)
+{
+    SDA_SetDir(true);
+    BK4819_WriteRegister(BK4819_REG_33, 0x8000);
+}
+
 bool BK4819_IsGpioOutSet(BK4819_GPIO_PIN_t Pin)
 {
     return (gBK4819_GpioOutState & (0x40u >> Pin)) != 0;
