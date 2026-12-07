@@ -640,6 +640,15 @@ void SETTINGS_LoadCalibration(void)
     // The UV-K1 value (2000) read 9.97 V and blocked TX ("voltage high").
     if (gBatteryCalibration[3] < 1500 || gBatteryCalibration[3] > 3500)
         gBatteryCalibration[3] = 2476;
+#ifdef K10_STOCK_CAL
+    {   // BatCal set on this radio overrides the factory value (read-only)
+        uint8_t rec[3];
+        PY25Q16_ReadBuffer(K10_BATCAL_ADDR, rec, sizeof(rec));
+        const uint16_t cal = (uint16_t)(rec[0] | ((uint16_t)rec[1] << 8));
+        if (rec[2] == K10_BATCAL_MAGIC && cal >= 1500 && cal <= 3500)
+            gBatteryCalibration[3] = cal;
+    }
+#endif
     gBatteryCalibration[5] = 2300;
 
     #ifdef ENABLE_VOX
@@ -1404,8 +1413,11 @@ void SETTINGS_SaveBatteryCalibration(const uint16_t * batteryCalibration)
 {
 #ifdef K10_STOCK_CAL
     // UV-K10 Pro: the factory calibration sector (0x20000) is read-only for
-    // this firmware and 0x10140 holds stock VFOs: keep the value in RAM only.
-    (void)batteryCalibration;
+    // this firmware and 0x10140 holds stock VFOs: the BatCal divisor goes to
+    // the settings sector instead, and is read back over the factory value.
+    const uint16_t cal = batteryCalibration[3];
+    const uint8_t rec[3] = { (uint8_t)cal, (uint8_t)(cal >> 8), K10_BATCAL_MAGIC };
+    PY25Q16_WriteBuffer(K10_BATCAL_ADDR, rec, sizeof(rec), false);
 #else
     // 0x1F40
     PY25Q16_WriteBuffer(0x010000 + 0x140, batteryCalibration, 12, false);

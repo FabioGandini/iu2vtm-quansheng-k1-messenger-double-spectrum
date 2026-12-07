@@ -91,6 +91,11 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
     // Not mapped, for documentation only (the EEPROM API uses 16-bit
     // addresses and could not reach a 32 KB window anyway):
     //
+    // 0x00A18B -> 0x00A18E (UV-K10 Pro): BatCal divisor + format marker
+    //                       (K10_BATCAL_ADDR). Per radio: kept out of the
+    //                       settings window so backups and AirCopy do not
+    //                       carry it to another radio.
+    //
     // 0x201000 -> 0x209000 (UV-K10 Pro): RX/TX append-only log * 32 KB / 8 sectors
     //                       (ENABLE_FEAT_F4HWN_RXTX_LOG, accessed directly
     //                       by app/rxtx_log.c, not through this layer)

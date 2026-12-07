@@ -307,19 +307,24 @@ const uint16_t Voltage2PercentageTable[][7][2] = {
         {0,   0  },
     },
 
-    // UV-K10 Pro BP1826SA (2S Li-ion, 7.4 V, 2600 mAh, 8.4 V charged). The
-    // middle points are the stock bar thresholds read at 0x20118 (cal[1..4]
-    // = 6.90 / 7.31 / 7.60 / 8.01 V), placed on the F4HWN bar boundaries
-    // (5 / 17 / 41 / 65 %), so F4HWN shows the same bars as the stock
-    // firmware. Refine with a measured discharge curve.
+    // UV-K10 Pro BP1826SA (2S Li-ion, 7.4 V, 2600 mAh, 8.4 V charged).
+    // Typical Li-ion resting curve (per cell: 4.20 V 100 %, 3.95 V 70 %,
+    // 3.80 V 42 %, 3.70 V 22 %, 3.60 V 10 %, 3.45 V 5 %), slightly
+    // conservative. With the F4HWN bar boundaries (5 / 17 / 41 / 65 / 88 %)
+    // the icon shows 0 / 1 / 2 / 3 / 4 bars from 6.93 / 7.34 / 7.60 / 7.86 /
+    // 8.22 V, low battery below: the lower three match the stock thresholds
+    // read at 0x20118 (cal[1..3] = 6.90 / 7.31 / 7.60 V).
+    // The stock icon has 5 bars, F4HWN 4: the stock firmware shows a full
+    // battery down to 8.01 V (cal[4]), F4HWN down to 8.22 V (88 %).
+    // Refine with a measured discharge curve.
     [BATTERY_TYPE_BP1826SA_2600_K10] = {
         {840, 100},  // Charge limit 8.40 V
-        {801, 65 },  // Stock: 5 bars above 8.01 V
-        {760, 41 },  // Stock: 4 bars above 7.60 V
-        {731, 17 },  // Stock: 3 bars above 7.31 V
+        {790, 70 },  // 3.95 V per cell
+        {760, 42 },  // 3.80 V per cell (stock: 4 bars above 7.60 V)
+        {740, 22 },  // 3.70 V per cell
+        {720, 10 },  // 3.60 V per cell, knee of the curve
         {690, 5  },  // Stock: low battery below 6.90 V
         {640, 0  },  // 3.20 V per cell, critical
-        {0,   0  },
     },
 };
 

@@ -383,4 +383,12 @@ void SETTINGS_K10SaveRgb(uint8_t red, uint8_t green, uint8_t blue);
 extern uint8_t gK10KeypadMap;
 void SETTINGS_K10SaveKeypadMap(void);
 
+// UV-K10 Pro BatCal: the battery ADC divisor (gBatteryCalibration[3], little
+// endian) and a format marker at 0xA18B..0xA18D. The factory sector (0x20118)
+// is read-only for this firmware, so a value set in the BatCal menu lives
+// here and overrides the factory one. The EEPROM window and AirCopy do not
+// map it: it belongs to this radio. "Reset All" erases it (factory value).
+#define K10_BATCAL_ADDR       0x00A18Bu
+#define K10_BATCAL_MAGIC      0xBCu
+
 #endif
