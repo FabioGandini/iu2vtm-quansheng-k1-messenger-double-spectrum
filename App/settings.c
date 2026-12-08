@@ -279,6 +279,11 @@ gEeprom.FreqChannel[1]   = IS_FREQ_CHANNEL(Data16[5]) ? Data16[5] : (FREQ_CHANNE
         } __attribute__((packed)) fmCfg;
         PY25Q16_ReadBuffer(0x00A020, &fmCfg, 4);
 
+        // Never saved (erased flash): band would read 3 (64-76 MHz), default
+        // to 87.5-108 MHz instead. A saved block always has a valid frequency.
+        if (fmCfg.selFreq == 0xFFFF)
+            fmCfg.band = 0;
+
         gEeprom.FM_Band = fmCfg.band;
         //gEeprom.FM_Space = fmCfg.space;
 
