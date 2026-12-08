@@ -152,20 +152,24 @@ main screen instead, hold `EXIT` while switching the radio on. A newly flashed
 firmware always starts on the main screen, so that UV Studio can write its
 assets.
 
-Fusion can store up to 64 applications from the current collection of 44 in
-external Flash. Each app is loaded into a dedicated 4 KiB RAM overlay only
-while it is running, while larger read-only assets such as text, fonts, bitmaps
-and lookup tables remain in external Flash.
+Fusion can store up to 160 applications from the current collection of 52 in
+external Flash: 128 in 4 KiB slots and 32 in 16 KiB big slots. Each app is
+loaded into a dedicated 4 KiB RAM overlay only while it is running, while larger
+read-only assets such as text, fonts, bitmaps and lookup tables remain in
+external Flash. A paged app (Spectrum, Sonde) keeps up to 12 KiB of code in a
+big slot and loads it part by part.
 
 The current app collection includes:
 
-- radio tools: Broadcast FM, Fox Hunt, Beacon, Beam, Signal Finder, Spectrum3D
-  and ToneCall,
+- radio tools: Broadcast FM, Fox Hunt, Beacon, Beam, Signal Finder, Spectrum,
+  Spectrum3D and ToneCall,
 - digital and signal apps: ACARS RX, AIS RX, ATIS RX, ATIS DSC RX, APRS RX,
   APRS TX, APRS Edit, APRS DIGI, KISS TNC, CW Decode, CW Keyer, CW Mem,
-  CW Mem Edit, CW Trainer, CW USB, SSTV, POCSAG RX, Sonde M10, Sonde M20, Sonde RS41, GeoNav, EPIRB 406 and Scan 406,
-- tools and diagnostics: ChannelBook, AF Scope, AF Spectro, QR Map, Resistor,
-  System Info and Flash Map,
+  CW Mem Edit, CW QSO Auto, CW Trainer, CW USB, SSTV, POCSAG RX, Sonde (M10,
+  M20, MRZ and RS41 in one paged app), Sonde M10, Sonde M20, Sonde MRZ,
+  Sonde RS41, GeoNav, EPIRB 406 and Scan 406,
+- tools and diagnostics: ChannelBook, AF Scope, AF Spectro, GPS Map, QR Map,
+  Resistor, System Info and Flash Map,
 - games and demos: Breakout, Cube3D, Hell Maze, Minesweeper, Plasma, Rapid Roll,
   Snake, Sokoban, Space Impact and Tetris.
 
