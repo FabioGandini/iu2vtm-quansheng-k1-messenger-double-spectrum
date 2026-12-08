@@ -500,6 +500,34 @@ class Emu:
         elif name == "serial_write":
             self.tick(self.r(2) * 0.01)
             self.ret(bool(sc.get("usb_host")))
+        elif name == "rec_log":
+            # The record log as in a classic slot: no flash, the app's RAM
+            # queue alone (app_log_queue_t).
+            op, arg, rec = self.r(0), self.r(1), self.r(2)
+            q = getattr(self, "log_queue", None)
+            n = u.mem_read(q[1], 1)[0] if q else 0
+            rsize = getattr(self, "log_size", 0)
+            if op == 0:                                   # APP_LOG_OPEN
+                self.log_size = arg & 0xFFFF             # | APP_LOG_LEN_AT(off) << 16
+                self.log_queue = struct.unpack("<II", bytes(u.mem_read(rec, 8))) if rec else None
+                self.ret(-1)                              # APP_LOG_NO_AREA
+            elif op == 2:                                 # APP_LOG_READ
+                if q and arg < n:
+                    ptr = struct.unpack("<I", bytes(u.mem_read(q[0] + 4 * arg, 4)))[0]
+                    u.mem_write(rec, bytes(u.mem_read(ptr, rsize)))
+                    self.ret(rsize + 0x100)                # + APP_LOG_THIS_BOOT
+                else:
+                    if rec and rsize:
+                        u.mem_write(rec, bytes(rsize))
+                    self.ret(-2)                          # APP_LOG_BAD_ARG
+            elif op == 4:                                 # APP_LOG_CLEAR
+                if q:
+                    u.mem_write(q[1], b"\0")
+                self.ret(0)
+            elif op in (1, 3):                            # COUNT, FLUSH
+                self.ret(n)
+            else:
+                self.ret(-2)                              # APP_LOG_BAD_ARG
         elif name == "mr":
             op, index, out = self.r(0), self.r(1), self.r(2)
             chans, lists = sc.get("channels", []), sc.get("lists", [])

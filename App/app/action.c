@@ -31,6 +31,9 @@
     #include "apps/app_overlay.h"
 #endif
 #include "app/scanner.h"
+#ifdef ENABLE_SPECTRUM
+    #include "app/spectrum.h"
+#endif
 #ifdef ENABLE_FEAT_K10_GPS
     #include "app/gps.h"
 #endif
@@ -573,6 +576,18 @@ static void ACTION_Beam(void)
 static void ACTION_ToneCall(void)
 {
     ACTION_LaunchApp(APP_SHORTCUT_TONECALL);
+}
+#endif
+
+#if defined(ENABLE_SPECTRUM) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+void ACTION_Spectrum(void)
+{
+#ifdef ENABLE_SPECTRUM
+    APP_RunSpectrum();
+    GUI_SelectNextDisplay(DISPLAY_MAIN);
+#else
+    ACTION_LaunchApp(APP_SHORTCUT_SPECTRUM);
+#endif
 }
 #endif
 

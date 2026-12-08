@@ -162,9 +162,9 @@ that VFO again (`vfo_stage`) and hands off to the calling app, whose name
 
 Sig Finder only does this when the message has exactly that length and the
 firmware has `vfo_stage`. Launched from the Apps menu or a shortcut, or with
-any other message (VFO Test sends none), EXIT just quits and the VFO stays as
-it is. If the staging is refused (frequency outside the radio's range), EXIT
-quits without the hand-off.
+any other message, EXIT just quits and the VFO stays as it is. If the staging
+is refused (frequency outside the radio's range), EXIT quits without the
+hand-off.
 
 EPIRB 406 uses it on keys 8 (121.500 MHz AM narrow) and 9 (243.000 MHz AM
 wide): EXIT in Sig Finder brings it back on its 406 MHz VFO.

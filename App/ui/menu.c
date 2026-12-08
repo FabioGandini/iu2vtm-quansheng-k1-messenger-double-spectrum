@@ -170,7 +170,7 @@ typedef struct {
 #ifdef ENABLE_NOAA
     #define KEY_HELP_K1_F5 "WEATHER"
     #define KEY_HELP_WEATHER "WEATHER"
-#elif defined(ENABLE_SPECTRUM)
+#elif defined(ENABLE_SPECTRUM) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
     #define KEY_HELP_K1_F5 "SPECTRUM"
     #define KEY_HELP_WEATHER "N/A"
 #else
@@ -178,7 +178,7 @@ typedef struct {
     #define KEY_HELP_WEATHER "N/A"
 #endif
 
-#ifdef ENABLE_SPECTRUM
+#if defined(ENABLE_SPECTRUM) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
     #define KEY_HELP_SPECTRUM "SPECTRUM"
 #else
     #define KEY_HELP_SPECTRUM "N/A"
