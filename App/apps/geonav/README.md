@@ -26,8 +26,8 @@ altitude.
    belong to the mutable **APRS TX** profile; GeoNav reads the same profile
    through the configuration proxy and never creates a second home-position
    setting. A live GPS fix is kept in RAM only.
-2. Decode a position in **Sonde RS41**, **Sonde M10**, **Sonde M20** or
-   **Sonde MRZ**, or receive a Mic-E or uncompressed position in **APRS RX**.
+2. Decode a position in **Sonde**, **Sonde RS41**, **Sonde M10**, **Sonde M20**
+   or **Sonde MRZ**, or receive a Mic-E or uncompressed position in **APRS RX**.
    Opened from the menu, GeoNav shows `NO TARGET` / `From Sonde/APRS RX`.
 3. Press `MENU` in the receiver application to open GeoNav.
 4. Press `EXIT` in GeoNav to return to that receiver application.
