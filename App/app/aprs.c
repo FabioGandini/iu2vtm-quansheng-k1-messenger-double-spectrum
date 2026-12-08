@@ -152,7 +152,8 @@ static void afc_open(void)
 
 /* ---- background sampler state (TIM14 ISR at FS Hz -> ring -> APRS_BgPoll) ---- */
 #define RING_SZ   256u                 /* power of two, ~26 ms of 9.6 kHz samples */
-bool gAprsRxActive = false;            /* drives power-save suppression + main-loop BgPoll */
+bool gAprsRxActive   = false;          /* drives power-save suppression + main-loop BgPoll */
+bool gAprsAutoListen = true;           /* auto-arm RX from the main loop (no key press); 0 turns it off */
 
 static dem_t            s_dem;         /* persistent demod front-end (was a Run() local) */
 static volatile uint16_t s_ring[RING_SZ];
@@ -441,7 +442,7 @@ static void house(void)
         g.redraw = 1;
         switch (key) {
             case KEY_EXIT:                     g.running = false; break;  /* leave viewer, RX keeps running */
-            case KEY_0:    APRS_RxStop(); g.running = false;      break;  /* turn background RX off */
+            case KEY_0:    gAprsAutoListen = false; APRS_RxStop(); g.running = false; break;  /* stop background RX for this session */
             case KEY_UP:   if (g.cur + 1u < g.count) g.cur++;     break;  /* older */
             case KEY_DOWN: if (g.cur)                g.cur--;     break;  /* newer */
             case KEY_STAR:
@@ -537,8 +538,14 @@ void APRS_AdcResume(void)
 /* Drain the sample ring and run the demodulator. Call once per main loop. */
 void APRS_BgPoll(void)
 {
-    if (!gAprsRxActive || aprs_busy_elsewhere())
+    if (aprs_busy_elsewhere())              /* never grab PA4/DAC during TX or a voice prompt */
         return;
+
+    if (!gAprsRxActive) {
+        if (!gAprsAutoListen)               /* turned off with 0, stay off until re-armed */
+            return;
+        APRS_RxStart();                     /* resident: listen on the current VFO without a key press */
+    }
 
     uint16_t head = s_head;                 /* volatile snapshot */
     unsigned budget = RING_SZ + 8u;         /* bound work, still fully drains */
@@ -555,6 +562,7 @@ void APRS_BgPoll(void)
  * while open, and leaves it running in the background on EXIT. ---- */
 void APRS_Run(void)
 {
+    gAprsAutoListen = true;            /* opening the viewer re-arms resident listening */
     if (!gAprsRxActive)
         APRS_RxStart();
 
