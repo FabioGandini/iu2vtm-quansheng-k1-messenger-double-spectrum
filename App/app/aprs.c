@@ -512,6 +512,28 @@ void APRS_RxStop(void)
     /* leave the normal RX audio path alone: the firmware owns it again */
 }
 
+/* ADC arbitration with the firmware's battery read (ADC1 channel 8, ~every
+ * 500 ms). BOARD_ADC_GetBatteryInfo() converts whatever channel is selected and
+ * busy-waits for EOS; our 9.6 kHz ISR would otherwise preempt it, force channel
+ * 4 (PA4) and make the battery read return the audio mid-scale as a near-empty
+ * voltage. So mask the TIM14 interrupt and hand channel 8 back for the duration,
+ * then re-arm channel 4. Mirrors the overlay's APP_AfCaptureYieldAdc/Resume. */
+bool APRS_AdcYield(void)
+{
+    if (!gAprsRxActive)
+        return false;
+    NVIC_DisableIRQ(TIM14_IRQn);
+    afc_select_battery();
+    return true;
+}
+
+void APRS_AdcResume(void)
+{
+    afc_select_pa4();
+    ADC1->CR2 |= ADC_CR2_SWSTART | ADC_CR2_EXTTRIG;   /* prime a PA4 conversion */
+    NVIC_EnableIRQ(TIM14_IRQn);
+}
+
 /* Drain the sample ring and run the demodulator. Call once per main loop. */
 void APRS_BgPoll(void)
 {

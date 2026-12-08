@@ -25,6 +25,9 @@
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     #include "apps/app_overlay.h"
 #endif
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    #include "app/aprs.h"
+#endif
 #include "py32f071_ll_bus.h"
 #include "py32f071_ll_gpio.h"
 #include "py32f071_ll_rcc.h"
@@ -198,6 +201,11 @@ void BOARD_ADC_GetBatteryInfo(uint16_t *pVoltage, uint16_t *pCurrent)
      * channel back for this conversion, whoever asks for it. */
     const bool capture = APP_AfCaptureYieldAdc();
 #endif
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    /* Background APRS RX samples PA4 from a 9.6 kHz interrupt: mask it and hand
+     * channel 8 back, or the battery would read the audio as a low voltage. */
+    const bool aprsCapture = APRS_AdcYield();
+#endif
     /* EOS may still be set by an earlier conversion. Clear the regular-group
      * flag before starting, then clear that same flag after reading the value. */
     LL_ADC_ClearFlag_EOS(ADC1);
@@ -208,6 +216,10 @@ void BOARD_ADC_GetBatteryInfo(uint16_t *pVoltage, uint16_t *pCurrent)
     *pVoltage = LL_ADC_REG_ReadConversionData12(ADC1);
     LL_ADC_ClearFlag_EOS(ADC1);
     *pCurrent = 0;
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    if (aprsCapture)
+        APRS_AdcResume();
+#endif
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     if (capture)
         APP_AfCaptureResumeAdc();

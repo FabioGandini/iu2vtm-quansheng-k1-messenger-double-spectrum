@@ -20,6 +20,8 @@ extern bool gAprsRxActive;   /* true while background RX is armed */
 void APRS_RxStart(void);     /* arm background Bell 202 RX on the current VFO */
 void APRS_RxStop(void);      /* disarm, give PA4/ADC/DAC back to the firmware */
 void APRS_BgPoll(void);      /* drain the sample ring + demod; call from main loop */
+bool APRS_AdcYield(void);    /* mask the sampler + free ADC ch8 for a battery read */
+void APRS_AdcResume(void);   /* re-arm ch4 sampling after a battery read */
 void APRS_Run(void);         /* open the read-only viewer (starts RX if off) */
 void ACTION_Aprs(void);      /* side-key action wrapper, defined in action.c */
 
