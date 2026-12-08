@@ -44,6 +44,7 @@
 #endif
 
 #include "app/app.h"
+#include "app/aprs.h"
 #include "app/dtmf.h"
 
 #include "driver/backlight.h"
@@ -457,6 +458,8 @@ void Main(void)
 
     while (true) {
         APP_Update();
+
+        APRS_BgPoll();   /* background Bell 202 APRS decode (no-op unless armed) */
 
         if (gNextTimeslice) {
 

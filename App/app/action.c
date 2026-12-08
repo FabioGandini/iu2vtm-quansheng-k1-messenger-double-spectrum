@@ -59,6 +59,9 @@
 #if defined(ENABLE_FEAT_F4HWN_FOXHUNT) || defined(ENABLE_FEAT_F4HWN_BEACON) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
     #include "app/foxhunt.h"
 #endif
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    #include "app/aprs.h"
+#endif
 #ifdef ENABLE_FEAT_F4HWN_ACTION_PICKER
     #include "ui/menu.h"
 #endif
@@ -152,6 +155,9 @@ void (*const action_opt_table[ACTION_OPT_LEN])(void) = {
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     [ACTION_OPT_TONECALL] = &ACTION_ToneCall,
 #endif
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    [ACTION_OPT_APRS] = &ACTION_Aprs,
+#endif
 };
 
 static_assert(ARRAY_SIZE(action_opt_table) == ACTION_OPT_LEN);
@@ -164,7 +170,8 @@ static_assert(ACTION_OPT_BEACON == 22);
 static_assert(ACTION_OPT_TONECALL == 23);
 static_assert(ACTION_OPT_GPS == 24);
 static_assert(ACTION_OPT_GPS_INFO == 25);
-static_assert(ACTION_OPT_LEN == 26);
+static_assert(ACTION_OPT_APRS == 26);
+static_assert(ACTION_OPT_LEN == 27);
 
 bool ACTION_IsAvailable(uint8_t action)
 {
@@ -390,6 +397,9 @@ inline static bool ACTION_IsBlockedInFM(uint8_t action)
 #if defined(ENABLE_FEAT_F4HWN_BEACON) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
         case ACTION_OPT_BEACON:
 #endif
+#ifdef ENABLE_FEAT_F4HWN_APRS
+        case ACTION_OPT_APRS:
+#endif
             return true;
 
         default:
@@ -612,6 +622,14 @@ void ACTION_Beacon(void)
 #else
     ACTION_LaunchApp(APP_SHORTCUT_BEACON);
 #endif
+}
+#endif
+
+#ifdef ENABLE_FEAT_F4HWN_APRS
+void ACTION_Aprs(void)
+{
+    APRS_Run();                            /* open the viewer; starts background RX if off */
+    GUI_SelectNextDisplay(DISPLAY_MAIN);
 }
 #endif
 

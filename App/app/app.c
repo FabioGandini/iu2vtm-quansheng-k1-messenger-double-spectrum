@@ -28,6 +28,7 @@
     #include "app/beam.h"
 #endif
 #include "app/app.h"
+#include "app/aprs.h"
 #include "app/chFrScanner.h"
 #ifdef ENABLE_FEAT_K10_GPS
     #include "app/gps.h"
@@ -1797,6 +1798,9 @@ void APP_Update(void)
             || gScanStateDir != SCAN_OFF
             || gCssBackgroundScan
             || gScreenToDisplay != DISPLAY_MAIN
+#ifdef ENABLE_FEAT_F4HWN_APRS
+            || gAprsRxActive      // power save calls BK4819_Sleep() which kills APRS RX
+#endif
 #ifdef ENABLE_FMRADIO_EMBEDDED
             || gFmRadioMode
 #endif

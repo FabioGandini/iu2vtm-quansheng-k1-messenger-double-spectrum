@@ -137,8 +137,9 @@ enum ACTION_OPT_t {
     ACTION_OPT_TONECALL       = 23,
     ACTION_OPT_GPS            = 24,   // UV-K10 Pro GNSS on/off
     ACTION_OPT_GPS_INFO       = 25,   // UV-K10 Pro GNSS screen
+    ACTION_OPT_APRS           = 26,   // resident background APRS (Bell 202) RX
 
-    ACTION_OPT_LEN            = 26
+    ACTION_OPT_LEN            = 27
 };
 
 #ifdef ENABLE_VOICE
