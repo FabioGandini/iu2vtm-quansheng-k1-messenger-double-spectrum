@@ -405,14 +405,26 @@ static void draw(void)
     *o = '\0';
     row(tmp, 1);
 
-    /* info field (after control 0x03 + PID 0xF0), raw text, wrapped lines 2..5 */
+    /* info field (after control 0x03 + PID 0xF0), word-wrapped over lines 2..5:
+     * fill up to 18 chars, but break at the last space so words aren't split
+     * (a single word longer than a line still falls back to a hard break). */
     unsigned i = e + 3u;
     uint8_t line = 2;
     while (i < end && line <= 5u) {
+        unsigned j = i, lastSpace = 0; bool haveSpace = false, hitWidth = false;
+        unsigned col = 0;
+        while (j < end) {
+            if (col == 18u) { hitWidth = true; break; }
+            if (f[j] == ' ') { lastSpace = j; haveSpace = true; }
+            j++; col++;
+        }
+        unsigned lineEnd = (hitWidth && haveSpace) ? lastSpace : j;  /* break at space if mid-word */
         uint8_t c = 0;
-        while (c < 18u && i < end) s_line[c++] = safeCh(f[i++]);
+        for (unsigned k = i; k < lineEnd && c < 18u; k++) s_line[c++] = safeCh(f[k]);
         s_line[c] = '\0';
         UI_PrintStringSmallNormal(s_line, 0, 0, line++);
+        i = lineEnd;
+        while (i < end && f[i] == ' ') i++;   /* swallow the break space(s) */
     }
 
     /* bottom line 6: "n/N  f=NN  -XXdBm" */
