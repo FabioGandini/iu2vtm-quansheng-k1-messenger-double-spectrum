@@ -82,6 +82,7 @@ bool     BK4819_IsGpioOutSet(BK4819_GPIO_PIN_t Pin);
 // UV-K10 Pro supply enables on the old LED outputs (see bk4829.c).
 #define  BK4819_K10_GPS_EN  BK4819_GPIO5_PIN1_RED    // BK4829 pin 2, REG_33 bit 0
 #define  BK4819_K10_BT_EN   BK4819_GPIO6_PIN2_GREEN  // BK4829 pin 1, REG_33 bit 1
+#define  BK4819_K10_RX_LED  BK4819_GPIO2_PIN30       // green RX LED, REG_33 bit 4
 void     BK4819_K10SetSupply(BK4819_GPIO_PIN_t Pin, bool on);
 void     BK4819_K10AllSuppliesOff(void);
 

@@ -738,7 +738,9 @@ static void rampUp(void)
     /* Red LED on each mark. The resident drives REG_33 (LEDs, PA, RX and LNA
      * switches) from a RAM shadow that is always 0x90xx, and the API only has
      * the green LED, so REG_33 is read back, and left alone unless it reads
-     * 0x90xx. tx_carrier(false) rewrites the shadow: red goes off with the PA. */
+     * 0x90xx. tx_carrier(false) rewrites the shadow: red goes off with the PA.
+     * The UV-K10 Pro shadow is 0x80xx and its bit 0 is the GNSS supply: left
+     * alone there, where the hardware lights red with the PA. */
     const uint16_t gpio = a->bk_read(REG_GPIO_OUT);
     if (gpio >> 8 == GPIO_SHADOW)
         a->bk_write(REG_GPIO_OUT, gpio | GPIO_RED);

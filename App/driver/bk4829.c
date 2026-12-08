@@ -196,9 +196,12 @@ void BK4819_Init(void)
     BK4819_WriteRegister(0x4A, 0x5430);
     BK4819_WriteRegister(BK4819_REG_07, 0x61CE);
 
-    gBK4819_GpioOutState = 0x9000;
+    // UV-K10 Pro: 0x8000 like the stock BK4829 init (FUN_08017e6c). The UV-K5
+    // value 0x9000 sets REG_33<12>, "GPIO4 (PIN30) Output Disable": the pin
+    // of the green RX LED (bit 4, see BK4819_ToggleGpioOut) stayed an input.
+    gBK4819_GpioOutState = 0x8000;
 
-    BK4819_WriteRegister(BK4819_REG_33, 0x9000);
+    BK4819_WriteRegister(BK4819_REG_33, 0x8000);
     BK4819_WriteRegister(BK4819_REG_3F, 0);
 }
 
@@ -436,11 +439,17 @@ void BK4819_ToggleGpioOut(BK4819_GPIO_PIN_t Pin, bool bSet)
 {
     // UV-K10 Pro: the two UV-K5 LED outputs are supply enables here, not LEDs:
     // BK4829 pin 2 (REG_33 bit 0, F4HWN "GPIO5_PIN1_RED") = GPS_EN and pin 1
-    // (bit 1, F4HWN "GPIO6_PIN2_GREEN") = BT_EN. The TX/RX LED calls spread
-    // over the firmware would power the GNSS and BLE modules up and down, so
-    // they are ignored; the supplies go through BK4819_K10SetSupply().
-    if (Pin == BK4819_GPIO5_PIN1_RED || Pin == BK4819_GPIO6_PIN2_GREEN)
+    // (bit 1, F4HWN "GPIO6_PIN2_GREEN") = BT_EN, driven by BK4819_K10SetSupply().
+    // The LED calls spread over the firmware would power the GNSS and BLE
+    // modules up and down. The green RX LED is BK4829 GPIO2 (REG_33 bit 4):
+    // the stock firmware sets it when the squelch opens and clears it when it
+    // closes (FUN_08017e48(2, x)), so the green calls go there. The red TX LED
+    // has no output of its own (the stock sets none in TX): it follows the
+    // transmission in hardware, so the red calls are ignored.
+    if (Pin == BK4819_GPIO5_PIN1_RED)
         return;
+    if (Pin == BK4819_GPIO6_PIN2_GREEN)
+        Pin = BK4819_K10_RX_LED;
 
     if (bSet)
         gBK4819_GpioOutState |=  (0x40u >> Pin);

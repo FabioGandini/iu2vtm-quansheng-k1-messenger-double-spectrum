@@ -174,10 +174,13 @@ static uint8_t K5VIEWER_StateFlags(void)
         flags |= K5VIEWER_FLAG_DEEP_SLEEP;
 #endif
 
-    if (BK4819_IsGpioOutSet(BK4819_GPIO5_PIN1_RED))
+    // UV-K10 Pro: the UV-K5 LED outputs are the GPS and BLE supplies there.
+    // The red TX LED follows the transmission (the PA enable), the green RX
+    // LED is its own output (see BK4819_ToggleGpioOut).
+    if (BK4819_IsGpioOutSet(BK4819_GPIO1_PIN29_PA_ENABLE))
         flags |= K5VIEWER_FLAG_LED_RED;
 
-    if (BK4819_IsGpioOutSet(BK4819_GPIO6_PIN2_GREEN))
+    if (BK4819_IsGpioOutSet(BK4819_K10_RX_LED))
         flags |= K5VIEWER_FLAG_LED_GREEN;
 
     return flags;
