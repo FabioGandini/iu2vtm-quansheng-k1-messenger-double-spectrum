@@ -180,7 +180,9 @@ enum
     // UV-K10 Pro keypad mapping profile. Appended to keep existing ids stable.
     MENU_KEYMAP,
     // Read-only, paginated help for the active K1/K10 keypad profile.
-    MENU_KEYHELP
+    MENU_KEYHELP,
+    // Background APRS RX at power-on. Appended to keep existing ids stable.
+    MENU_APRS
 };
 
 #ifdef ENABLE_FEAT_F4HWN_MENU_CAT

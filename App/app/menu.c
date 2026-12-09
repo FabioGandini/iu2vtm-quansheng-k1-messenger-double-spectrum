@@ -60,6 +60,9 @@
 #ifdef ENABLE_FEAT_K10_GPS
     #include "app/gps.h"
 #endif
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    #include "app/aprs.h"
+#endif
 
 
 uint8_t gUnlockAllTxConfCnt;
@@ -559,6 +562,12 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
             break;
         case MENU_GPS_INF:
             *pMax = 1;   // read-only pages: position, then status/time
+            break;
+#endif
+
+#ifdef ENABLE_FEAT_F4HWN_APRS
+        case MENU_APRS:
+            *pMax = 1;
             break;
 #endif
 
@@ -1074,6 +1083,12 @@ void MENU_AcceptSetting(void)
             break;
 #endif
 
+#ifdef ENABLE_FEAT_F4HWN_APRS
+        case MENU_APRS:
+            APRS_SetAutoListen(gSubMenuSelection != 0);
+            break;
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN
         case MENU_SET_PWR:
             gSetting_set_pwr = gSubMenuSelection;
@@ -1494,6 +1509,12 @@ void MENU_ShowCurrentSetting(void)
              * start on the NO FIX position page. */
             gSubMenuSelection = gGps.state != GPS_STATE_FIX && gGps.timeValid
                               ? 1 : 0;
+            break;
+#endif
+
+#ifdef ENABLE_FEAT_F4HWN_APRS
+        case MENU_APRS:
+            gSubMenuSelection = gAprsAutoListen;
             break;
 #endif
 
