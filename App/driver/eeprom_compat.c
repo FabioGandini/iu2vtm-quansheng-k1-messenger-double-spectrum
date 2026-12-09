@@ -99,6 +99,10 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
     // 0x00A18E -> 0x00A190 (UV-K10 Pro): APRS RX at power-on + format marker
     //                       (K10_APRS_ADDR, app/aprs.c).
     //
+    // 0x0DE000 -> 0x0E0000 (UV-K10 Pro): APRS RX log * 8 KB / 2 sectors
+    //                       (ENABLE_FEAT_F4HWN_APRS, accessed directly by
+    //                       app/aprs.c, not through this layer)
+    //
     // 0x201000 -> 0x209000 (UV-K10 Pro): RX/TX append-only log * 32 KB / 8 sectors
     //                       (ENABLE_FEAT_F4HWN_RXTX_LOG, accessed directly
     //                       by app/rxtx_log.c, not through this layer)

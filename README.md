@@ -174,7 +174,8 @@ The current app collection includes:
   Snake, Sokoban, Space Impact and Tetris.
 
 APRS RX receives AX.25 UI frames using Bell 202 AFSK at 1200 baud, displays
-common position formats and Mic-E data, and keeps a five-frame history. APRS TX
+common position formats and Mic-E data, and browses the firmware's APRS log
+(below). APRS TX
 uses an editable callsign (with boot-message fallback) and transmits a position beacon; its companion
 APRS Edit app edits the callsign, SSID, digipeater path, position, symbol and
 89-character comment.
@@ -186,13 +187,14 @@ KISS TNC makes the radio the TNC of APRSdroid (or any KISS client) over the
 USB-C cable: the phone runs the APRS application, the radio demodulates and
 transmits.
 
-Fusion can also decode APRS in the background, on the current VFO, while the
-radio is used normally. Turn `AprsRx` on in the Radio menu to listen from
-power-on; it is off by default because listening keeps the radio out of power
-save. The `APRS` side-key action opens a viewer of the last three frames and
-starts listening if it was off: `UP` / `DOWN` browse, `*` clears, `EXIT` leaves
-it listening and `0` stops it until the next power-on. Background decoding
-pauses while an overlay app runs.
+Fusion decodes APRS in the firmware itself, on the current VFO, and keeps
+every frame in an APRS log in the external flash (8 KiB, about a hundred
+frames, the oldest dropped first), which survives a switch-off. Turn `AprsRx`
+on in the Radio menu to decode in the background from power-on, while the radio
+is used normally; it is off by default because listening keeps the radio out of
+power save. The APRS RX app shows the log and keeps decoding while it is open,
+`AprsRx` on or off; the `APRS` side-key action opens it. Background decoding
+pauses while another overlay app runs.
 
 ChannelBook is a visual browser for the active Multiconfig memory bank. It groups
 channels by scan list, alphanumeric directory (`0-9`, `ABC` ... `WXYZ`, plus

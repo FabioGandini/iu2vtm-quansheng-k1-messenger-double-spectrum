@@ -7,27 +7,34 @@
  * demodulator from the main loop. Decode keeps running on the current VFO /
  * channel while the radio is used normally. Set the channel to the APRS
  * frequency in FM (e.g. 144.800 MHz) first.
+ *
+ * Every frame goes to the APRS log, two sectors of the external flash. The
+ * APRS RX overlay app shows that log and keeps this demodulator running while
+ * it is open, through the aprs_ctl service (API level 5, APP_APRS_*).
  */
 #ifndef APP_APRS_H
 #define APP_APRS_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #ifdef ENABLE_FEAT_F4HWN_APRS
 
 extern bool gAprsRxActive;     /* true while background RX is armed */
 extern bool gAprsAutoListen;   /* saved setting (menu AprsRx): listen from power-on */
 
-void APRS_Init(void);              /* load the saved setting, once at boot */
+void APRS_Init(void);              /* load the saved setting and the log, once at boot */
 void APRS_SetAutoListen(bool on);  /* menu: save the setting and apply it now */
 void APRS_RxStart(void);     /* arm background Bell 202 RX on the current VFO */
 void APRS_RxStop(void);      /* disarm, give PA4/ADC/DAC back to the firmware */
-void APRS_Suspend(void);     /* an overlay app runs: stop sampling, keep the history */
-void APRS_Resume(void);      /* the app returned: the main loop re-arms RX */
+void APRS_Suspend(void);     /* an overlay app runs: stop sampling */
+void APRS_Resume(void);      /* the app returned: the main loop re-arms RX if AprsRx is on */
 void APRS_BgPoll(void);      /* drain the sample ring + demod; call from main loop */
 bool APRS_AdcYield(void);    /* mask the sampler + free ADC ch8 for a battery read */
 void APRS_AdcResume(void);   /* re-arm ch4 sampling after a battery read */
-void APRS_Run(void);         /* open the read-only viewer (starts RX if off) */
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+int32_t APRS_Ctl(uint8_t op, uint32_t arg, void *out);   /* the aprs_ctl service */
+#endif
 void ACTION_Aprs(void);      /* side-key action wrapper, defined in action.c */
 
 #else

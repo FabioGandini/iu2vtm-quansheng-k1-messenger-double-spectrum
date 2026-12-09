@@ -204,6 +204,9 @@ bool ACTION_IsAvailable(uint8_t action)
         case ACTION_OPT_BEAM:     shortcut = APP_SHORTCUT_BEAM;     break;
 #endif
         case ACTION_OPT_TONECALL: shortcut = APP_SHORTCUT_TONECALL; break;
+#ifdef ENABLE_FEAT_F4HWN_APRS
+        case ACTION_OPT_APRS:     shortcut = APP_SHORTCUT_APRS;     break;
+#endif
         default:                  return true;
     }
     return APP_OverlayShortcutInstalled(shortcut);
@@ -628,8 +631,9 @@ void ACTION_Beacon(void)
 #ifdef ENABLE_FEAT_F4HWN_APRS
 void ACTION_Aprs(void)
 {
-    APRS_Run();                            /* open the viewer; starts background RX if off */
-    GUI_SelectNextDisplay(DISPLAY_MAIN);
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    ACTION_LaunchApp(APP_SHORTCUT_APRS);   /* APRS RX shows the APRS log */
+#endif
 }
 #endif
 

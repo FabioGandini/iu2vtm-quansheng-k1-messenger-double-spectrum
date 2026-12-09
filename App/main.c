@@ -201,7 +201,7 @@ void Main(void)
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_APRS
-    APRS_Init();  // saved AprsRx setting; the main loop starts RX when it is on
+    APRS_Init();  // AprsRx setting and APRS log, before an app resumes; the main loop starts RX when AprsRx is on
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG

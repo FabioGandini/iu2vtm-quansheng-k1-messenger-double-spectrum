@@ -192,7 +192,9 @@ uint8_t MB_AssetWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32
 /* Firmware-managed zones are compacted from 0x200000 onward:                 */
 /*   0x000000  bank 0 config  (channels/settings)      ] per-bank             */
 /*   0x020000  K10 factory calibration (protected; dedicated restore only)   */
-/*   0x0B0000  calibration restore staging + recovery marker (16 KiB)         */
+/*   0x0B0000  calibration restore staging + recovery marker (8 KiB)          */
+/*   0x0DE000  APRS RX log (8 KiB, app/aprs.c)                                */
+/*   0x0E0000  32 big overlay-app slots (512 KiB, apps/app_overlay.h)         */
 /*   0x160000  offline GPS maps (640 KiB), through 0x1FFFFF                   */
 /*   0x200000  boot logo (4 KiB)                       ] shared               */
 /*   0x201000  RX/TX log (32 KiB)                      ] shared               */

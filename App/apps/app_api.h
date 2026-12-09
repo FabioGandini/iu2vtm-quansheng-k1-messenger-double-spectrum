@@ -63,7 +63,9 @@
  *      12 KiB of code in a 16 KiB slot; radio_ctl: model-specific radio
  *      operations, Spectrum's RX state and settled raw-RSSI sample included;
  *      rec_log: a record log kept in the free sectors of the app's big slot,
- *      written while the app runs (the sector cache is not used) */
+ *      written while the app runs (the sector cache is not used); aprs_ctl:
+ *      the resident APRS RX demodulator and its log of the frames received,
+ *      in the background or while the app runs (APRS RX) */
 #define APP_ABI_MAJOR  1u
 #define APP_API_LEVEL  5u
 
@@ -91,6 +93,8 @@
 /* API level of the record log (rec_log). An app that keeps working without
  * it checks api_level at run time and keeps its own minimum. */
 #define APP_API_LOG    5u
+/* API level of the resident APRS RX service (aprs_ctl). */
+#define APP_API_APRS   5u
 
 /* KEY codes mirrored from driver/keyboard.h (enum KEY_Code_e). Kept in sync by
  * value so the app stays independent of the firmware headers. */
@@ -266,6 +270,27 @@ typedef struct {
     void *const *rec;     /* rec[0] the newest; each points to a record      */
     uint8_t     *count;   /* records in the queue                            */
 } app_log_queue_t;
+
+/* Resident APRS RX operations (API level 5, aprs_ctl below). */
+enum {
+    APP_APRS_POLL  = 0, /* runs the demodulator, starting RX first if needed;
+                           returns the frames logged since power-on            */
+    APP_APRS_BUSY  = 1, /* 1 while a slicer is inside a preamble or a frame    */
+    APP_APRS_COUNT = 2, /* frames held in the log                             */
+    APP_APRS_READ  = 3, /* arg: 0 = newest .. count - 1; out: app_aprs_frame_t */
+    APP_APRS_CLEAR = 4, /* erases the log (two sector erases)                 */
+};
+#define APP_APRS_ERROR      (-1)
+#define APP_APRS_FRAME_MAX  330u   /* 10 addresses + control + PID + 256 info + FCS */
+
+/* One frame of the log, as AX.25 sent it (the FCS included). */
+typedef struct {
+    uint16_t len;      /* bytes in buf; 0 when READ fails                     */
+    int16_t  rssi;     /* dBm at the end of the frame                         */
+    uint8_t  buf[APP_APRS_FRAME_MAX];
+} app_aprs_frame_t;
+_Static_assert(sizeof(app_aprs_frame_t) == 334u,
+               "app APRS frame layout must stay stable");
 
 _Static_assert(sizeof(app_beam_channel_t) == 44u,
                "BEAM ABI/wire channel layout changed");
@@ -687,6 +712,26 @@ typedef struct app_api {
      * which were being dropped anyway. CLEAR empties the queue (*count = 0)
      * and erases the log. */
     int32_t  (*rec_log)(uint8_t op, uint32_t arg, void *rec);
+    /* ---- API level 5: resident APRS RX (APP_APRS_* above) ----
+     * The firmware decodes APRS itself (app/aprs.c) and keeps every frame in
+     * its APRS log, two sectors of the external flash: in the background when
+     * the AprsRx setting is on, and while an app polls it. The loader stops
+     * RX for every app (the PA4 capture and the RAM of its buffers become the
+     * app's); the first POLL starts it again for this app, on its own: do not
+     * open the PA4 capture (af_capture_*) as well. While RX runs, the stack
+     * must stay above the RX buffers: about 3 KiB below app_main's caller,
+     * where an app that leaves RX off has about 5 KiB.
+     *
+     * POLL drains the samples taken since the previous call (53 ms of them
+     * at most; older ones are lost) through the demodulator; a frame it
+     * completes goes to the log (three page programs, about 1.5 ms, or a
+     * sector erase first, 35 ms typically). Call it at least every 50 ms.
+     * BUSY tells when a frame may be on its way, to keep slow work (the key
+     * scan, a redraw) out of it as long as possible. READ walks the log to
+     * the frame (a few ms at worst). After the app, RX goes on in the
+     * background if AprsRx is on, and stops otherwise. A build without
+     * resident APRS leaves the slot NULL. */
+    int32_t  (*aprs_ctl)(uint8_t op, uint32_t arg, void *out);
 
 } app_api_t;
 
@@ -714,7 +759,8 @@ _Static_assert(offsetof(app_api_t, handoff) == 356u &&
                offsetof(app_api_t, leaf_load) == 408u &&
                offsetof(app_api_t, radio_ctl) == 412u &&
                offsetof(app_api_t, rec_log) == 416u &&
-               sizeof(app_api_t) == 420u,
+               offsetof(app_api_t, aprs_ctl) == 420u &&
+               sizeof(app_api_t) == 424u,
                "app_api_t is append-only: every edition shares this layout");
 
 /* Wrap-safe modular ordering for deadlines less than half a cycle-counter

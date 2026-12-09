@@ -49,6 +49,8 @@
  *   0x158000  slot 129 ]  32 slots x 16 KiB = 512 KiB, 0x0E0000..0x15FFFF
  *     ...              ]  each slot: 4 KiB header sector + 12 KiB code area
  *   0x0E0000  slot 159 ]
+ *   0x0DE000  the resident APRS log (8 KiB, app/aprs.c): growing the region
+ *             further down means stepping over it
  *
  * A big slot takes any app; only a paged app (APP_FLAG_PAGED, API level 5)
  * uses more than 4 KiB of its code area, see app_leaf_dir_t below.
@@ -156,6 +158,7 @@ uint32_t APP_SlotBase(uint8_t slot);
 #define APP_SHORTCUT_BEAM     0x08u
 #define APP_SHORTCUT_TONECALL 0x03u
 #define APP_SHORTCUT_SPECTRUM 0x05u
+#define APP_SHORTCUT_APRS     0x06u
 
 /* Optional resident facilities an app may require.  Requirements live in the
  * previously reserved header bytes, so app_header_t remains 64 bytes. */

@@ -266,7 +266,7 @@ SECTIONS
   /* Resident APRS RX buffers (app/aprs.c), the last static RAM, right below
      the stack. An overlay app runs with APRS RX suspended and its stack may
      grow down into them, as into this RAM before resident APRS took it: the
-     firmware rebuilds them, and checks the history, before decoding again.
+     firmware rebuilds them before decoding again (the frames are in flash).
      Inside _sbss.._ebss, so startup clears them and the RAM figures and the
      stack watermark count them as used; an app that reaches them reads 0 free
      stack in System Info. NOLOAD: zero-initialized, never in the FLASH image. */

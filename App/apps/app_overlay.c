@@ -146,7 +146,7 @@ enum {
 
 /* Keep the small zero-initialized state together so callbacks can address it
  * from one base. The nonzero RNG seed stays separate to keep this in .bss. */
-#define APP_SHORTCUT_COUNT 6u   /* positions used by app_shortcut_index() */
+#define APP_SHORTCUT_COUNT 7u   /* positions used by app_shortcut_index() */
 
 static struct {
     uint16_t asset_size;
@@ -166,7 +166,6 @@ static struct {
     uint8_t pending_kind;  /* 0 = none, 1 = BEAM/VFO, 2 = memory */
     bool shortcuts_cached;
     uint8_t shortcut_slots[APP_SHORTCUT_COUNT];   /* per position, 0xFF = none */
-    uint8_t slot_revision;
     /* Hand-off mailbox (RAM only): the slot to launch next, plus one (0 =
      * none); the message, its length and the sender's slot; whether the
      * running app was launched by a hand-off it has not read yet. */
@@ -178,6 +177,7 @@ static struct {
      * 32, where a byte field costs one load. */
     bool    journal_ready;
     bool    journal_pending;
+    uint8_t slot_revision; /* past them: the 7th shortcut position took a byte */
 #ifdef APP_SERIAL
     /* USB serial port: the receive total at the app's read position, the
      * events serial_ctl has not reported yet, the host configuration count it
@@ -1543,6 +1543,7 @@ static int8_t app_shortcut_index(uint8_t shortcut)
     if (shortcut == APP_SHORTCUT_BEAM)     return SHORTCUT_POS(3);
     if (shortcut == APP_SHORTCUT_TONECALL) return SHORTCUT_POS(4);
     if (shortcut == APP_SHORTCUT_SPECTRUM) return SHORTCUT_POS(5);
+    if (shortcut == APP_SHORTCUT_APRS)     return SHORTCUT_POS(6);
     return -1;
 }
 _Static_assert(APP_SLOT_COUNT < 0xFFu, "0xFF marks a shortcut no app holds");
@@ -2088,6 +2089,9 @@ static const app_api_t app_api = {
     .leaf_load           = app_leaf_load,
     .radio_ctl           = app_radio_ctl,
     .rec_log             = app_rec_log,
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    .aprs_ctl            = APRS_Ctl,
+#endif
 };
 
 /* Hand-off guards: a chain of apps that hand off to each other for ever (a
@@ -2227,7 +2231,8 @@ static uint8_t app_launch(uint8_t slot)
 #ifdef ENABLE_FEAT_F4HWN_APRS
     /* Resident APRS samples PA4 from a 9.6 kHz interrupt: the app may capture
      * PA4 itself, and the main loop that decodes stops while it runs. Give the
-     * app ADC1, the DAC and the CPU; the main loop re-arms RX afterwards. */
+     * app ADC1, the DAC, the CPU and the RAM of the RX buffers; APRS RX starts
+     * RX again itself (aprs_ctl), the main loop re-arms it afterwards. */
     APRS_Suspend();
 #endif
 

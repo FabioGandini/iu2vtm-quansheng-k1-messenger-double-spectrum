@@ -7,6 +7,10 @@
  * the overlay assets there, are baked here as constants (gen_assets.py:
  * 127*cos(2 pi f n / 9600)). The PA4 audio capture (overlay API level 3,
  * app_overlay.c) is replicated here so this module stays self-contained.
+ *
+ * Every frame goes to the APRS log in the external flash; the APRS RX overlay
+ * app shows it (aprs_ctl, API level 5) and runs this demodulator while it is
+ * open: one demodulator, one store.
  */
 #include "app/aprs.h"
 
@@ -17,24 +21,26 @@
 #include <stddef.h>
 #include "py32f0xx.h"
 #include "driver/bk4819.h"
-#include "driver/keyboard.h"
 #include "driver/py25q16.h"
-#include "driver/st7565.h"
-#include "driver/system.h"
-#include "ui/helper.h"
 #include "audio.h"
 #include "scheduler.h"
 #include "settings.h"
 #include "functions.h"
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+#include "apps/app_api.h"
+#include "apps/app_overlay.h"
+#endif
+
+#if !(defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_AIRCOPY_FLASH) || \
+      defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS))
+#error "the APRS log needs the raw flash writes (PY25Q16_WriteBufferPhysical)"
+#endif
 
 /* ---- sampling ---- */
 #define FS              9600u
-#define CYC_PER_SAMPLE  (48000000u / FS)   /* 5000 cycles at 48 MHz */
-#define HOUSE_EVERY     480u               /* samples between key/screen slots (50 ms) */
-#define BUSY_MAX        60u                /* serve them anyway after 60 busy slots (3 s) */
-#define REFRESH_SLOTS   100u               /* 5 s periodic redraw */
 #define DUP_MS          1000u              /* the same frame from another slicer */
-#define RING_SZ         256u               /* power of two, ~26 ms of 9.6 kHz samples */
+#define RING_SZ         512u               /* power of two, ~53 ms of 9.6 kHz samples:
+                                              longer than a typical sector erase (35 ms) */
 
 /* ---- demodulator (aprsrx test/model_rx.py, class Demod) ---- */
 #define BP_B0       5356
@@ -53,7 +59,22 @@
 #define FRAME_MAX   330u
 #define FRAME_MIN   18u
 #define FCS_GOOD    0xF0B8u
-#define HISTORY     3u     /* kept small for resident RAM (overlay used 5 on its stack) */
+
+/* ---- APRS log: two 4 KiB sectors of the external flash, right below the
+ * lowest big app slot (0x0E0000), in the blank part of the stock dump. ---- */
+#define LOG_BASE    0x0DE000u
+#define LOG_SECTOR  0x1000u
+#define LOG_TAG     8u                     /* start word + done word */
+#define LOG_FREE    0xFFFFFFFFu            /* an erased word */
+#define LOG_MARK    0xA5u                  /* top byte of a start word */
+#define LOG_ALL     0xFFFFu                /* log_walk: count every frame */
+
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+_Static_assert(LOG_BASE + 2u * LOG_SECTOR ==
+               APP_BIG_REGION_TOP - APP_BIG_SLOT_COUNT * APP_BIG_SLOT_STRIDE,
+               "the APRS log ends where the lowest big slot starts");
+_Static_assert(FRAME_MAX == APP_APRS_FRAME_MAX, "app_aprs_frame_t holds a whole frame");
+#endif
 
 /* ---- baked front-end init (overlay DEMOD_INIT / COS1200 / COS2200) ---- */
 static const int8_t COS1200[8]  = { 127, 90, 0, -90, -127, -90, 0, 90 };
@@ -63,12 +84,6 @@ static const int8_t COS2200[48] = {
     -127, -17, 123,  49,-110, -77,  90, 101, -64,-117,  33, 126,
        0,-126, -33, 117,  63,-101, -90,  77, 110, -49,-123,  17,
 };
-
-typedef struct {
-    uint16_t len;
-    int16_t  rssi;
-    uint8_t  buf[FRAME_MAX];
-} frame_t;
 
 /* the front end shared by the slicers */
 typedef struct {
@@ -94,32 +109,16 @@ typedef struct {
 } sl_t;
 
 /* ---- module state ----
- * The big buffers (2.7 KiB) form one block in .aprs_shared, which the linker
+ * The big buffers (2.2 KiB) form one block in .aprs_shared, which the linker
  * script places last in static RAM, right below the stack. An overlay app
  * runs with RX suspended (APRS_Suspend), and its stack may grow down into
- * them as it grew into this RAM before resident APRS took it: the APRS RX
- * app alone takes about 3.5 KiB of stack, more than the 2.6 KiB left above
- * them. Hence the order, history at the bottom,
- * furthest from the stack: the demodulator and the ring at the top are
- * rebuilt by every APRS_RxStart(), the history is checked there (aprs_seal). */
+ * them as it grew into this RAM before resident APRS took it: every RX start
+ * rebuilds them. The frames themselves are in the flash log, out of reach. */
 static struct {
-    frame_t           frames[HISTORY];
-    dem_t             dem;              /* persistent demod front-end (was a Run() local) */
+    dem_t             dem;              /* persistent demod front-end */
     sl_t              sl[NSL];
-    volatile uint16_t ring[RING_SZ];    /* TIM14 ISR -> APRS_BgPoll */
+    volatile uint16_t ring[RING_SZ];    /* TIM14 ISR -> aprs_drain */
 } s_ram __attribute__((section(".aprs_shared")));
-
-static frame_t *s_history[HISTORY];   /* newest first */
-static char     s_line[22];           /* one display row builder (18 chars + NUL) */
-
-static struct {
-    bool     running;
-    uint8_t  prevKey;
-    uint8_t  count, cur;              /* history count, frame shown (0 = newest) */
-    uint8_t  redraw, refresh;
-    uint16_t nOk;                     /* frames received */
-    uint32_t tFrame;                  /* ms of the last frame */
-} g;
 
 static uint32_t aprs_ms(void) { return SCHEDULER_GetTick10ms() * 10u; }
 
@@ -171,17 +170,19 @@ static void afc_open(void)
     afc_select_pa4();
 }
 
-/* ---- background sampler state (TIM14 ISR at FS Hz -> ring -> APRS_BgPoll) ---- */
+/* ---- background sampler state (TIM14 ISR at FS Hz -> ring -> aprs_drain) ---- */
 bool gAprsRxActive   = false;          /* drives power-save suppression + main-loop BgPoll */
 bool gAprsAutoListen = false;          /* saved (APRS_Init): listening keeps the radio out of power save */
 
-static bool              s_listen;     /* this session: the setting, then the viewer (on) or 0 (off) */
-static bool              s_held;       /* an overlay app owns PA4 / ADC1 (APRS_Suspend) */
-static bool              s_sealed;     /* the history checksum below waits for a check */
-static uint16_t          s_seal;       /* history checksum taken by APRS_Suspend */
+static bool              s_held;       /* an overlay app runs (APRS_Suspend) */
 static volatile uint16_t s_head;       /* ISR writes */
-static uint16_t          s_tail;       /* BgPoll reads */
+static uint16_t          s_tail;       /* aprs_drain reads */
 static volatile bool     s_rebias;     /* PA4 DAC bias must be re-asserted after TX/voice */
+
+/* The last frame logged, to drop the copy another slicer gives of it. */
+static uint16_t s_rx;                  /* frames logged since power-on */
+static uint16_t s_last_n, s_last_fcs;
+static uint32_t s_last_ms;
 
 static inline void aprs_push(uint16_t v)
 {
@@ -202,7 +203,7 @@ static bool aprs_busy_elsewhere(void)
     return false;
 }
 
-/* front-end + slicer init (the former APRS_Run() setup block) */
+/* front-end + slicer init */
 static void aprs_demod_init(void)
 {
     for (uint8_t k = 0; k < NSL; k++) {
@@ -254,6 +255,115 @@ static void afc_close(void)
     GPIOA->MODER  = (GPIOA->MODER & ~(3u << 8)) | afc.moder4;
 }
 
+/* ---- the APRS log ----
+ * Two sectors, newest frames last, shown newest first. A sector starts with
+ * its generation, programmed right after its erase: of two sectors, the one
+ * with the higher generation is the newest, the other one is full. Then come
+ * the frames, one after the other, each in a place of its own size: a start
+ * word (LOG_MARK in the top byte, -RSSI in dBm, the frame bytes with their
+ * FCS in the low half), a done word, the bytes (rounded up to 4). The start
+ * word is programmed first, so the place after the last one started is always
+ * blank; then the bytes; the done word (0) last, so a frame a switch-off cut
+ * short is skipped. When the next frame does not fit in the newest sector, it
+ * erases the other one, which becomes the newest: the frames it held, the
+ * oldest, are dropped. As rec_log (app_overlay.c) does, every erase and program
+ * goes straight to the flash, never through the sector cache, which is the
+ * RAM an overlay app runs from: the app writes here through aprs_ctl. The log
+ * lies above the config banks, where physical and mapped addresses agree. */
+static struct {
+    uint32_t cur;          /* the newest sector; 0: none written yet */
+    uint32_t gen;          /* its generation                         */
+    uint16_t used;         /* its bytes used: where the next frame goes */
+    uint16_t count;        /* complete frames in the newest sector   */
+    uint16_t count_old;    /* complete frames in the other one       */
+} s_log;
+
+static uint32_t log_other(uint32_t sector)
+{
+    return sector == LOG_BASE ? LOG_BASE + LOG_SECTOR : LOG_BASE;
+}
+
+/* Walk a sector from its first place: the complete frames before the n-th one
+ * (LOG_ALL: all of them), *off where the walk stopped, at that frame or at the
+ * first blank place. A word that is neither blank nor a start word ends the
+ * sector (*off = LOG_SECTOR): nothing is ever programmed over it. */
+static uint16_t log_walk(uint32_t sector, uint16_t n, uint32_t *off)
+{
+    uint32_t o = 4u;
+    uint16_t done = 0;
+    while (o + LOG_TAG <= LOG_SECTOR) {
+        uint32_t tag[2];
+        PY25Q16_ReadBuffer(sector + o, tag, sizeof tag);
+        if (tag[0] == LOG_FREE)
+            break;
+        const uint32_t len = tag[0] & 0xFFFFu;
+        if ((tag[0] >> 24) != LOG_MARK || len < FRAME_MIN || len > FRAME_MAX) {
+            o = LOG_SECTOR;
+            break;
+        }
+        if (tag[1] == 0u) {
+            if (done == n)
+                break;
+            done++;
+        }
+        o += LOG_TAG + ((len + 3u) & ~3u);
+    }
+    *off = o;
+    return done;
+}
+
+static void log_open(void)
+{
+    uint32_t other = 0;
+    s_log.cur = 0;
+    for (uint32_t s = LOG_BASE; s < LOG_BASE + 2u * LOG_SECTOR; s += LOG_SECTOR) {
+        uint32_t gen;
+        PY25Q16_ReadBuffer(s, &gen, sizeof gen);
+        if (gen == LOG_FREE)
+            continue;
+        if (s_log.cur && gen < s_log.gen) {
+            other = s;
+            continue;
+        }
+        other     = s_log.cur;
+        s_log.cur = s;
+        s_log.gen = gen;
+    }
+    s_log.count = s_log.count_old = 0;
+    if (s_log.cur) {
+        uint32_t off;
+        s_log.count = log_walk(s_log.cur, LOG_ALL, &off);
+        s_log.used  = (uint16_t)off;
+        if (other)
+            s_log.count_old = log_walk(other, LOG_ALL, &off);
+    }
+}
+
+/* One frame, FCS included. Three page programs (about 1.5 ms); a sector erase
+ * first when the newest sector is full (35 ms typically, 300 ms at worst). */
+static void log_append(const uint8_t *buf, uint16_t n, int16_t rssi)
+{
+    const uint32_t place = LOG_TAG + ((n + 3u) & ~3u);
+    if (!s_log.cur || s_log.used + place > LOG_SECTOR) {
+        const uint32_t s = log_other(s_log.cur);
+        s_log.count_old = s_log.cur ? s_log.count : 0u;
+        s_log.gen++;
+        PY25Q16_SectorErasePhysical(s);
+        PY25Q16_WriteBufferPhysical(s, &s_log.gen, sizeof s_log.gen);
+        s_log.cur   = s;
+        s_log.count = 0;
+        s_log.used  = 4u;
+    }
+    const uint32_t a = s_log.cur + s_log.used;
+    const uint32_t level = rssi < 0 ? (uint32_t)(-rssi) & 0xFFu : 0u;
+    const uint32_t tag[2] = { ((uint32_t)LOG_MARK << 24) | (level << 16) | n, 0u };
+    PY25Q16_WriteBufferPhysical(a, &tag[0], sizeof tag[0]);
+    PY25Q16_WriteBufferPhysical(a + LOG_TAG, buf, n);
+    PY25Q16_WriteBufferPhysical(a + 4u, &tag[1], sizeof tag[1]);
+    s_log.count++;
+    s_log.used = (uint16_t)(s_log.used + place);
+}
+
 /* ---- demodulator (verbatim from aprsrx_app.c) ---- */
 static bool callChar(uint8_t c) { return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' '; }
 
@@ -264,25 +374,20 @@ static bool isUI(const uint8_t *f, uint16_t n)
     return (f[e] & 1u) && e + 2u < end && f[e + 1] == 0x03u && f[e + 2] == 0xF0u;
 }
 
+/* A good frame from a slicer: logged unless another slicer just gave it (the
+ * same length and FCS within DUP_MS). */
 static void accept(const sl_t *m)
 {
-    uint16_t n = m->n;
-    uint32_t t = aprs_ms();
-    frame_t *f = s_history[0];
-    if (!(g.count && n == f->len && f->buf[n - 1] == m->buf[n - 1] && f->buf[n - 2] == m->buf[n - 2]
-          && t - g.tFrame < DUP_MS)) {
-        f = s_history[HISTORY - 1u];
-        for (unsigned k = HISTORY - 1u; k; k--) s_history[k] = s_history[k - 1u];
-        s_history[0] = f;
-        for (uint16_t k = 0; k < n; k++) f->buf[k] = m->buf[k];
-        f->len  = n;
-        f->rssi = BK4819_GetRSSI_dBm();
-        if (g.count < HISTORY) g.count++;
-        g.nOk++;
-        g.cur = 0;
-        g.redraw = 1;
+    const uint16_t n   = m->n;
+    const uint16_t fcs = (uint16_t)(m->buf[n - 2u] | (m->buf[n - 1u] << 8));
+    const uint32_t t   = aprs_ms();
+    if (!(s_rx && n == s_last_n && fcs == s_last_fcs && t - s_last_ms < DUP_MS)) {
+        log_append(m->buf, n, BK4819_GetRSSI_dBm());   /* while the carrier is still up */
+        s_last_n   = n;
+        s_last_fcs = fcs;
+        s_rx++;
     }
-    g.tFrame = t;
+    s_last_ms = t;
 }
 
 __attribute__((noinline))
@@ -373,177 +478,34 @@ static void slice(sl_t *m, int32_t a, int32_t b)
     }
 }
 
-/* ---- display ---- */
-static char safeCh(uint8_t c) { return (c < 0x20u || c > 0x7Eu) ? '.' : (char)c; }
-
-/* "F4HWN-7" from an AX.25 address field (6 chars <<1, then SSID) */
-static char *putCall(char *o, const uint8_t *a)
+/* Drain the sample ring through the demodulator. Past an overrun (a sector
+ * erase longer than the ring) the oldest samples are gone: skip to the
+ * RING_SZ newest instead of decoding a ring the ISR has lapped. */
+static void aprs_drain(void)
 {
-    for (uint8_t i = 0; i < 6u; i++) { char c = (char)(a[i] >> 1); if (c != ' ') *o++ = c; }
-    uint8_t ssid = (uint8_t)((a[6] >> 1) & 15u);
-    if (ssid) {
-        *o++ = '-';
-        if (ssid >= 10u) { *o++ = '1'; ssid = (uint8_t)(ssid - 10u); }
-        *o++ = (char)('0' + ssid);
+    const uint16_t head = s_head;           /* volatile snapshot */
+    if ((uint16_t)(head - s_tail) > RING_SZ)
+        s_tail = (uint16_t)(head - RING_SZ);
+    while (s_tail != head) {
+        int32_t adc = (int32_t)s_ram.ring[s_tail & (RING_SZ - 1u)];
+        s_tail = (uint16_t)(s_tail + 1u);
+        int32_t a, b;
+        front(&s_ram.dem, adc, &a, &b);
+        for (uint8_t k = 0; k < NSL; k++) slice(&s_ram.sl[k], a, b);
     }
-    return o;
-}
-
-/* print s on one small-font row (line 0..6), truncated to 18 characters */
-static void row(const char *s, uint8_t line)
-{
-    uint8_t i = 0;
-    while (s[i] && i < 18u) { s_line[i] = s[i]; i++; }
-    s_line[i] = '\0';
-    UI_PrintStringSmallNormal(s_line, 0, 0, line);
-}
-
-static void draw(void)
-{
-    UI_DisplayClear();
-
-    if (!g.count) {
-        UI_PrintStringSmallBold("APRS RX", 0, 0, 0);
-        row(gAprsRxActive ? "Listening (bg)..." : "Stopped", 2);
-        row("Bell202 on VFO", 3);
-        row("EXIT:bg *:clr 0:off", 6);
-        ST7565_BlitFullScreen();
-        return;
-    }
-
-    const frame_t *fr = s_history[g.cur];
-    const uint8_t *f = fr->buf;
-    unsigned end = fr->len - 2u;            /* FCS not shown */
-
-    /* source call, bold, line 0 */
-    char *o = putCall(s_line, f + 7);
-    *o = '\0';
-    UI_PrintStringSmallBold(s_line, 0, 0, 0);
-
-    /* ">DEST,path" line 1 (as far as the address field end) */
-    char tmp[40];
-    o = tmp; *o++ = '>'; o = putCall(o, f);
-    unsigned e = 13;
-    while (!(f[e] & 1u) && e + 7u < end) {
-        e += 7;
-        if ((unsigned)(o - tmp) < 28u) { *o++ = ','; o = putCall(o, f + e - 6); if (f[e] & 0x80u) *o++ = '*'; }
-    }
-    *o = '\0';
-    row(tmp, 1);
-
-    /* info field (after control 0x03 + PID 0xF0), word-wrapped over lines 2..5:
-     * fill up to 18 chars, but break at the last space so words aren't split
-     * (a single word longer than a line still falls back to a hard break). */
-    unsigned i = e + 3u;
-    uint8_t line = 2;
-    while (i < end && line <= 5u) {
-        unsigned j = i, lastSpace = 0; bool haveSpace = false, hitWidth = false;
-        unsigned col = 0;
-        while (j < end) {
-            if (col == 18u) { hitWidth = true; break; }
-            if (f[j] == ' ') { lastSpace = j; haveSpace = true; }
-            j++; col++;
-        }
-        unsigned lineEnd = (hitWidth && haveSpace) ? lastSpace : j;  /* break at space if mid-word */
-        uint8_t c = 0;
-        for (unsigned k = i; k < lineEnd && c < 18u; k++) s_line[c++] = safeCh(f[k]);
-        s_line[c] = '\0';
-        UI_PrintStringSmallNormal(s_line, 0, 0, line++);
-        i = lineEnd;
-        while (i < end && f[i] == ' ') i++;   /* swallow the break space(s) */
-    }
-
-    /* bottom line 6: "n/N  f=NN  -XXdBm" */
-    o = s_line;
-    *o++ = (char)('1' + g.cur); *o++ = '/'; *o++ = (char)('0' + g.count);
-    *o++ = ' '; *o++ = 'f'; *o++ = '=';
-    { unsigned v = g.nOk, d = 10000u; bool lead = false;
-      while (d) { unsigned q = v / d; v %= d; if (q || lead || d == 1u) { *o++ = (char)('0' + q); lead = true; } d /= 10u; } }
-    *o++ = ' ';
-    { int16_t r = fr->rssi; if (r < 0) { *o++ = '-'; r = (int16_t)-r; }
-      unsigned v = (unsigned)r, d = 100u; bool lead = false;
-      while (d) { unsigned q = v / d; v %= d; if (q || lead || d == 1u) { *o++ = (char)('0' + q); lead = true; } d /= 10u; }
-      *o++ = 'd'; *o++ = 'B'; *o++ = 'm'; }
-    *o = '\0';
-    UI_PrintStringSmallNormal(s_line, 0, 0, 6);
-
-    ST7565_BlitFullScreen();
-}
-
-/* ---- keys, between frames ---- */
-static void house(void)
-{
-    uint8_t key = (uint8_t)KEYBOARD_GetKey();
-    if (++g.refresh >= REFRESH_SLOTS) { g.redraw = 1; g.refresh = 0; }
-
-    if (key != KEY_INVALID && key != g.prevKey) {
-        g.redraw = 1;
-        switch (key) {
-            case KEY_EXIT:                     g.running = false; break;  /* leave viewer, RX keeps running */
-            case KEY_0:    s_listen = false; APRS_RxStop(); g.running = false; break;  /* stop background RX for this session */
-            /* As in the APRS RX, POCSAG RX and ACARS RX apps: UP newer, DOWN older. */
-            case KEY_UP:   if (g.cur)                g.cur--;     break;  /* newer */
-            case KEY_DOWN: if (g.cur + 1u < g.count) g.cur++;     break;  /* older */
-            case KEY_STAR:
-            case KEY_2:    g.count = g.cur = 0; g.nOk = 0;        break;  /* clear */
-            default: break;
-        }
-    }
-    g.prevKey = key;
-
-    if (g.redraw) { g.redraw = 0; g.refresh = 0; draw(); }
 }
 
 /* ---- background RX: start / stop / poll ---- */
 
-/* CRC-16 (AX.25 FCS polynomial) of the history buffers in .aprs_shared. */
-static uint16_t aprs_history_sum(void)
-{
-    const uint8_t *p = (const uint8_t *)s_ram.frames;
-    uint16_t c = 0xFFFFu;
-    for (unsigned k = 0; k < sizeof s_ram.frames; k++) {
-        c ^= p[k];
-        for (uint8_t i = 0; i < 8u; i++) c = (c & 1u) ? (uint16_t)((c >> 1) ^ 0x8408u) : (uint16_t)(c >> 1);
-    }
-    return c;
-}
-
-/* Taken before an overlay app, checked before the next decode: a deep app
- * stack may have run over the history (see s_ram). A hand-off chain of apps
- * keeps the first seal. */
-static void aprs_seal(void)
-{
-    if (g.count && !s_sealed) {
-        s_seal   = aprs_history_sum();
-        s_sealed = true;
-    }
-}
-
-static void aprs_check_seal(void)
-{
-    if (!s_sealed)
-        return;
-    s_sealed = false;
-    if (aprs_history_sum() != s_seal)
-        g.count = g.cur = 0;            /* overwritten by an app's stack: drop it */
-}
-
 /* Arm continuous Bell 202 RX on the current VFO/channel. PA4 audio is captured
- * by the TIM14 ISR at FS Hz into the ring; APRS_BgPoll() runs the demod from
- * the main loop. Decode runs in the background regardless of the active screen. */
-void APRS_RxStart(void)
+ * by the TIM14 ISR at FS Hz into the ring; aprs_drain() runs the demodulator,
+ * from the main loop (APRS_BgPoll) or from the APRS RX app (aprs_ctl). */
+static void aprs_rx_start(void)
 {
-    if (gAprsRxActive || s_held)
+    if (gAprsRxActive)
         return;
 
-    /* The history survives a stop (0, the menu, an overlay app): only the
-     * first start sets it up; * or 2 in the viewer clears it. An app's stack
-     * may have overwritten it (checked) and the demodulator (rebuilt). */
-    if (!s_history[0])
-        for (unsigned k = 0; k < HISTORY; k++) s_history[k] = &s_ram.frames[k];
-    aprs_check_seal();
-    aprs_demod_init();
-
+    aprs_demod_init();                      /* an app's stack may have used s_ram */
     s_head = s_tail = 0;
     s_rebias = false;
 
@@ -573,6 +535,12 @@ void APRS_RxStart(void)
     gAprsRxActive = true;
 }
 
+void APRS_RxStart(void)
+{
+    if (!s_held)
+        aprs_rx_start();
+}
+
 /* Stop background RX and give PA4 / the ADC / DAC back to the firmware. */
 void APRS_RxStop(void)
 {
@@ -590,29 +558,32 @@ void APRS_RxStop(void)
 
 /* An overlay app runs: it may capture PA4 itself (API level 3) and the main
  * loop stops, so stop sampling for the duration instead of racing the app for
- * ADC1 conversions. Its stack may also take the RX buffers (s_ram): nothing
- * here touches them until APRS_RxStart() rebuilds them and checks the
- * history. The main loop re-arms RX afterwards if this session listens. */
+ * ADC1 conversions; its stack may also take the RX buffers (s_ram). The APRS
+ * RX app restarts RX itself (aprs_ctl). */
 void APRS_Suspend(void)
 {
     s_held = true;
     APRS_RxStop();
-    aprs_seal();
 }
 
+/* The app returned: the main loop re-arms RX if AprsRx is on. RX the APRS RX
+ * app started ends with it otherwise. */
 void APRS_Resume(void)
 {
     s_held = false;
+    if (!gAprsAutoListen)
+        APRS_RxStop();
 }
 
 /* Saved setting: 2 bytes at K10_APRS_ADDR = on/off, format marker. Off when
- * the marker is missing: listening keeps the radio out of power save. */
+ * the marker is missing: listening keeps the radio out of power save. Then
+ * find the newest frames in the log. */
 void APRS_Init(void)
 {
     uint8_t rec[2];
     PY25Q16_ReadBuffer(K10_APRS_ADDR, rec, sizeof(rec));
     gAprsAutoListen = rec[1] == K10_APRS_MAGIC && rec[0] != 0u;
-    s_listen = gAprsAutoListen;
+    log_open();
 }
 
 void APRS_SetAutoListen(bool on)
@@ -620,7 +591,6 @@ void APRS_SetAutoListen(bool on)
     const uint8_t rec[2] = { on ? 1u : 0u, K10_APRS_MAGIC };
     PY25Q16_WriteBuffer(K10_APRS_ADDR, rec, sizeof(rec), false);
     gAprsAutoListen = on;
-    s_listen = on;
     if (!on)
         APRS_RxStop();    /* ON starts from the main loop (APRS_BgPoll) */
 }
@@ -663,52 +633,83 @@ void APRS_BgPoll(void)
         return;
 
     if (!gAprsRxActive) {
-        if (!s_listen)                      /* setting off, or 0 in the viewer: stay off */
+        if (!gAprsAutoListen)               /* setting off: stay off */
             return;
-        APRS_RxStart();                     /* resident: listen on the current VFO without a key press */
+        APRS_RxStart();                     /* listen on the current VFO without a key press */
     }
-
-    uint16_t head = s_head;                 /* volatile snapshot */
-    unsigned budget = RING_SZ + 8u;         /* bound work, still fully drains */
-    while (s_tail != head && budget--) {
-        int32_t adc = (int32_t)s_ram.ring[s_tail & (RING_SZ - 1u)];
-        s_tail = (uint16_t)(s_tail + 1u);
-        int32_t a, b;
-        front(&s_ram.dem, adc, &a, &b);
-        for (uint8_t k = 0; k < NSL; k++) slice(&s_ram.sl[k], a, b);
-    }
+    aprs_drain();
 }
 
-/* Return to the main screen with every key up, PTT included: the EXIT or 0
- * that closed the viewer would otherwise reach it as a fresh press. */
-static void aprs_wait_release(void)
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+/* A slicer is busy inside a preamble (two back-to-back flags, then 3 bytes) or
+ * a frame whose first bytes look like a callsign: noise is busy ~4 % of the time. */
+static bool aprs_busy(void)
 {
-    for (uint8_t stable = 0; stable < 10u; ) {
-        stable = KEYBOARD_GetKey() == KEY_INVALID ? (uint8_t)(stable + 1u) : 0u;
-        SYSTEM_DelayMs(10);
-        APRS_BgPoll();
+    for (uint8_t k = 0; k < NSL; k++) {
+        const sl_t *m = &s_ram.sl[k];
+        if ((m->pre && m->bits < PRE_BITS) || (m->inframe && m->n && m->hdr))
+            return true;
     }
+    return false;
 }
 
-/* ---- read-only viewer (side-key action). Starts RX if off, keeps decoding
- * while open, and leaves it running in the background on EXIT. ---- */
-void APRS_Run(void)
+/* Frame `back` of the log (0 the newest) into *out; its length, or
+ * APP_APRS_ERROR (out->len 0) past the oldest. */
+static int32_t log_read(uint32_t back, app_aprs_frame_t *out)
 {
-    s_listen = true;                   /* opening the viewer listens for this session */
-    if (!gAprsRxActive)
-        APRS_RxStart();
-
-    g.running = true;
-    g.prevKey = KEY_INVALID;
-    g.redraw  = 1;
-    g.refresh = 0;
-    draw();
-
-    while (g.running) {
-        APRS_BgPoll();      /* keep decoding while the viewer is open */
-        house();            /* keys + periodic redraw; EXIT/0 clear g.running */
+    out->len  = 0;
+    out->rssi = 0;
+    if (back >= (uint32_t)s_log.count + s_log.count_old)
+        return APP_APRS_ERROR;
+    /* The newest sector's frames, then the other one's. */
+    uint32_t sector = s_log.cur;
+    uint32_t i = s_log.count - 1u - back;
+    if (back >= s_log.count) {
+        sector = log_other(sector);
+        i += s_log.count_old;
     }
-    aprs_wait_release();
+    uint32_t off;
+    log_walk(sector, (uint16_t)i, &off);
+    if (off + LOG_TAG > LOG_SECTOR)
+        return APP_APRS_ERROR;
+    uint32_t tag;
+    PY25Q16_ReadBuffer(sector + off, &tag, sizeof tag);
+    const uint32_t n = tag & 0xFFFFu;
+    if ((tag >> 24) != LOG_MARK || n < FRAME_MIN || n > FRAME_MAX)
+        return APP_APRS_ERROR;
+    PY25Q16_ReadBuffer(sector + off + LOG_TAG, out->buf, n);
+    out->len  = (uint16_t)n;
+    out->rssi = (int16_t)-(int16_t)((tag >> 16) & 0xFFu);
+    return (int32_t)n;
 }
+
+/* The aprs_ctl service (API level 5, APP_APRS_* in app_api.h). */
+int32_t APRS_Ctl(uint8_t op, uint32_t arg, void *out)
+{
+    switch (op) {
+    case APP_APRS_POLL:
+        /* The loader suspended RX for the app: this app asks for it. */
+        if (!aprs_busy_elsewhere()) {
+            aprs_rx_start();
+            aprs_drain();
+        }
+        return s_rx;
+    case APP_APRS_BUSY:
+        return gAprsRxActive && aprs_busy();
+    case APP_APRS_COUNT:
+        return (int32_t)s_log.count + s_log.count_old;
+    case APP_APRS_READ:
+        return log_read(arg, out);
+    case APP_APRS_CLEAR:
+        PY25Q16_SectorErasePhysical(LOG_BASE);
+        PY25Q16_SectorErasePhysical(LOG_BASE + LOG_SECTOR);
+        s_log.cur = 0;
+        s_log.count = s_log.count_old = 0;
+        return 0;
+    default:
+        return APP_APRS_ERROR;
+    }
+}
+#endif
 
 #endif /* ENABLE_FEAT_F4HWN_APRS */
