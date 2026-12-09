@@ -2387,7 +2387,10 @@ void APP_TimeSlice500ms(void)
 #ifdef ENABLE_FEAT_F4HWN_LOGO_SAV
         ScreenSaverExit();
 #endif
-        BK4819_ToggleGpioOut(BK4819_GPIO5_PIN1_RED, false);
+        // Sleep heartbeat off, unless an RX woke the radio: the LED then
+        // tells that the squelch is open.
+        if (!FUNCTION_IsRx())
+            BK4819_ToggleGpioOut(BK4819_GPIO6_PIN2_GREEN, false);
         gPowerSave_10ms = gEeprom.BATTERY_SAVE * 10;
         gWakeUp = false;
         gUpdateDisplay = true;
@@ -2434,10 +2437,13 @@ void APP_TimeSlice500ms(void)
         gSleepModeCountdown_500ms = gSetting_set_off * 120;
     }
 
-    if (gWakeUp) {
+    // Sleep heartbeat: 500 ms every 2 s. On the K10 the K5 red LED output is
+    // the GNSS supply (bk4829.c ignores it), so the green RX LED blinks,
+    // except while receiving, when it shows the squelch.
+    if (gWakeUp && !FUNCTION_IsRx()) {
         static uint8_t counter = 0;
         counter = (counter + 1) % 4;
-        BK4819_ToggleGpioOut(BK4819_GPIO5_PIN1_RED, (counter == 0));
+        BK4819_ToggleGpioOut(BK4819_GPIO6_PIN2_GREEN, (counter == 0));
     }
 #endif
 
