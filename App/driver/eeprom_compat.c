@@ -96,6 +96,9 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
     //                       settings window so backups and AirCopy do not
     //                       carry it to another radio.
     //
+    // 0x00A18E -> 0x00A190 (UV-K10 Pro): APRS RX at power-on + format marker
+    //                       (K10_APRS_ADDR, app/aprs.c).
+    //
     // 0x201000 -> 0x209000 (UV-K10 Pro): RX/TX append-only log * 32 KB / 8 sectors
     //                       (ENABLE_FEAT_F4HWN_RXTX_LOG, accessed directly
     //                       by app/rxtx_log.c, not through this layer)
