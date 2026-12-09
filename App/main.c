@@ -200,6 +200,10 @@ void Main(void)
     GPS_Init();   // non-blocking presence probe also distinguishes K10 Basic
 #endif
 
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    APRS_Init();  // saved AprsRx setting; the main loop starts RX when it is on
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     RXTX_LOG_Init();
 #endif

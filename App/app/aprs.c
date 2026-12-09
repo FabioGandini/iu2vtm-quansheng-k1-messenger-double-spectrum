@@ -18,10 +18,13 @@
 #include "py32f0xx.h"
 #include "driver/bk4819.h"
 #include "driver/keyboard.h"
+#include "driver/py25q16.h"
 #include "driver/st7565.h"
+#include "driver/system.h"
 #include "ui/helper.h"
 #include "audio.h"
 #include "scheduler.h"
+#include "settings.h"
 #include "functions.h"
 
 /* ---- sampling ---- */
@@ -31,6 +34,7 @@
 #define BUSY_MAX        60u                /* serve them anyway after 60 busy slots (3 s) */
 #define REFRESH_SLOTS   100u               /* 5 s periodic redraw */
 #define DUP_MS          1000u              /* the same frame from another slicer */
+#define RING_SZ         256u               /* power of two, ~26 ms of 9.6 kHz samples */
 
 /* ---- demodulator (aprsrx test/model_rx.py, class Demod) ---- */
 #define BP_B0       5356
@@ -89,10 +93,23 @@ typedef struct {
     uint8_t  buf[FRAME_MAX];
 } sl_t;
 
-/* ---- module state (big buffers in .bss, not on the resident stack) ---- */
-static frame_t  s_frames[HISTORY];
+/* ---- module state ----
+ * The big buffers (2.7 KiB) form one block in .aprs_shared, which the linker
+ * script places last in static RAM, right below the stack. An overlay app
+ * runs with RX suspended (APRS_Suspend), and its stack may grow down into
+ * them as it grew into this RAM before resident APRS took it: the APRS RX
+ * app alone takes about 3.5 KiB of stack, more than the 2.6 KiB left above
+ * them. Hence the order, history at the bottom,
+ * furthest from the stack: the demodulator and the ring at the top are
+ * rebuilt by every APRS_RxStart(), the history is checked there (aprs_seal). */
+static struct {
+    frame_t           frames[HISTORY];
+    dem_t             dem;              /* persistent demod front-end (was a Run() local) */
+    sl_t              sl[NSL];
+    volatile uint16_t ring[RING_SZ];    /* TIM14 ISR -> APRS_BgPoll */
+} s_ram __attribute__((section(".aprs_shared")));
+
 static frame_t *s_history[HISTORY];   /* newest first */
-static sl_t     s_sl[NSL];
 static char     s_line[22];           /* one display row builder (18 chars + NUL) */
 
 static struct {
@@ -114,7 +131,7 @@ static uint32_t aprs_ms(void) { return SCHEDULER_GetTick10ms() * 10u; }
 #define AFC_BIAS_CODE   2048u
 
 static struct {
-    uint32_t moder, rcc, dac, dhr, sqr3, smpr3;
+    uint32_t moder4, dacen, dac, dhr, sqr3, smpr3;
     bool     open;
 } afc;
 
@@ -135,15 +152,19 @@ static void afc_open(void)
 {
     if (afc.open)
         return;
-    afc.moder = GPIOA->MODER;
-    afc.rcc   = RCC->APBENR1;
-    afc.dac   = DAC1->CR;
-    afc.dhr   = DAC1->DHR12R1;
-    afc.sqr3  = ADC1->SQR3;
-    afc.smpr3 = ADC1->SMPR3;
-    afc.open  = true;
-    GPIOA->MODER  = afc.moder | (3u << 8);          /* PA4 analog */
-    RCC->APBENR1  = afc.rcc | RCC_APBENR1_DACEN;
+    /* Keep only what is ours: PA4's mode and the DAC clock. Unlike an overlay
+     * capture, resident RX stays open from power-on, and meanwhile the rest of
+     * GPIOA and APBENR1 moves on (GPS UART on PA9/PA10, USB, backlight timers):
+     * restoring whole registers at the stop would roll that back. */
+    afc.moder4 = GPIOA->MODER & (3u << 8);
+    afc.dacen  = RCC->APBENR1 & RCC_APBENR1_DACEN;
+    afc.dac    = DAC1->CR;
+    afc.dhr    = DAC1->DHR12R1;
+    afc.sqr3   = ADC1->SQR3;
+    afc.smpr3  = ADC1->SMPR3;
+    afc.open   = true;
+    GPIOA->MODER |= 3u << 8;                        /* PA4 analog */
+    RCC->APBENR1 |= RCC_APBENR1_DACEN;
     DAC1->CR      = AFC_DAC_BIAS;
     DAC1->DHR12R1 = AFC_BIAS_CODE;
     DAC1->SWTRIGR = 1u;
@@ -151,15 +172,23 @@ static void afc_open(void)
 }
 
 /* ---- background sampler state (TIM14 ISR at FS Hz -> ring -> APRS_BgPoll) ---- */
-#define RING_SZ   256u                 /* power of two, ~26 ms of 9.6 kHz samples */
 bool gAprsRxActive   = false;          /* drives power-save suppression + main-loop BgPoll */
-bool gAprsAutoListen = true;           /* auto-arm RX from the main loop (no key press); 0 turns it off */
+bool gAprsAutoListen = false;          /* saved (APRS_Init): listening keeps the radio out of power save */
 
-static dem_t            s_dem;         /* persistent demod front-end (was a Run() local) */
-static volatile uint16_t s_ring[RING_SZ];
+static bool              s_listen;     /* this session: the setting, then the viewer (on) or 0 (off) */
+static bool              s_held;       /* an overlay app owns PA4 / ADC1 (APRS_Suspend) */
+static bool              s_sealed;     /* the history checksum below waits for a check */
+static uint16_t          s_seal;       /* history checksum taken by APRS_Suspend */
 static volatile uint16_t s_head;       /* ISR writes */
 static uint16_t          s_tail;       /* BgPoll reads */
 static volatile bool     s_rebias;     /* PA4 DAC bias must be re-asserted after TX/voice */
+
+static inline void aprs_push(uint16_t v)
+{
+    uint16_t h = s_head;
+    s_ram.ring[h & (RING_SZ - 1u)] = v;
+    s_head = (uint16_t)(h + 1u);
+}
 
 /* TX or a voice prompt owns PA4 / the DAC: do not sample or decode then. */
 static bool aprs_busy_elsewhere(void)
@@ -177,17 +206,17 @@ static bool aprs_busy_elsewhere(void)
 static void aprs_demod_init(void)
 {
     for (uint8_t k = 0; k < NSL; k++) {
-        sl_t *m = &s_sl[k];
+        sl_t *m = &s_ram.sl[k];
         for (unsigned b = 0; b < sizeof *m; b++) ((uint8_t *)m)[b] = 0;
     }
-    s_sl[0].wa = 2; s_sl[0].wb = 3;
-    s_sl[1].wa = 1; s_sl[1].wb = 1;
-    s_sl[2].wa = 3; s_sl[2].wb = 2;
-    for (unsigned b = 0; b < sizeof s_dem; b++) ((uint8_t *)&s_dem)[b] = 0;
-    s_dem.dc = 2048 << 4;
-    s_dem.pm = 64; s_dem.ps = 64;
-    for (uint8_t k = 0; k < 8u; k++)  s_dem.cm[k] = COS1200[k];
-    for (uint8_t k = 0; k < 48u; k++) s_dem.cs[k] = COS2200[k];
+    s_ram.sl[0].wa = 2; s_ram.sl[0].wb = 3;
+    s_ram.sl[1].wa = 1; s_ram.sl[1].wb = 1;
+    s_ram.sl[2].wa = 3; s_ram.sl[2].wb = 2;
+    for (unsigned b = 0; b < sizeof s_ram.dem; b++) ((uint8_t *)&s_ram.dem)[b] = 0;
+    s_ram.dem.dc = 2048 << 4;
+    s_ram.dem.pm = 64; s_ram.dem.ps = 64;
+    for (uint8_t k = 0; k < 8u; k++)  s_ram.dem.cm[k] = COS1200[k];
+    for (uint8_t k = 0; k < 48u; k++) s_ram.dem.cs[k] = COS2200[k];
 }
 
 /* 9.6 kHz tick: read the previous conversion into the ring, re-select PA4
@@ -207,11 +236,8 @@ void TIM14_IRQHandler(void)
         DAC1->SWTRIGR = 1u;
         s_rebias = false;
     }
-    if (ADC1->SR & ADC_SR_EOC) {
-        uint16_t h = s_head;
-        s_ring[h & (RING_SZ - 1u)] = (uint16_t)(ADC1->DR & 0x0FFFu);
-        s_head = (uint16_t)(h + 1u);
-    }
+    if (ADC1->SR & ADC_SR_EOC)
+        aprs_push((uint16_t)(ADC1->DR & 0x0FFFu));
     ADC1->SQR3 = (afc.sqr3 & ~0x1Fu) | AFC_ADC_CH_PA4;
     ADC1->CR2 |= ADC_CR2_SWSTART | ADC_CR2_EXTTRIG;
 }
@@ -224,8 +250,8 @@ static void afc_close(void)
     afc_select_battery();
     DAC1->CR      = afc.dac;
     DAC1->DHR12R1 = afc.dhr;
-    RCC->APBENR1  = afc.rcc;
-    GPIOA->MODER  = afc.moder;
+    RCC->APBENR1  = (RCC->APBENR1 & ~RCC_APBENR1_DACEN) | afc.dacen;
+    GPIOA->MODER  = (GPIOA->MODER & ~(3u << 8)) | afc.moder4;
 }
 
 /* ---- demodulator (verbatim from aprsrx_app.c) ---- */
@@ -454,9 +480,10 @@ static void house(void)
         g.redraw = 1;
         switch (key) {
             case KEY_EXIT:                     g.running = false; break;  /* leave viewer, RX keeps running */
-            case KEY_0:    gAprsAutoListen = false; APRS_RxStop(); g.running = false; break;  /* stop background RX for this session */
-            case KEY_UP:   if (g.cur + 1u < g.count) g.cur++;     break;  /* older */
-            case KEY_DOWN: if (g.cur)                g.cur--;     break;  /* newer */
+            case KEY_0:    s_listen = false; APRS_RxStop(); g.running = false; break;  /* stop background RX for this session */
+            /* As in the APRS RX, POCSAG RX and ACARS RX apps: UP newer, DOWN older. */
+            case KEY_UP:   if (g.cur)                g.cur--;     break;  /* newer */
+            case KEY_DOWN: if (g.cur + 1u < g.count) g.cur++;     break;  /* older */
             case KEY_STAR:
             case KEY_2:    g.count = g.cur = 0; g.nOk = 0;        break;  /* clear */
             default: break;
@@ -469,25 +496,63 @@ static void house(void)
 
 /* ---- background RX: start / stop / poll ---- */
 
+/* CRC-16 (AX.25 FCS polynomial) of the history buffers in .aprs_shared. */
+static uint16_t aprs_history_sum(void)
+{
+    const uint8_t *p = (const uint8_t *)s_ram.frames;
+    uint16_t c = 0xFFFFu;
+    for (unsigned k = 0; k < sizeof s_ram.frames; k++) {
+        c ^= p[k];
+        for (uint8_t i = 0; i < 8u; i++) c = (c & 1u) ? (uint16_t)((c >> 1) ^ 0x8408u) : (uint16_t)(c >> 1);
+    }
+    return c;
+}
+
+/* Taken before an overlay app, checked before the next decode: a deep app
+ * stack may have run over the history (see s_ram). A hand-off chain of apps
+ * keeps the first seal. */
+static void aprs_seal(void)
+{
+    if (g.count && !s_sealed) {
+        s_seal   = aprs_history_sum();
+        s_sealed = true;
+    }
+}
+
+static void aprs_check_seal(void)
+{
+    if (!s_sealed)
+        return;
+    s_sealed = false;
+    if (aprs_history_sum() != s_seal)
+        g.count = g.cur = 0;            /* overwritten by an app's stack: drop it */
+}
+
 /* Arm continuous Bell 202 RX on the current VFO/channel. PA4 audio is captured
  * by the TIM14 ISR at FS Hz into the ring; APRS_BgPoll() runs the demod from
  * the main loop. Decode runs in the background regardless of the active screen. */
 void APRS_RxStart(void)
 {
-    if (gAprsRxActive)
+    if (gAprsRxActive || s_held)
         return;
 
-    for (unsigned k = 0; k < HISTORY; k++) s_history[k] = &s_frames[k];
-    g.count = g.cur = 0;
-    g.nOk = 0;
-    g.tFrame = 0;
+    /* The history survives a stop (0, the menu, an overlay app): only the
+     * first start sets it up; * or 2 in the viewer clears it. An app's stack
+     * may have overwritten it (checked) and the demodulator (rebuilt). */
+    if (!s_history[0])
+        for (unsigned k = 0; k < HISTORY; k++) s_history[k] = &s_ram.frames[k];
+    aprs_check_seal();
     aprs_demod_init();
 
     s_head = s_tail = 0;
     s_rebias = false;
 
+    /* No BK4819_SetAF() here or at the stop: the firmware keeps the AF output
+     * on the VFO's own modulation (RADIO_SetModulation) and squelches through
+     * the speaker amplifier, so PA4 already carries the FM audio. Forcing FM
+     * would break a USB VFO, and muting at the stop would silence the radio
+     * until the next squelch opening. */
     afc_open();
-    BK4819_SetAF(BK4819_AF_FM);
 
     /* prime the first conversion so the ISR has a result to read on tick 1 */
     ADC1->SQR3 = (afc.sqr3 & ~0x1Fu) | AFC_ADC_CH_PA4;
@@ -521,8 +586,43 @@ void APRS_RxStop(void)
     RCC->APBENR2 &= ~RCC_APBENR2_TIM14EN;
 
     afc_close();
-    BK4819_SetAF(BK4819_AF_MUTE);
-    /* leave the normal RX audio path alone: the firmware owns it again */
+}
+
+/* An overlay app runs: it may capture PA4 itself (API level 3) and the main
+ * loop stops, so stop sampling for the duration instead of racing the app for
+ * ADC1 conversions. Its stack may also take the RX buffers (s_ram): nothing
+ * here touches them until APRS_RxStart() rebuilds them and checks the
+ * history. The main loop re-arms RX afterwards if this session listens. */
+void APRS_Suspend(void)
+{
+    s_held = true;
+    APRS_RxStop();
+    aprs_seal();
+}
+
+void APRS_Resume(void)
+{
+    s_held = false;
+}
+
+/* Saved setting: 2 bytes at K10_APRS_ADDR = on/off, format marker. Off when
+ * the marker is missing: listening keeps the radio out of power save. */
+void APRS_Init(void)
+{
+    uint8_t rec[2];
+    PY25Q16_ReadBuffer(K10_APRS_ADDR, rec, sizeof(rec));
+    gAprsAutoListen = rec[1] == K10_APRS_MAGIC && rec[0] != 0u;
+    s_listen = gAprsAutoListen;
+}
+
+void APRS_SetAutoListen(bool on)
+{
+    const uint8_t rec[2] = { on ? 1u : 0u, K10_APRS_MAGIC };
+    PY25Q16_WriteBuffer(K10_APRS_ADDR, rec, sizeof(rec), false);
+    gAprsAutoListen = on;
+    s_listen = on;
+    if (!on)
+        APRS_RxStop();    /* ON starts from the main loop (APRS_BgPoll) */
 }
 
 /* ADC arbitration with the firmware's battery read (ADC1 channel 8, ~every
@@ -530,12 +630,21 @@ void APRS_RxStop(void)
  * busy-waits for EOS; our 9.6 kHz ISR would otherwise preempt it, force channel
  * 4 (PA4) and make the battery read return the audio mid-scale as a near-empty
  * voltage. So mask the TIM14 interrupt and hand channel 8 back for the duration,
- * then re-arm channel 4. Mirrors the overlay's APP_AfCaptureYieldAdc/Resume. */
+ * then re-arm channel 4. Mirrors the overlay's APP_AfCaptureYieldAdc/Resume.
+ *
+ * Masking is not enough on its own: every tick ends by starting a PA4
+ * conversion, so for ~4.5 us after a tick (54 ADC cycles at PCLK/4, about 4 %
+ * of the period) one is still running, and the battery read could end up
+ * with its result. Let it land first (bounded: no conversion runs while TX or
+ * a voice prompt holds the sampler) and keep it as an audio sample. */
 bool APRS_AdcYield(void)
 {
     if (!gAprsRxActive)
         return false;
     NVIC_DisableIRQ(TIM14_IRQn);
+    for (uint16_t n = 0; !(ADC1->SR & ADC_SR_EOC) && n < 200u; n++) {}
+    if (ADC1->SR & ADC_SR_EOC)
+        aprs_push((uint16_t)(ADC1->DR & 0x0FFFu));
     afc_select_battery();
     return true;
 }
@@ -550,11 +659,11 @@ void APRS_AdcResume(void)
 /* Drain the sample ring and run the demodulator. Call once per main loop. */
 void APRS_BgPoll(void)
 {
-    if (aprs_busy_elsewhere())              /* never grab PA4/DAC during TX or a voice prompt */
+    if (s_held || aprs_busy_elsewhere())    /* never grab PA4/DAC under an app, TX or a voice prompt */
         return;
 
     if (!gAprsRxActive) {
-        if (!gAprsAutoListen)               /* turned off with 0, stay off until re-armed */
+        if (!s_listen)                      /* setting off, or 0 in the viewer: stay off */
             return;
         APRS_RxStart();                     /* resident: listen on the current VFO without a key press */
     }
@@ -562,11 +671,22 @@ void APRS_BgPoll(void)
     uint16_t head = s_head;                 /* volatile snapshot */
     unsigned budget = RING_SZ + 8u;         /* bound work, still fully drains */
     while (s_tail != head && budget--) {
-        int32_t adc = (int32_t)s_ring[s_tail & (RING_SZ - 1u)];
+        int32_t adc = (int32_t)s_ram.ring[s_tail & (RING_SZ - 1u)];
         s_tail = (uint16_t)(s_tail + 1u);
         int32_t a, b;
-        front(&s_dem, adc, &a, &b);
-        for (uint8_t k = 0; k < NSL; k++) slice(&s_sl[k], a, b);
+        front(&s_ram.dem, adc, &a, &b);
+        for (uint8_t k = 0; k < NSL; k++) slice(&s_ram.sl[k], a, b);
+    }
+}
+
+/* Return to the main screen with every key up, PTT included: the EXIT or 0
+ * that closed the viewer would otherwise reach it as a fresh press. */
+static void aprs_wait_release(void)
+{
+    for (uint8_t stable = 0; stable < 10u; ) {
+        stable = KEYBOARD_GetKey() == KEY_INVALID ? (uint8_t)(stable + 1u) : 0u;
+        SYSTEM_DelayMs(10);
+        APRS_BgPoll();
     }
 }
 
@@ -574,7 +694,7 @@ void APRS_BgPoll(void)
  * while open, and leaves it running in the background on EXIT. ---- */
 void APRS_Run(void)
 {
-    gAprsAutoListen = true;            /* opening the viewer re-arms resident listening */
+    s_listen = true;                   /* opening the viewer listens for this session */
     if (!gAprsRxActive)
         APRS_RxStart();
 
@@ -588,6 +708,7 @@ void APRS_Run(void)
         APRS_BgPoll();      /* keep decoding while the viewer is open */
         house();            /* keys + periodic redraw; EXIT/0 clear g.running */
     }
+    aprs_wait_release();
 }
 
 #endif /* ENABLE_FEAT_F4HWN_APRS */

@@ -16,10 +16,14 @@
 #ifdef ENABLE_FEAT_F4HWN_APRS
 
 extern bool gAprsRxActive;     /* true while background RX is armed */
-extern bool gAprsAutoListen;   /* auto-arm RX from the main loop without a key press */
+extern bool gAprsAutoListen;   /* saved setting (menu AprsRx): listen from power-on */
 
+void APRS_Init(void);              /* load the saved setting, once at boot */
+void APRS_SetAutoListen(bool on);  /* menu: save the setting and apply it now */
 void APRS_RxStart(void);     /* arm background Bell 202 RX on the current VFO */
 void APRS_RxStop(void);      /* disarm, give PA4/ADC/DAC back to the firmware */
+void APRS_Suspend(void);     /* an overlay app runs: stop sampling, keep the history */
+void APRS_Resume(void);      /* the app returned: the main loop re-arms RX */
 void APRS_BgPoll(void);      /* drain the sample ring + demod; call from main loop */
 bool APRS_AdcYield(void);    /* mask the sampler + free ADC ch8 for a battery read */
 void APRS_AdcResume(void);   /* re-arm ch4 sampling after a battery read */

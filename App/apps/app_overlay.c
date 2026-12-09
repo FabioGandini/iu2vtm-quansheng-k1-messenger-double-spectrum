@@ -52,6 +52,9 @@
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
 #include "app/rxtx_log.h"
 #endif
+#ifdef ENABLE_FEAT_F4HWN_APRS
+#include "app/aprs.h"
+#endif
 #include "ui/helper.h"
 #include "ui/main.h"
 #include "ui/status.h"
@@ -2221,6 +2224,13 @@ static uint8_t app_launch(uint8_t slot)
         return APP_ERR_CRC;
     }
 
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    /* Resident APRS samples PA4 from a 9.6 kHz interrupt: the app may capture
+     * PA4 itself, and the main loop that decodes stops while it runs. Give the
+     * app ADC1, the DAC and the CPU; the main loop re-arms RX afterwards. */
+    APRS_Suspend();
+#endif
+
     /* Ensure every store to the overlay is visible before we branch into it. */
     __DSB();
     __ISB();
@@ -2280,6 +2290,9 @@ static uint8_t app_launch(uint8_t slot)
 
     /* A capture the app left open must not keep PA4 and the DAC. */
     app_af_capture_close();
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    APRS_Resume();
+#endif
 #ifdef APP_SERIAL
     app_serial_release();
 #endif
