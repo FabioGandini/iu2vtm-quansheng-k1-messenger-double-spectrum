@@ -5,7 +5,10 @@ bauds) and shows the frames received, one at a time. Since v2.0 (UV-K10 Pro,
 API level 5) the demodulator and the store are the firmware's: it decodes in
 `app/aprs.c` and keeps every frame in its APRS log in the external flash, in
 the background when the `AprsRx` setting is on and while this app runs. The
-app polls the decoder and browses the log (`aprs_ctl`).
+app polls the decoder and browses the log (`aprs_ctl`). Out of the app, the
+firmware's status bar counts the frames received since it was last open (up to
+99, in the key-lock / F / mute / light slot when that slot is free); opening
+the app clears the count.
 
 Status:
 

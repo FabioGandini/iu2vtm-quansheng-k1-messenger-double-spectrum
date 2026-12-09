@@ -26,6 +26,7 @@
 #include "scheduler.h"
 #include "settings.h"
 #include "functions.h"
+#include "misc.h"
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
 #include "apps/app_api.h"
 #include "apps/app_overlay.h"
@@ -181,6 +182,8 @@ static volatile bool     s_rebias;     /* PA4 DAC bias must be re-asserted after
 
 /* The last frame logged, to drop the copy another slicer gives of it. */
 static uint16_t s_rx;                  /* frames logged since power-on */
+static uint16_t s_seen;                /* s_rx at APRS RX's last poll: the frames
+                                          after it are unread (status bar) */
 static uint16_t s_last_n, s_last_fcs;
 static uint32_t s_last_ms;
 
@@ -573,6 +576,7 @@ void APRS_Resume(void)
     s_held = false;
     if (!gAprsAutoListen)
         APRS_RxStop();
+    gUpdateStatus = true;                   /* APRS RX may have read the unread frames */
 }
 
 /* Saved setting: 2 bytes at K10_APRS_ADDR = on/off, format marker. Off when
@@ -637,7 +641,10 @@ void APRS_BgPoll(void)
             return;
         APRS_RxStart();                     /* listen on the current VFO without a key press */
     }
+    const uint16_t rx = s_rx;
     aprs_drain();
+    if (s_rx != rx)
+        gUpdateStatus = true;               /* the unread count in the status bar */
 }
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
@@ -693,6 +700,7 @@ int32_t APRS_Ctl(uint8_t op, uint32_t arg, void *out)
             aprs_rx_start();
             aprs_drain();
         }
+        s_seen = s_rx;                      /* APRS RX shows them: none unread */
         return s_rx;
     case APP_APRS_BUSY:
         return gAprsRxActive && aprs_busy();
@@ -709,6 +717,16 @@ int32_t APRS_Ctl(uint8_t op, uint32_t arg, void *out)
     default:
         return APP_APRS_ERROR;
     }
+}
+
+uint8_t APRS_Unread(void)
+{
+    const uint16_t n = (uint16_t)(s_rx - s_seen);
+    /* Only with APRS RX installed: it alone reads them, and clears the count.
+     * Looked up after n, so a status redraw with nothing unread costs nothing. */
+    if (!n || !APP_OverlayShortcutInstalled(APP_SHORTCUT_APRS))
+        return 0;
+    return n > 99u ? 99u : (uint8_t)n;
 }
 #endif
 
