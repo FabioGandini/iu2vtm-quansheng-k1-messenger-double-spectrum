@@ -93,6 +93,39 @@ void _putchar(__attribute__((unused)) char c)
 
 }
 
+/* K10: does the SPI flash hold an F4HWN config? F4HWN keeps its version
+ * string at 0xA160: "v<digit>...", at least one '.', zero padded to 16 bytes
+ * (written with strncpy). The stock firmware keeps 999 x 64-byte channels from
+ * 0x000000, so 0xA160 is either erased (0xFF) or the middle of channel 645
+ * (name tail, then non-zero channel data): neither matches. Only the version
+ * format is checked, not its value, so a config written by another F4HWN
+ * version (firmware update, CHIRP upload) is recognised. */
+static bool K10_HasF4hwnConfig(void)
+{
+    char v[16];
+    bool dot = false;
+    uint8_t i = 2;
+
+    PY25Q16_ReadBuffer(0x00A160, v, sizeof(v));
+
+    if (v[0] != 'v' || v[1] < '0' || v[1] > '9')
+        return false;
+
+    for (; i < sizeof(v) && v[i] != '\0'; i++)
+    {
+        if (v[i] < 0x20 || v[i] > 0x7E)
+            return false;
+        if (v[i] == '.')
+            dot = true;
+    }
+
+    for (; i < sizeof(v); i++)
+        if (v[i] != '\0')
+            return false;
+
+    return dot;
+}
+
 void Main(void)
 {
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_INFO
@@ -163,14 +196,9 @@ void Main(void)
 
     BOARD_ADC_GetBatteryInfo(&gBatteryCurrentVoltage, &gBatteryCurrent);
 
-    // K10: first F4HWN boot on a stock codeplug? (version string at 0xA160 is
-    // checked BEFORE SETTINGS_InitEEPROM, which rewrites it.)
-    bool k10FirstBoot;
-    {
-        char storedVersion[16] = {0};
-        PY25Q16_ReadBuffer(0x00A160, storedVersion, sizeof(storedVersion));
-        k10FirstBoot = strncmp(storedVersion, VERSION_STRING_2, sizeof(storedVersion)) != 0;
-    }
+    /* K10: checked BEFORE SETTINGS_InitEEPROM, which writes the version string
+     * at 0xA160 whenever it differs from this firmware's. */
+    const bool k10StockFlash = !K10_HasF4hwnConfig();
 
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT_HOT_CFG
     SETTINGS_InitEEPROM(false);
@@ -178,14 +206,14 @@ void Main(void)
     SETTINGS_InitEEPROM();
 #endif
 
-    // K10: the external SPI flash starts with the stock codeplug, which F4HWN
-    // reads as garbage. Write clean F4HWN defaults ONCE, on the first boot of
-    // this firmware version. The factory reset erases the whole 0xA000 sector,
-    // including the version string SETTINGS_InitEEPROM just wrote at 0xA160,
-    // so write it back afterwards (otherwise every boot looked like the first
-    // one and wiped VFOs, channels and settings), then reboot to load the
-    // fresh defaults like the menu reset does.
-    if (k10FirstBoot)
+    /* K10 coming from the stock firmware (or erased config): F4HWN would read
+     * the stock codeplug as garbage, so write clean F4HWN defaults once. The
+     * factory reset erases the 0xA000 sector, version string included, so write
+     * it back (otherwise the next boot would reset again), then reboot to load
+     * the defaults like the menu reset does. An F4HWN config of any version is
+     * kept, as on the UV-K1: SETTINGS_InitEEPROM above handles the version
+     * change. */
+    if (k10StockFlash)
     {
         SETTINGS_FactoryReset(true);
 
