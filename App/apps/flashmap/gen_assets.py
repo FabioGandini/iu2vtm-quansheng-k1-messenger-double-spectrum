@@ -8,7 +8,8 @@ a = Assets("FLASHMAP")
 a.text("T_TITLE", "FLASH MAP")
 a.table("T_ZONE", [
     "CONFIG 0", "STOCK DATA", "CALIBRATION", "STOCK APRS", "STOCK FONTS",
-    "EMPTY (STOCK)", "GPS MAP", "BOOT LOGO", "RX/TX LOG", "ALIGNMENT",
+    "EMPTY (STOCK)", "CAL STAGING", "EMPTY (STOCK)", "APRS LOG",
+    "GPS MAP", "BOOT LOGO", "RX/TX LOG", "ALIGNMENT",
     "CONFIG 1", "CONFIG 2", "CONFIG 3", "CONFIG 4",
     "STATE A", "STATE B",
     "FW0 ASSETS", "FW1 ASSETS", "FW2 ASSETS", "FW3 ASSETS", "FW4 ASSETS",
@@ -21,6 +22,9 @@ a.table("T_DESC", [
     "Factory APRS data + blanks",
     "Factory display fonts",
     "Blank stock reserve",
+    "Calibration restore staging",
+    "Blank stock reserve",
+    "Resident APRS log, 2 sectors",
     "10/20/50/100/250 m, 640 KiB",
     "128 x 64 startup bitmap",
     "RX/TX log, 1024 records",
