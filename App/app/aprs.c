@@ -182,8 +182,10 @@ static volatile bool     s_rebias;     /* PA4 DAC bias must be re-asserted after
 
 /* The last frame logged, to drop the copy another slicer gives of it. */
 static uint16_t s_rx;                  /* frames logged since power-on */
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
 static uint16_t s_seen;                /* s_rx at APRS RX's last poll: the frames
                                           after it are unread (status bar) */
+#endif
 static uint16_t s_last_n, s_last_fcs;
 static uint32_t s_last_ms;
 
