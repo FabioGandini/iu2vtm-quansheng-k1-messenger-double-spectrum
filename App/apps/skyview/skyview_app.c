@@ -666,7 +666,9 @@ void app_main(const app_api_t *api)
         int32_t n;
         while ((n = A->radio_ctl(APP_RADIO_GNSS_LINE, APP_RADIO_GNSS_SKY, g->line)) > 0) {
             parse();
-            g->heard_ms = A->ticks_ms() | 1u;
+            /* Never 0 once an app runs; no "| 1": ticks_ms() steps by 10 ms,
+             * so that would date the sentence after the redraw that follows. */
+            g->heard_ms = A->ticks_ms();
         }
         g->avail = n >= 0;
 

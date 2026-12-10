@@ -925,10 +925,10 @@ SCENARIOS = {
                            + bytes(8),
                    handoff_from="Sonde RS41"),
     "gpsmap": dict(shots=[("main", 1500)], storage=gpsmap_storage()),
-    # The sky after one second of NMEA, G13 selected (4 x UP: nav_dir +1 =
-    # next satellite), then the GPS page (MENU) with G13 still selected.
+    # The sky after one second of NMEA, G13 selected (4 x DOWN: on the K10
+    # nav_dir gives +1, the next satellite), then the GPS page (MENU).
     "skyview": dict(shots=[("main", 2500), ("sat", 4200), ("gps", 5200)],
-                    keys=presses(3000, "UP", "UP", "UP", "UP") + presses(4600, "MENU"),
+                    keys=presses(3000, "DOWN", "DOWN", "DOWN", "DOWN") + presses(4600, "MENU"),
                     nmea=skyview_nmea(), card="main"),
     # The games in play (MENU leaves the title screen), with a few moves.
     "breakout": dict(shots=[("title", 1400), ("game", 12000)], keys=[(2000, KEYS["MENU"], 100)],

@@ -595,7 +595,7 @@ def main():
 
     for _ in range(4):
         a.move(+1)
-    check(a.sel == (SYS_GPS, 13), "UP x4 (nav_dir +1) selects G13")
+    check(a.sel == (SYS_GPS, 13), "4 x next (nav_dir +1) selects G13")
     screens.append(a.draw())
 
     pages = []
