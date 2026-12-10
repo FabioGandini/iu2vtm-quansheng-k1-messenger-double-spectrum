@@ -817,6 +817,16 @@ static int32_t app_radio_ctl(uint8_t op, uint32_t arg, void *out)
             *(uint16_t *)out = BK4819_GetRSSI();
             return 0;
         }
+#ifdef ENABLE_FEAT_K10_GPS
+        case APP_RADIO_GNSS_LINE:
+            if (arg & ~APP_RADIO_GNSS_SKY)
+                return APP_RADIO_ERROR;
+            if (out == NULL) {
+                GPS_SetSky(arg != 0u);
+                return 0;
+            }
+            return GPS_ReadLine((char *)out, arg != 0u);
+#endif
         default:
             return APP_RADIO_ERROR;
     }
@@ -1282,6 +1292,11 @@ static uint8_t app_tx_power(uint8_t level)
     }
     return own;
 }
+
+#ifdef ENABLE_FEAT_K10_GPS
+_Static_assert(APP_GNSS_LINE_MAX == GPS_LINE_MAX,
+               "APP_RADIO_GNSS_LINE buffer must hold a whole driver sentence");
+#endif
 
 /* API level 4: live position. UV-K10 Pro: the onboard GNSS when it has a fix,
  * otherwise the RAM-only position supplied by the active K5Viewer link. */
@@ -2295,6 +2310,9 @@ static uint8_t app_launch(uint8_t slot)
 
     /* A capture the app left open must not keep PA4 and the DAC. */
     app_af_capture_close();
+#ifdef ENABLE_FEAT_K10_GPS
+    GPS_SetSky(false);   /* back to GGA + RMC if Sky View left GSA/GSV on */
+#endif
 #ifdef ENABLE_FEAT_F4HWN_APRS
     APRS_Resume();
 #endif

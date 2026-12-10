@@ -61,7 +61,8 @@
  *   5  leaf_load: paged apps (APP_FLAG_PAGED), whose code is a resident root
  *      plus leaves copied on demand into a window of the overlay, up to
  *      12 KiB of code in a 16 KiB slot; radio_ctl: model-specific radio
- *      operations, Spectrum's RX state and settled raw-RSSI sample included;
+ *      operations, Spectrum's RX state, settled raw-RSSI sample and the raw
+ *      NMEA sentences of the UV-K10 Pro GNSS (Sky View) included;
  *      rec_log: a record log kept in the free sectors of the app's big slot,
  *      written while the app runs (the sector cache is not used); aprs_ctl:
  *      the resident APRS RX demodulator and its log of the frames received,
@@ -169,7 +170,18 @@ enum {
     APP_RADIO_BRIGHTNESS = 5, /* arg: 0 resident minimum, nonzero maximum  */
     APP_RADIO_SPECTRUM_RX = 6, /* arg: APP_RADIO_SPECTRUM_* packed state   */
     APP_RADIO_RSSI_SAMPLE = 7, /* out: uint16_t *, settled raw RSSI        */
+    APP_RADIO_GNSS_LINE  = 8, /* arg: APP_RADIO_GNSS_SKY, out: char[]     */
 };
+/* APP_RADIO_GNSS_LINE (UV-K10 Pro GNSS): drains the receiver and copies the
+ * next NMEA sentence with a valid checksum into out (APP_GNSS_LINE_MAX bytes),
+ * without its '$', NUL-terminated ("GPGSV,3,1,10,...*7D"). Returns the
+ * sentence length, 0 when none is waiting, APP_RADIO_ERROR when the GNSS is
+ * off, absent or not in this build. Call it until it returns 0: the receiver
+ * ring holds about half a second. APP_RADIO_GNSS_SKY in arg adds GSA and GSV
+ * to the module's GGA + RMC output; arg 0 with out NULL restores the filter
+ * (the loader also restores it after the app). */
+#define APP_RADIO_GNSS_SKY      0x01u
+#define APP_GNSS_LINE_MAX       84u
 #define APP_RADIO_AGC_LISTEN_AM 0x01u
 #define APP_RADIO_AGC_DISABLE   0x02u
 #define APP_RADIO_FILTER_BW_MASK 0xFFu

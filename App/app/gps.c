@@ -57,12 +57,23 @@ static uint32_t gpsRmcSequence;               // every checksum-valid RMC, fix o
 enum { GPS_PRESENCE_UNKNOWN = 0, GPS_PRESENCE_PRESENT, GPS_PRESENCE_ABSENT };
 static uint8_t gpsPresence;
 static bool    gpsProbeOnly;                 // detection while the saved setting is OFF
+static bool    gpsSky;                       // an overlay wants GSA + GSV too (Sky View)
+static char   *gpsSink;                      // GPS_ReadLine: where the next sentence goes
+static uint8_t gpsSinkLen;
+
+/* Sentence filters ($PCAS03: GGA, GLL, GSA, GSV, RMC, VTG, ZDA, ANT). The
+ * stock only turns GSV off ($PCAS03,1,1,1,0,1,1,1,1*03). Keep just GGA and
+ * RMC: less traffic at 115200, fewer lost sentences. Sky View adds GSA (the
+ * satellites of the fix) and GSV (every satellite in view), about 650 B/s
+ * with GPS + BeiDou, within the 960 B/s of 9600 baud. */
+static const char gpsFilter[]    = "$PCAS03,1,0,0,0,1,0,0,0*02\r\n";
+static const char gpsFilterSky[] = "$PCAS03,1,0,1,1,1,0,0,0*02\r\n";
 
 gps_t gGps;
 
 static uint8_t  gpsDma[512];               // ~44 ms of 115200 baud between two polls
 static uint16_t gpsReadPos;
-static char     gpsLine[84];                // NMEA max 82 chars + margin
+static char     gpsLine[GPS_LINE_MAX];      // NMEA max 82 chars + margin
 static uint8_t  gpsLineLen;
 static uint8_t  gpsSilence500ms;
 
@@ -312,6 +323,11 @@ static void GPS_ParseLine(void)
         return;
     }
     GPS_DBG(gpsRxOk++);
+    if (gpsSink) {
+        // GPS_ReadLine: hand this checked sentence over; GPS_Poll stops after it.
+        gpsSinkLen = (uint8_t)strlen(gpsLine);
+        memcpy(gpsSink, gpsLine, gpsSinkLen + 1u);
+    }
 
     gpsPresence = GPS_PRESENCE_PRESENT;
     if (gpsProbeOnly) {
@@ -325,9 +341,7 @@ static void GPS_ParseLine(void)
 
     gpsSilence500ms = 0;
     if (!gpsConfigured) {
-        // The stock only turns GSV off ($PCAS03,1,1,1,0,1,1,1,1*03). Keep just
-        // GGA and RMC: less traffic at 115200, fewer lost sentences.
-        GPS_Send("$PCAS03,1,0,0,0,1,0,0,0*02\r\n");
+        GPS_Send(gpsSky ? gpsFilterSky : gpsFilter);
         gpsConfigured = true;
     }
     if (gGps.state == GPS_STATE_WAIT || gGps.state == GPS_STATE_ABSENT)
@@ -411,6 +425,8 @@ void GPS_Poll(void)
                 gpsLine[gpsLineLen] = '\0';
                 GPS_ParseLine();
                 gpsLineLen = 0;
+                if (gpsSink && gpsSinkLen)
+                    break;   // GPS_ReadLine got its sentence: leave the rest queued
             }
         } else if (gpsLineLen < sizeof(gpsLine) - 1) {
             gpsLine[gpsLineLen++] = c;
@@ -483,6 +499,32 @@ bool GPS_GetPosition(int32_t *lat, int32_t *lon)
     *lat = gGps.lat;
     *lon = gGps.lon;
     return true;
+}
+
+void GPS_SetSky(bool sky)
+{
+    if (gpsSky == sky)
+        return;
+    gpsSky = sky;
+    /* Not configured yet at this rate: GPS_ParseLine sends the right filter
+     * with the first valid sentence. Off: nothing listens. */
+    if (gGps.enabled && gpsConfigured)
+        GPS_Send(sky ? gpsFilterSky : gpsFilter);
+}
+
+int16_t GPS_ReadLine(char *line, bool sky)
+{
+    if (line == NULL || !gGps.enabled || gpsPresence == GPS_PRESENCE_ABSENT ||
+        gGps.state == GPS_STATE_ABSENT)
+        return -1;
+    GPS_SetSky(sky);
+    gpsSink = line;
+    gpsSinkLen = 0;
+    GPS_Poll();
+    gpsSink = NULL;
+    const uint8_t len = gpsSinkLen;
+    gpsSinkLen = 0;
+    return len;
 }
 
 uint8_t GPS_StatusIcon(void)

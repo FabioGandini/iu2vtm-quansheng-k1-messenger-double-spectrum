@@ -168,8 +168,9 @@ The current app collection includes:
   CW Mem Edit, CW QSO Auto, CW Trainer, CW USB, SSTV, POCSAG RX, Sonde (M10,
   M20, MRZ and RS41 in one paged app), Sonde M10, Sonde M20, Sonde MRZ,
   Sonde RS41, GeoNav, EPIRB 406 and Scan 406,
-- tools and diagnostics: ChannelBook, AF Scope, AF Spectro, GPS Map, QR Map,
-  Resistor, System Info and Flash Map,
+- tools and diagnostics: ChannelBook, AF Scope, AF Spectro, GPS Map, Sky View
+  (the satellites of the UV-K10 Pro GNSS), QR Map, Resistor, System Info and
+  Flash Map,
 - games and demos: Breakout, Cube3D, Hell Maze, Minesweeper, Plasma, Rapid Roll,
   Snake, Sokoban, Space Impact and Tetris.
 

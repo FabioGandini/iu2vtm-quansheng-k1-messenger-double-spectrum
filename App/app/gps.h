@@ -72,6 +72,17 @@ bool GPS_IsPresent(void);         // valid NMEA seen since boot (false on K10 Ba
  * be recognised by an overlay that asks rarely. */
 bool GPS_GetPosition(int32_t *lat, int32_t *lon);
 
+/* Raw NMEA for an overlay (radio_ctl APP_RADIO_GNSS_LINE, Sky View).
+ * GPS_ReadLine drains the receiver like GPS_Poll but stops after the next
+ * sentence with a valid checksum, copied without its '$' into line
+ * (GPS_LINE_MAX bytes): it returns the sentence length, 0 when none is
+ * waiting, or -1 when the GNSS is off or absent. sky adds GSA and GSV to the
+ * module's sentence filter; GPS_SetSky(false) restores GGA + RMC (the loader
+ * also calls it after every app). */
+#define GPS_LINE_MAX 84
+int16_t GPS_ReadLine(char *line, bool sky);
+void GPS_SetSky(bool sky);
+
 // Status bar marker: none (GNSS off), filled (fix), or outline (no fix).
 enum { GPS_ICON_NONE = 0, GPS_ICON_FIX, GPS_ICON_NO_FIX };
 uint8_t GPS_StatusIcon(void);

@@ -550,6 +550,18 @@ class Emu:
             self.ret(875 if name == "fm_lo" else 1080)
         elif name == "fm_valid":
             self.ret(1)
+        elif name == "radio_ctl" and self.r(0) == 8 and "nmea" in sc:
+            # APP_RADIO_GNSS_LINE: one NMEA sentence per call, a burst each second.
+            out = self.r(2)
+            if out and not getattr(self, "nmea_queue", None) and self.T >= getattr(self, "nmea_at", 0):
+                self.nmea_queue = list(sc["nmea"])
+                self.nmea_at = self.T + 1000
+            if out and getattr(self, "nmea_queue", None):
+                line = self.nmea_queue.pop(0).lstrip("$").encode()[:83]
+                u.mem_write(out, line + b"\0")
+                self.ret(len(line))
+            else:
+                self.ret(0)
         elif name in ("led", "backlight_on", "backlight_update", "battery_sample", "set_agc",
                       "set_af", "audio_path", "prepare_tone", "tones_off_rx", "cfg_save",
                       "audio_scope", "tx_set_params", "tx_tone", "tx_mute", "tx_end",
@@ -724,6 +736,38 @@ def logo_pages(path):
                       for y in range(64)])
 
 
+def nmea(body):
+    """A $...*hh sentence with its checksum."""
+    sum_ = 0
+    for c in body:
+        sum_ ^= ord(c)
+    return "$%s*%02X" % (body, sum_)
+
+
+def skyview_nmea():
+    """One second of the ATGM336H with GSA and GSV on: GPS + BeiDou over
+    France, 12 of 17 satellites in the 3D fix."""
+    sky = {"GP": [(2, 55, 312, 42, 1), (5, 22, 48, 35, 1), (7, 12, 260, 28, 0),
+                  (13, 68, 175, 45, 1), (15, 41, 95, 40, 1), (18, 30, 210, 37, 1),
+                  (20, 8, 140, 0, 0), (24, 75, 15, 46, 1), (29, 18, 330, 31, 1)],
+           "BD": [(6, 12, 118, 26, 0), (11, 34, 70, 38, 1), (12, 47, 290, 39, 1),
+                  (23, 60, 200, 41, 1), (25, 50, 35, 36, 1), (34, 25, 240, 30, 0),
+                  (37, 38, 160, 33, 1), (43, 5, 355, 0, 0)]}
+    out = [nmea("GNGGA,143207.000,4851.2345,N,00221.5678,E,1,12,0.9,52.8,M,47.3,M,,")]
+    for talker, sats in sky.items():
+        used = ["%02d" % s[0] for s in sats if s[4]]
+        out.append(nmea("%sGSA,A,3,%s,1.6,0.9,1.3" % (talker, ",".join(used + [""] * (12 - len(used))))))
+    for talker, sats in sky.items():
+        total = (len(sats) + 3) // 4
+        for m in range(total):
+            body = "%sGSV,%d,%d,%02d" % (talker, total, m + 1, len(sats))
+            for prn, el, az, snr, _ in sats[m * 4:m * 4 + 4]:
+                body += ",%02d,%02d,%03d,%s" % (prn, el, az, "%02d" % snr if snr else "")
+            out.append(nmea(body))
+    out.append(nmea("GNRMC,143207.000,A,4851.2345,N,00221.5678,E,0.00,0.00,101226,,,A"))
+    return out
+
+
 def gpsmap_storage():
     """A small valid UVMP v5 pyramid for the GPSMap catalog screenshot."""
     base, sector, tile_size = 0x160000, 4096, 1024
@@ -881,6 +925,11 @@ SCENARIOS = {
                            + bytes(8),
                    handoff_from="Sonde RS41"),
     "gpsmap": dict(shots=[("main", 1500)], storage=gpsmap_storage()),
+    # The sky after one second of NMEA, G13 selected (4 x UP: nav_dir +1 =
+    # next satellite), then the GPS page (MENU) with G13 still selected.
+    "skyview": dict(shots=[("main", 2500), ("sat", 4200), ("gps", 5200)],
+                    keys=presses(3000, "UP", "UP", "UP", "UP") + presses(4600, "MENU"),
+                    nmea=skyview_nmea(), card="main"),
     # The games in play (MENU leaves the title screen), with a few moves.
     "breakout": dict(shots=[("title", 1400), ("game", 12000)], keys=[(2000, KEYS["MENU"], 100)],
                      card="game"),
