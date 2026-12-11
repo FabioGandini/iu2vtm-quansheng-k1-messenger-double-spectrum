@@ -1,43 +1,85 @@
 #!/usr/bin/env bash
-# Build only when explicitly run by the developer; this script is not invoked here.
+# Paged GPS Map Big App. Armel owns compilation and hardware validation.
 set -euo pipefail
 
 APP="$(basename "$PWD")"
 APP_NAME="GPS Map"
-APP_VER="0.3"
-APP_API_MIN=2
+APP_VER="1.0"
+APP_API_MIN=5
 APP_VMA=${APP_VMA:-0x20000280}
+LEAF_WIN_SIZE=0x814                 # 2068 B: balanced margin for root and decoder
+NLEAF=7
+LEAF_NAMES="geometry background navigation labels trail loader decoder"
 OUT="${APP_NAME// /}"
 
 CC=/opt/toolchain/bin/arm-none-eabi-gcc
 OBJCOPY=/opt/toolchain/bin/arm-none-eabi-objcopy
 command -v arm-none-eabi-gcc >/dev/null 2>&1 && { CC=arm-none-eabi-gcc; OBJCOPY=arm-none-eabi-objcopy; }
 
-CFLAGS="-mcpu=cortex-m0plus -mthumb -Os -std=gnu11 -ffreestanding -fno-builtin -fno-common \
+CFLAGS="-mcpu=cortex-m0plus -mthumb -Os -fno-jump-tables -fno-tree-loop-distribute-patterns -std=gnu11 \
+  -ffreestanding -fno-builtin -fno-common \
   -fomit-frame-pointer -ffunction-sections -fdata-sections -Wall -Wextra"
 LDFLAGS="-nostdlib -nostartfiles -T app.ld -Wl,--defsym,APP_VMA=${APP_VMA} \
+  -Wl,--defsym,LEAF_WIN_SIZE=${LEAF_WIN_SIZE} \
   -Wl,--gc-sections -Wl,-Map=${APP}.map -Wl,--build-id=none -Wl,--no-warn-rwx-segments"
 
-rm -f ./*.app ./*.elf ./*.bin
+rm -f ./*.app ./*.elf ./*.bin ./*.o
 
-step() { printf '\r  🔨 %-13s [%d/4] %-8s' "$APP_NAME" "$1" "$2"; }
+step() { printf '\r  🔨 %-13s [%d/5] %-8s' "$APP_NAME" "$1" "$2"; }
 trap 'printf "\r  ❌ %-13s build failed            \n" "$APP_NAME"' ERR
 
-step 1 assets  ; python3 ./gen_assets.py "${APP}_assets.bin" "${APP}_assets.h"
-step 2 compile ; "$CC" $CFLAGS $LDFLAGS "${APP}_app.c" -lgcc -o "${APP}.elf"
+step 1 assets
+python3 ./gen_assets.py "${APP}_assets.bin" "${APP}_assets.h"
+
+step 2 compile
+"$CC" $CFLAGS -c "${APP}_app.c" -o "${APP}_root.o"
+"$CC" $CFLAGS -c leaf0.c -o leaf0.o
+"$CC" $CFLAGS -c leaf1.c -o leaf1.o
+"$CC" $CFLAGS -c leaf2.c -o leaf2.o
+"$CC" $CFLAGS -c leaf3.c -o leaf3.o
+"$CC" $CFLAGS -c leaf4.c -o leaf4.o
+"$CC" $CFLAGS -c leaf5.c -o leaf5.o
+"$CC" $CFLAGS -c leaf6.c -o leaf6.o
+
+step 3 link
+"$CC" $CFLAGS $LDFLAGS "${APP}_root.o" leaf0.o leaf1.o leaf2.o leaf3.o leaf4.o leaf5.o leaf6.o -lgcc -o "${APP}.elf"
 if grep -Eq 'libgcc\.a\(_(u)?divsi3\.o\)' "${APP}.map"; then
     printf 'GPS Map linked a libgcc division routine\n'; exit 1
 fi
-step 3 objcopy ; "$OBJCOPY" -O binary "${APP}.elf" "${APP}.bin"
-step 4 pack    ; python3 ../pack_app.py "${APP}.bin" "${OUT}.app" \
-                   --name "$APP_NAME" --ver "$APP_VER" --api-min "$APP_API_MIN" \
-                   --vma "${APP_VMA}" --require sysinfo --exit-main \
-                   --assets "${APP}_assets.bin" >/dev/null
+
+step 4 objcopy
+"$OBJCOPY" -O binary -j .app "${APP}.elf" "${APP}.bin"
+"$OBJCOPY" -O binary -j .leaf0 "${APP}.elf" leaf0.bin
+"$OBJCOPY" -O binary -j .leaf1 "${APP}.elf" leaf1.bin
+"$OBJCOPY" -O binary -j .leaf2 "${APP}.elf" leaf2.bin
+"$OBJCOPY" -O binary -j .leaf3 "${APP}.elf" leaf3.bin
+"$OBJCOPY" -O binary -j .leaf4 "${APP}.elf" leaf4.bin
+"$OBJCOPY" -O binary -j .leaf5 "${APP}.elf" leaf5.bin
+"$OBJCOPY" -O binary -j .leaf6 "${APP}.elf" leaf6.bin
+
+step 5 pack
+python3 ../pack_app.py "${APP}.bin" "${OUT}.app" \
+    --name "$APP_NAME" --ver "$APP_VER" --api-min "$APP_API_MIN" \
+    --vma "${APP_VMA}" --win-size "$LEAF_WIN_SIZE" \
+    --leaf leaf0.bin --leaf leaf1.bin --leaf leaf2.bin --leaf leaf3.bin --leaf leaf4.bin --leaf leaf5.bin --leaf leaf6.bin \
+    --big-slot --require sysinfo --assets "${APP}_assets.bin" >/dev/null
 trap - ERR
 
-BYTES=$(wc -c < "${APP}.bin")
-if [ "$BYTES" -gt 4096 ]; then
-    printf '\r  🚨 %-13s OVERFLOWS 4 KiB (%d B)     \n' "$APP_NAME" "$BYTES"; exit 1
-fi
-printf '\r  ✅ %-13s %4d B  (%3d%% of  4 KiB)  ->  %s.app   \n' \
-       "$APP_NAME" "$BYTES" "$(( BYTES * 100 / 4096 ))" "$OUT"
+ROOT=$(wc -c < "${APP}.bin")
+LEAF0=$(wc -c < leaf0.bin)
+LEAF1=$(wc -c < leaf1.bin)
+LEAF2=$(wc -c < leaf2.bin)
+LEAF3=$(wc -c < leaf3.bin)
+LEAF4=$(wc -c < leaf4.bin)
+LEAF5=$(wc -c < leaf5.bin)
+LEAF6=$(wc -c < leaf6.bin)
+LEAF=$(( LEAF0 > LEAF1 ? LEAF0 : LEAF1 ))
+LEAF=$(( LEAF > LEAF2 ? LEAF : LEAF2 ))
+LEAF=$(( LEAF > LEAF3 ? LEAF : LEAF3 ))
+LEAF=$(( LEAF > LEAF4 ? LEAF : LEAF4 ))
+LEAF=$(( LEAF > LEAF5 ? LEAF : LEAF5 ))
+LEAF=$(( LEAF > LEAF6 ? LEAF : LEAF6 ))
+CODE=$(od -An -tu4 -j8 -N4 "${OUT}.app" | tr -d ' ')
+printf '\r  ✅ %-12s %5d B  (%3d%% of 12 KiB)  ->  %s.app   (big slot · paged · root %d/%d B · leaf %d/%d B)\n' \
+       "$APP_NAME" "$CODE" "$(( CODE * 100 / 12288 ))" "$OUT" \
+       "$ROOT" "$((4096 - LEAF_WIN_SIZE))" "$LEAF" "$((LEAF_WIN_SIZE))"
