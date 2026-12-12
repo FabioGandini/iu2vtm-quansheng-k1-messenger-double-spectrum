@@ -281,8 +281,7 @@ SECTIONS
   {
     /* _sbss starts at .noncacheable so startup also clears the USB state,
        overlay workspace and alignment gaps before reaching this section. */
-    *(.bss)
-    *(.bss*)
+    *(SORT_BY_ALIGNMENT(.bss*))
     *(COMMON)
 
     . = ALIGN(4);
