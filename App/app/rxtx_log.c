@@ -114,7 +114,8 @@ static uint16_t        gViewScanSlot;
 static uint16_t        gViewScanScanned;
 static uint16_t        gViewScanSkip;
 static uint16_t        gViewScanIndex;
-static uint16_t        gViewAnchorSlots[RXTX_LOG_VIEW_ANCHOR_COUNT];
+static uint16_t        gViewAnchorSlots[RXTX_LOG_VIEW_ANCHOR_COUNT]
+    __attribute__((section(".bss.preoverlay.rxtx")));
 static uint32_t        gViewAnchorMask;
 static uint8_t         gViewAnchorFilter;
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG_WRAP

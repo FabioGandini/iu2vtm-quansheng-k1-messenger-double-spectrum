@@ -201,6 +201,23 @@ SECTIONS
     . = ALIGN(4);
   } >RAM
 
+  /* Pack selected zero-initialized objects into the otherwise unused space
+     below the fixed community-app VMA. This section stays inside the single
+     _sbss.._ebss range cleared by the startup code. Keep the order explicit:
+     Fusion places the 128-byte status line first, then the 64-byte RX/TX-log
+     anchors, leaving the final bytes as an alignment/collision guard. */
+  .preoverlay_bss (NOLOAD) :
+  {
+    . = ALIGN(4);
+    __preoverlay_bss_start = .;
+    *(.bss.preoverlay.status)
+    *(.bss.preoverlay.status*)
+    *(.bss.preoverlay.rxtx)
+    *(.bss.preoverlay.rxtx*)
+    . = ALIGN(4);
+    __preoverlay_bss_end = .;
+  } >RAM
+
   /* Optional multiboot overlay. The restore stub is linked at the same RAM
      address as the 4 KiB PY25Q16 sector cache, but its load image remains in
      FLASH and is copied into the cache only immediately before reflashing.
@@ -209,10 +226,10 @@ SECTIONS
      overlay-app blob runs on EVERY preset: without pinning, the sector-cache
      VMA shifts with the per-preset .data size (Fusion 0x1dc, Transfer/Max 0x1e0,
      ...), and a blob linked for one preset is refused by the loader's VMA guard
-     on another. 0x280 clears the ~0x1ec of RAM used before it; the assert fails
-     loudly (raise the anchor) if a preset ever needs more. */
-  ASSERT((ADDR(.noncacheable) + SIZEOF(.noncacheable)) <= (ORIGIN(RAM) + 0x280),
-         "RAM before the overlay exceeds the fixed 0x280 anchor - raise MB_OVERLAY_VMA")
+     on another. Keep 0x280 for community-app compatibility; the assert fails
+     loudly if ordinary RAM or the packed pre-overlay objects ever reach it. */
+  ASSERT(__preoverlay_bss_end <= (ORIGIN(RAM) + 0x280),
+         "Pre-overlay RAM overlaps the fixed community-app VMA at 0x20000280")
   OVERLAY (ORIGIN(RAM) + 0x280) : NOCROSSREFS AT (LOADADDR(.data) + SIZEOF(.data))
   {
     .mb_ramfunc
