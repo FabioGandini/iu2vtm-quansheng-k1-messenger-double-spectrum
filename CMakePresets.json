@@ -159,12 +159,12 @@
                 "ENABLE_FEAT_F4HWN_OVERLAY_APPS": true,
                 "ENABLE_FEAT_F4HWN_OVERLAY_BEAM": true,
                 "ENABLE_FEAT_F4HWN_OVERLAY_INFO": true,
-                "ENABLE_STACK_PROBE": true,
                 "ENABLE_FEAT_F4HWN_EXT_FLASH_RW": false,
                 "ENABLE_FEAT_F4HWN_FW_ASSETS": true,
                 "ENABLE_FEAT_F4HWN_SET_FNT": true,
                 "ENABLE_SWD": false,
                 "ENABLE_UART": false,
+                "ENABLE_STACK_PROBE": true,
                 "ENABLE_FEAT_K10_GPS": true,
                 "EDITION_STRING": "Fusion",
                 "TARGET": "f4hwn.fusion"
