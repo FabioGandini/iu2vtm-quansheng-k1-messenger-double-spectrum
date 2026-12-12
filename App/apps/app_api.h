@@ -66,7 +66,8 @@
  *      rec_log: a record log kept in the free sectors of the app's big slot,
  *      written while the app runs (the sector cache is not used); aprs_ctl:
  *      the resident APRS RX demodulator and its log of the frames received,
- *      in the background or while the app runs (APRS RX) */
+ *      in the background or while the app runs (APRS RX); sys_debug: the RAM
+ *      layout, and the stack depth of the last apps in a debug build */
 #define APP_ABI_MAJOR  1u
 #define APP_API_LEVEL  5u
 
@@ -303,6 +304,63 @@ typedef struct {
 } app_aprs_frame_t;
 _Static_assert(sizeof(app_aprs_frame_t) == 334u,
                "app APRS frame layout must stay stable");
+
+/* RAM layout and stack probe (API level 5, sys_debug below).
+ *
+ * The static RAM ends with the APRS RX buffers, right below the stack:
+ *   ram_start .. static_end   .data and .bss: the stack must never reach it
+ *   static_end .. shared_end  the APRS RX buffers: the stack of an app may
+ *                             take them while RX is off
+ *   shared_end .. stack_top   free; the stack grows down from stack_top
+ * So the stack of an app that leaves APRS RX off may go down to static_end,
+ * and to shared_end only while RX runs (APRS RX).
+ *
+ * A firmware built with ENABLE_STACK_PROBE (debug builds) measures every app:
+ * the loader fills the RAM below the stack with a pattern before app_main and
+ * finds the lowest word changed when it returns: the app, the services it
+ * called and the interrupts that came in between. It is a lower bound: stack
+ * reserved but never written (a buffer partly filled) still looks free. */
+#define APP_DEBUG_VERSION 1u
+#define APP_PROBE_RECS    8u        /* launches kept, a power of two */
+
+#define APP_PROBE_VALID   0x01u     /* the record holds a launch                  */
+#define APP_PROBE_RX      0x02u     /* APRS RX ran: the limit is shared_end       */
+#define APP_PROBE_LIMIT   0x04u     /* the stack reached its limit (margin 0) and
+                                       may have gone past it                      */
+
+typedef struct {
+    uint8_t  slot;     /* the app's slot                                      */
+    uint8_t  flags;    /* APP_PROBE_*                                         */
+    uint16_t launch;   /* stack in use when app_main was called, bytes        */
+    uint16_t depth;    /* deepest stack below that point, bytes               */
+    uint16_t margin;   /* bytes the stack left above its limit                */
+} app_probe_rec_t;
+
+typedef struct {
+    uint16_t seq;      /* launches measured since power-on; the newest record
+                          is last[(seq - 1) % APP_PROBE_RECS]                 */
+    uint16_t reserved;
+    app_probe_rec_t last[APP_PROBE_RECS];
+    app_probe_rec_t worst[2];   /* smallest margin since power-on, or since the
+                                   app cleared the probe: [0] RX off, [1] RX on */
+} app_probe_t;
+
+typedef struct {
+    uint8_t     version;      /* APP_DEBUG_VERSION                            */
+    uint8_t     size;         /* sizeof(app_debug_t)                          */
+    uint16_t    reserved;
+    const void *ram_start;
+    const void *static_end;   /* __aprs_shared_start (Core/py32f071xb.ld)     */
+    const void *shared_end;   /* _ebss                                        */
+    const void *stack_top;    /* _estack                                      */
+    app_probe_t *probe;       /* NULL without ENABLE_STACK_PROBE; an app may
+                                 clear it (zeros)                             */
+} app_debug_t;
+_Static_assert(sizeof(app_probe_rec_t) == 8u &&
+               sizeof(app_probe_t) == 4u + 8u * (APP_PROBE_RECS + 2u) &&
+               sizeof(app_debug_t) == 24u &&
+               (APP_PROBE_RECS & (APP_PROBE_RECS - 1u)) == 0u,
+               "app debug layout must stay stable");
 
 _Static_assert(sizeof(app_beam_channel_t) == 44u,
                "BEAM ABI/wire channel layout changed");
@@ -731,8 +789,9 @@ typedef struct app_api {
      * RX for every app (the PA4 capture and the RAM of its buffers become the
      * app's); the first POLL starts it again for this app, on its own: do not
      * open the PA4 capture (af_capture_*) as well. While RX runs, the stack
-     * must stay above the RX buffers: about 3 KiB below app_main's caller,
-     * where an app that leaves RX off has about 5 KiB.
+     * must stay above the RX buffers: about 2 KiB below app_main's caller,
+     * where an app that leaves RX off has about 4.2 KiB (the launcher already
+     * uses about 1 KiB; sys_debug gives the exact limits).
      *
      * POLL drains the samples taken since the previous call (53 ms of them
      * at most; older ones are lost) through the demodulator; a frame it
@@ -744,6 +803,13 @@ typedef struct app_api {
      * background if AprsRx is on, and stops otherwise. A build without
      * resident APRS leaves the slot NULL. */
     int32_t  (*aprs_ctl)(uint8_t op, uint32_t arg, void *out);
+
+    /* ---- API level 5: RAM layout and stack probe (app_debug_t above) ----
+     * Added within level 5: a level 5 firmware built before it has a shorter
+     * table, so check api_size before reading it:
+     *   api->api_size >= offsetof(app_api_t, sys_debug) + sizeof(void *)
+     * The layout is in every build; probe is NULL without ENABLE_STACK_PROBE. */
+    const app_debug_t *sys_debug;
 
 } app_api_t;
 
@@ -772,7 +838,8 @@ _Static_assert(offsetof(app_api_t, handoff) == 356u &&
                offsetof(app_api_t, radio_ctl) == 412u &&
                offsetof(app_api_t, rec_log) == 416u &&
                offsetof(app_api_t, aprs_ctl) == 420u &&
-               sizeof(app_api_t) == 424u,
+               offsetof(app_api_t, sys_debug) == 424u &&
+               sizeof(app_api_t) == 428u,
                "app_api_t is append-only: every edition shares this layout");
 
 /* Wrap-safe modular ordering for deadlines less than half a cycle-counter

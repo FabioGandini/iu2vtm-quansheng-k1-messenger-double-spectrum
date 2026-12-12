@@ -15,8 +15,7 @@ a.table("T_KEY", ["EDITION", "VERSION", "BUILD", "TIME", "COMMIT",
                        "WIDE/NARROW", "CTCSS/DCS", "CPUID", "MCU TEMP", "CPU",
                        "RESET", "SILICON REV", "CLOCK", "RDP", "VDD", "BOR",
                        "HW FLASH", "MEM MAP", "IWDG", "FLASH WS", "WWDG",
-                       "NRST", "IWDG STOP", "SPI FLASH", "FREE NOW",
-                       "FREE MIN", "STACK MAX"])
+                       "NRST", "IWDG STOP", "SPI FLASH", "FREE NOW"])
 a.table("T_BATTERY", ["1600 mAh", "2200 mAh", "3500 mAh", "1400 mAh",
                              "2500 mAh", "2600 K10", "UNKNOWN"])
 a.text("T_CPU", "PY32F071")

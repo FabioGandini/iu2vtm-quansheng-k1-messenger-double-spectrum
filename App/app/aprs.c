@@ -174,6 +174,9 @@ static void afc_open(void)
 /* ---- background sampler state (TIM14 ISR at FS Hz -> ring -> aprs_drain) ---- */
 bool gAprsRxActive   = false;          /* drives power-save suppression + main-loop BgPoll */
 bool gAprsAutoListen = false;          /* saved (APRS_Init): listening keeps the radio out of power save */
+#ifdef ENABLE_STACK_PROBE
+uint8_t gAprsRxStarts;                 /* RX starts: did RX run during an app (stack probe) */
+#endif
 
 static bool              s_held;       /* an overlay app runs (APRS_Suspend) */
 static volatile uint16_t s_head;       /* ISR writes */
@@ -509,6 +512,9 @@ static void aprs_rx_start(void)
 {
     if (gAprsRxActive)
         return;
+#ifdef ENABLE_STACK_PROBE
+    gAprsRxStarts++;
+#endif
 
     aprs_demod_init();                      /* an app's stack may have used s_ram */
     s_head = s_tail = 0;

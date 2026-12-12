@@ -66,6 +66,14 @@ _estack = ORIGIN(RAM) + LENGTH(RAM);    /* end of RAM */
 _Min_Heap_Size = DEFINED(__min_heap_size) ? __min_heap_size : 0x200;      /* required amount of heap  */
 _Min_Stack_Size = 0x400; /* required amount of stack */
 
+/* Stack floors, checked after .aprs_shared below. Kept apart from
+ * _Min_Stack_Size, which the RAM figure of the boot screen counts as used.
+ * Worst cases from the static audit of the firmware and every overlay app, all
+ * interrupts nested (December 2026): 4336 B in an app that leaves APRS RX off
+ * (AF Spectro), 2388 B while APRS RX runs (APRS RX). */
+_Stack_Floor_App = 0x1280;  /* 4 KiB + 640: APRS RX off, down to __aprs_shared_start */
+_Stack_Floor_Rx  = 0x0A80;  /* 2 KiB + 640: APRS RX on, down to _ebss                */
+
 /* Specify the memory areas */
 MEMORY
 {
@@ -281,6 +289,14 @@ SECTIONS
     _ebss = .;         /* define a global symbol at bss end */
     __bss_end__ = _ebss;
   } >RAM
+
+  /* Too much static RAM fails here, at link time, instead of as a stack that
+     overwrites variables on the radio. Free some RAM rather than lower a floor:
+     the floors follow the stack the apps really need. */
+  ASSERT((ABSOLUTE(__aprs_shared_start) + _Stack_Floor_App) <= _estack,
+         "Static RAM leaves overlay apps less stack than _Stack_Floor_App")
+  ASSERT((ABSOLUTE(_ebss) + _Stack_Floor_Rx) <= _estack,
+         "Static RAM leaves less stack than _Stack_Floor_Rx while APRS RX runs")
 
   /* User_heap_stack section, used to check that there is enough RAM left */
   ._user_heap_stack :

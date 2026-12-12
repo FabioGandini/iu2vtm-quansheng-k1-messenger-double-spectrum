@@ -234,6 +234,12 @@ endif()
 if(ENABLE_FEAT_F4HWN_OVERLAY_INFO AND NOT ENABLE_FEAT_F4HWN_OVERLAY_APPS)
     message(FATAL_ERROR "Overlay system information requires ENABLE_FEAT_F4HWN_OVERLAY_APPS.")
 endif()
+# Debug builds: measure how deep each overlay app takes the stack (stack_usage.c,
+# about 96 bytes of RAM); the Debug app shows it through sys_debug.
+enable_feature(ENABLE_STACK_PROBE)
+if(ENABLE_STACK_PROBE AND NOT ENABLE_FEAT_F4HWN_OVERLAY_INFO)
+    message(FATAL_ERROR "ENABLE_STACK_PROBE requires ENABLE_FEAT_F4HWN_OVERLAY_INFO (stack_usage.c, the overlay apps).")
+endif()
 enable_feature(ENABLE_FEAT_F4HWN_K5VIEWER 
     k5viewer.c
 )

@@ -1976,6 +1976,24 @@ static void app_screen_save(uint32_t base, uint16_t asset_size, uint8_t *ws)
     PY25Q16_OverlayWriteSector(base);
 }
 
+/* RAM layout for sys_debug (Core/py32f071xb.ld), in every build; the stack
+ * probe only with ENABLE_STACK_PROBE. */
+extern uint8_t __aprs_shared_start;
+extern uint8_t _ebss;
+extern uint8_t _estack;
+
+static const app_debug_t app_debug = {
+    .version    = APP_DEBUG_VERSION,
+    .size       = sizeof(app_debug_t),
+    .ram_start  = (const void *)0x20000000u,
+    .static_end = &__aprs_shared_start,
+    .shared_end = &_ebss,
+    .stack_top  = &_estack,
+#ifdef ENABLE_STACK_PROBE
+    .probe      = &gStackProbe,
+#endif
+};
+
 /* All services are immutable.  Keeping the table in flash avoids rebuilding a
  * roughly quarter-kilobyte automatic object on every launch and removes that
  * object from the launcher's stack frame.  Callbacks must also obey the ABI's
@@ -2107,6 +2125,7 @@ static const app_api_t app_api = {
 #ifdef ENABLE_FEAT_F4HWN_APRS
     .aprs_ctl            = APRS_Ctl,
 #endif
+    .sys_debug           = &app_debug,
 };
 
 /* Hand-off guards: a chain of apps that hand off to each other for ever (a
@@ -2306,7 +2325,24 @@ static uint8_t app_launch(uint8_t slot)
 
     app_entry_t entry = (app_entry_t)(((uint32_t)ws + h.entry_off) | 1u);
     app_cyc_base = APP_CYC_DIAGNOSTIC_START - app_cycles_raw();
+#ifdef ENABLE_STACK_PROBE
+    /* Paint last, right before app_main: only the app (with the services it
+     * calls and the interrupts) writes below this frame from here on. */
+    STACK_ProbeArm();
+    const uintptr_t probe_sp = (uintptr_t)__get_MSP();
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    const uint8_t probe_rx = gAprsRxStarts;
+#endif
+#endif
     entry(&app_api);
+#ifdef ENABLE_STACK_PROBE
+    /* Read first, before the launcher's own calls write below this frame. */
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    STACK_ProbeRecord(slot, probe_sp, gAprsRxStarts != probe_rx);
+#else
+    STACK_ProbeRecord(slot, probe_sp, false);
+#endif
+#endif
 
     /* A capture the app left open must not keep PA4 and the DAC. */
     app_af_capture_close();

@@ -22,6 +22,9 @@
 
 extern bool gAprsRxActive;     /* true while background RX is armed */
 extern bool gAprsAutoListen;   /* saved setting (menu AprsRx): listen from power-on */
+#ifdef ENABLE_STACK_PROBE
+extern uint8_t gAprsRxStarts;  /* RX starts since power-on (stack probe) */
+#endif
 
 void APRS_Init(void);              /* load the saved setting and the log, once at boot */
 void APRS_SetAutoListen(bool on);  /* menu: save the setting and apply it now */

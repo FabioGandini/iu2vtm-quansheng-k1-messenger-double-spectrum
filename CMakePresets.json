@@ -96,6 +96,7 @@
                 "ENABLE_FEAT_F4HWN_MULTIBOOT_HOT_CFG": false,
                 "ENABLE_FEAT_F4HWN_MULTIBOOT_OVERLAY": false,
                 "ENABLE_FEAT_F4HWN_OVERLAY_APPS": false,
+                "ENABLE_STACK_PROBE": false,
                 "ENABLE_FEAT_F4HWN_FW_ASSETS": false,
                 "ENABLE_FEAT_F4HWN_SET_FNT": false,
                 "ENABLE_AGC_SHOW_DATA": false,
@@ -158,6 +159,7 @@
                 "ENABLE_FEAT_F4HWN_OVERLAY_APPS": true,
                 "ENABLE_FEAT_F4HWN_OVERLAY_BEAM": true,
                 "ENABLE_FEAT_F4HWN_OVERLAY_INFO": true,
+                "ENABLE_STACK_PROBE": true,
                 "ENABLE_FEAT_F4HWN_EXT_FLASH_RW": false,
                 "ENABLE_FEAT_F4HWN_FW_ASSETS": true,
                 "ENABLE_FEAT_F4HWN_SET_FNT": true,
@@ -182,6 +184,7 @@
                 "ENABLE_FEAT_F4HWN_OVERLAY_APPS": false,
                 "ENABLE_FEAT_F4HWN_OVERLAY_BEAM": false,
                 "ENABLE_FEAT_F4HWN_OVERLAY_INFO": false,
+                "ENABLE_STACK_PROBE": false,
                 "ENABLE_FEAT_F4HWN_EXT_FLASH_RW": true,
                 "EDITION_STRING": "Service",
                 "TARGET": "f4hwn.service"
