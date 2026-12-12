@@ -30,6 +30,7 @@
 #include "app/app.h"
 #include "app/aprs.h"
 #include "app/chFrScanner.h"
+#include "app/scan_workspace.h"
 #ifdef ENABLE_FEAT_K10_GPS
     #include "app/gps.h"
 #endif
@@ -934,7 +935,12 @@ uint32_t APP_SetFrequencyByStep(VFO_Info_t *pInfo, int8_t direction)
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_FULL_WATCH
+#ifdef ENABLE_FEAT_F4HWN_SCAN_PROGRESS
+ScanWatchWorkspace_t gScanWatchWorkspace;
+#define gFullWatchPriorityVfo gScanWatchWorkspace.full_watch_priority_vfo
+#else
 static VFO_Info_t gFullWatchPriorityVfo[2];
+#endif
 static VFO_Info_t *gFullWatchForegroundVfo;
 static VFO_Info_t *gFullWatchBackgroundVfo[2];
 static uint8_t    gFullWatchCurrentBackground = 0xFFu;

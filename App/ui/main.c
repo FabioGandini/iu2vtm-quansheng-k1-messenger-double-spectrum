@@ -18,6 +18,7 @@
 #include <stdlib.h>  // abs()
 
 #include "app/app.h"
+#include "app/scan_workspace.h"
 #ifdef ENABLE_FEAT_F4HWN_ACTION_PICKER
     #include "app/action.h"
 #endif
@@ -72,7 +73,6 @@ center_line_t center_line = CENTER_LINE_NONE;
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_SCAN_PROGRESS
-#define SCAN_PROGRESS_MR_CHANNEL_BYTES ((MR_CHANNELS_MAX + 7u) / 8u)
 // Scan-list name hold, in 10 ms ticks. Counted down on the 10 ms timeslice (not the
 // 500 ms one) so the hold is accurate to a single tick instead of +/- 500 ms. Stored
 // in a uint8_t, so the practical ceiling is 255 ticks = 2.55 s.
@@ -85,8 +85,15 @@ static uint32_t gScanProgressSessionRangeStart;
 static uint32_t gScanProgressSessionRangeStop;
 static uint32_t gScanProgressSessionStep;
 static uint16_t gScanProgressMemoryTotal;
+#ifdef ENABLE_FEAT_F4HWN_FULL_WATCH
+#define gScanProgressMemoryMap \
+    gScanWatchWorkspace.scan_progress.memory_map
+#define gScanProgressMemoryExcludeOrdinalMap \
+    gScanWatchWorkspace.scan_progress.memory_exclude_ordinal_map
+#else
 static uint8_t  gScanProgressMemoryMap[SCAN_PROGRESS_MR_CHANNEL_BYTES];
 static uint8_t  gScanProgressMemoryExcludeOrdinalMap[SCAN_PROGRESS_MR_CHANNEL_BYTES];
+#endif
 static bool     gScanProgressPrevResetVfosFlag;
 static bool     gScanProgressForceRebuild;
 static uint16_t gScanProgressLastMemoryIndex;
