@@ -1081,10 +1081,11 @@ static void MAIN_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
 #ifdef ENABLE_K10
 void ACTION_Update(void);
 /* ---- UV-K10 Pro stock key layout (user manual "Key Operation Instructions") ----
- * On the main screen the digits are function keys (short / long press); '#'
- * short opens frequency / channel entry, '#' long locks the keypad. While an
- * entry is open (or a scan runs, or A/B/V/M/BAND emulate F) the digits keep
- * their F4HWN meaning. */
+ * On the main screen a short press on a digit types a frequency / channel
+ * number (F4HWN); the stock function of a digit is on '#' (= F) + digit or on a
+ * long press of the digit; '#' long locks the keypad. While an entry is open
+ * (or a scan runs, or A/B/V/M/BAND emulate F) the digits keep their F4HWN
+ * meaning. */
 static bool gK10LongDone;
 
 static void k10_menu_at(uint8_t id)
@@ -1130,9 +1131,9 @@ static void k10_digit(KEY_Code_t Key, bool longPress)
         gUpdateDisplay = true;
         return;
     case KEY_2:
-        if (!longPress) {                          /* overlay apps (APRS, SW radio, ...) */
+        if (!longPress) {                          /* F+2: APRS log (the APRS Log app; apps menu on F+6) */
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
-            APP_MenuOpen(0xFFu);
+            ACTION_AprsLog();
             return;
 #endif
         } else {                                   /* dual watch on/off */

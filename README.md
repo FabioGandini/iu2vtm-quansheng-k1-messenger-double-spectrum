@@ -103,22 +103,26 @@ them over USB. Local builds also copy themselves to `archive/k10pro.v<version>.b
 
 ### Keys (main screen)
 
-The digits keep the stock K10 meaning: short / long press.
+A short press on a digit types a frequency or channel number, as in F4HWN.
+The stock K10 digit functions are on `#` (the F key) followed by the digit, or
+on a long press of the digit:
 
-| Key | Short | Long |
+| Key | `#` then the key | Long press |
 |---|---|---|
-| 0 | FM radio (FM app) | |
+| 0 | FM radio (FM app) | same as `#` 0 |
 | 1 | squelch 0-9 | frequency step |
-| 2 | apps menu | dual watch on / off |
+| 2 | APRS log (APRS Log app) | dual watch on / off |
 | 3 | RX modulation | VOX |
 | 4 | frequency counter | talkaround |
 | 5 | CTCSS / DCS scan | save channel |
-| 6 | apps menu | |
+| 6 | apps menu | apps menu |
 | 7 | TX power | channel display mode |
-| 8 | spectrum | |
-| 9 | call channel | |
-| # | frequency / channel entry | keypad lock |
-| A/B, V/M, BAND | F+2, F+3, F+1 | |
+| 8 | spectrum | same as `#` 8 |
+| 9 | call channel | same as `#` 9 |
+| # | F (press a digit next) | keypad lock |
+| A/B, V/M, BAND | F4HWN F+2, F+3, F+1 | |
+
+To open the apps menu: `#` then 6, or hold 6.
 
 Side key 3: APRS TX (short) / APRS log (long) by default, both assignable in
 the menu (`F3Shrt`, `F3Long`; settings kept from an older version are not
@@ -157,8 +161,11 @@ as below.
 | 0x100000 | multiboot state A / B |
 | 0x102000 | firmware slots 1-4 (128 KiB each) |
 | 0x182000, 0x192000 | config banks 3, 4 |
-| 0x1A2000 | 46 overlay app slots (8 KiB each) |
+| 0x1A2000-0x1FEFFF | free (overlay apps up to 1.1.x, left as it is) |
 | 0x1FF000 | stock device info, untouched |
+| 0x200000-0x27FFFF | 64 overlay app slots (8 KiB each), upper 2 MiB of the 4 MiB flash |
+| 0x280000-0x2FFFFF | left to the BLE firmware line (4 dual-boot slots); it also keeps BLE module images at 0x1E0000-0x1E8FFF |
+| 0x300000-0x3FFFFF | free |
 
 ## Building
 

@@ -113,8 +113,8 @@ _Static_assert(APP_ASSET_MAX <= APP_OVERLAY_MAX,
 _Static_assert(APP_SCREEN_SAVE_LEN == sizeof(gStatusLine) + sizeof(gFrameBuffer),
                "the saved screen is the status line plus the frame buffer");
 #ifdef ENABLE_K10
-_Static_assert(APP_SLOT_BASE(APP_SLOT_COUNT) <= 0x001FF000u,
-               "overlay app slots overlap the K10 device info");
+_Static_assert(APP_REGION_BASE >= 0x00200000u && APP_SLOT_BASE(APP_SLOT_COUNT) <= PY25Q16_TOTAL_SIZE,
+               "K10 overlay app slots live in the upper 2 MiB of the flash");
 #else
 _Static_assert(APP_SLOT_BASE(APP_SLOT_COUNT) <= 0x001DE000u,
                "overlay app slots overlap the Sonic 4K reserve");

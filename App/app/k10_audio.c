@@ -63,7 +63,8 @@ static const int8_t kIndex[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
 static uint16_t          au_buf[2 * AU_N];
 static volatile bool     au_on;             /* sampling */
 static bool              sOn;               /* the phone wants audio */
-static uint16_t          au_last_left;
+static volatile uint16_t au_irqs;
+static uint16_t          au_last_irqs;
 static uint8_t           au_stuck;
 
 static uint8_t           sFrame[AU_SLOTS][K10_AUDIO_PAYLOAD];
@@ -165,10 +166,12 @@ void DMA1_Channel1_IRQHandler(void)
 {
     if (LL_DMA_IsActiveFlag_HT1(DMA1)) {
         LL_DMA_ClearFlag_HT1(DMA1);
+        au_irqs++;
         block(0);
     }
     if (LL_DMA_IsActiveFlag_TC1(DMA1)) {
         LL_DMA_ClearFlag_TC1(DMA1);
+        au_irqs++;
         block(AU_N);
     }
 }
@@ -217,10 +220,11 @@ static void capture_start(void)
     sPhase = sSkip = 0;
     sFlags = 1;
     ARX_Reset();                             /* the phone: a gap before this frame */
+    au_irqs = 0;
+    au_last_irqs = 0;
+    au_stuck = 0;
     LL_ADC_REG_StartConversionExtTrig(ADC1, LL_ADC_REG_TRIG_EXT_RISING);
     LL_TIM_EnableCounter(AU_TIM);
-    au_last_left = 0xFFFFu;
-    au_stuck = 0;
     au_on = true;
 }
 
@@ -280,16 +284,16 @@ void K10_AUDIO_Service10ms(void)
     if (sOn && !K10_BLE_Linked())           /* the phone is gone: stop until asked again */
         K10_AUDIO_Set(false);
     /* squelch open, and the phone wants audio or the standby screen decodes APRS */
-    const bool rx = (gCurrentFunction == FUNCTION_INCOMING || gCurrentFunction == FUNCTION_MONITOR) &&
+    const bool rx = FUNCTION_IsRx() &&
                     (sOn || gScreenToDisplay == DISPLAY_MAIN);
     const bool adc_free = au_on || (LL_ADC_REG_GetTriggerSource(ADC1) == LL_ADC_REG_TRIG_SOFTWARE &&
                                     LL_ADC_REG_GetDMATransfer(ADC1) == LL_ADC_REG_DMA_TRANSFER_NONE);
     if (rx && adc_free) capture_start(); else if (!rx) capture_stop();
 
     if (au_on) {                            /* a stalled DMA (ADC hung): reset the ADC */
-        const uint16_t left = (uint16_t)LL_DMA_GetDataLength(DMA1, AU_DMA_CH);
-        if (left != au_last_left) {
-            au_last_left = left;
+        const uint16_t irqs = au_irqs;
+        if (irqs != au_last_irqs) {
+            au_last_irqs = irqs;
             au_stuck = 0;
         } else if (++au_stuck >= 3) {
             capture_stop();

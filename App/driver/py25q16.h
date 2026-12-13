@@ -37,15 +37,19 @@ void PY25Q16_WriteBufferPhysical(uint32_t Address, const void *pBuffer, uint32_t
 void PY25Q16_ReadBufferPhysical(uint32_t Address, void *pBuffer, uint32_t Size);
 #endif
 
+/* Total capacity of the external SPI flash. */
+#ifdef ENABLE_K10
+#define PY25Q16_TOTAL_SIZE  0x00400000u   /* UV-K10 Pro: 4 MiB part (the stock firmware uses the low 2 MiB) */
+#else
+#define PY25Q16_TOTAL_SIZE  0x00200000u
+#endif
+
 #if defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_AIRCOPY_FLASH)
 /* Full external-flash access by TRUE physical address, bypassing the active
  * config-bank mapping (BankMap) and the sector cache. Backs the host
  * dump/restore UART commands and cable AirCopy, so the whole 2 MiB image can be
  * captured and every non-calibration sector can be rewritten regardless of
  * which config bank is currently selected. Callers protect calibration. */
-
-/* Total capacity of the external SPI flash (2 MiB). */
-#define PY25Q16_TOTAL_SIZE  0x00200000u
 
 /* Physical erase granularity exposed by the raw host protocol. */
 #define PY25Q16_SECTOR_SIZE 0x00001000u

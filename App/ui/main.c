@@ -1269,7 +1269,7 @@ static void UI_MAIN_DrawAprsLines(bool now)
         k10_tm_t tm;                             /* straight from the RTC, local time */
         K10_Clock_Split(K10_Clock_Local(), &tm);
         sprintf(t, "%02u-%02u %02u:%02u", tm.month, tm.day, tm.hour, tm.min);
-        UI_PrintStringSmallNormal(t, 2, 0, 6);
+        UI_PrintStringSmallBold(t, 2, 0, 6);     /* single watch: date and time, bold */
     }
     aprs_lines_on = true;
     if (now) {
@@ -2579,7 +2579,7 @@ void UI_DisplayMain(void)
                 k10_tm_t tm;
                 K10_Clock_Split(K10_Clock_Local(), &tm);
                 sprintf(String, "%02u:%02u", tm.hour, tm.min);
-                UI_PrintStringSmallNormal(String, LCD_WIDTH - 5 * FONT_SMALL_PITCH, 0, 3);
+                UI_PrintStringSmallBold(String, LCD_WIDTH - 5 * FONT_SMALL_PITCH, 0, 3);   /* bold */
             }
         }
         else

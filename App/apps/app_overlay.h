@@ -63,7 +63,7 @@
 
 /* ---- external-flash Apps region ---- */
 #ifdef ENABLE_K10
-#define APP_REGION_BASE   0x001A2000u   /* K10: after the config banks (mb_flash.h) */
+#define APP_REGION_BASE   0x00200000u   /* K10: the upper 2 MiB of the 4 MiB flash (mb_flash.h) */
 #else
 #define APP_REGION_BASE   0x00102000u   /* first app slot                        */
 #endif
@@ -71,7 +71,7 @@
 #define APP_CODE_OFFSET   0x00001000u   /* code starts after the 4 KiB header sector */
 #define APP_SECTOR_SIZE   0x00001000u   /* external NOR erase granularity        */
 #ifdef ENABLE_K10
-#define APP_SLOT_COUNT    46u           /* up to 0x1FDFFF, below the device info */
+#define APP_SLOT_COUNT    64u           /* as upstream: 0x200000-0x27FFFF */
 #else
 #define APP_SLOT_COUNT    64u
 #endif
