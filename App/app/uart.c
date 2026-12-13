@@ -1954,6 +1954,48 @@ void UART_HandleCommand(uint32_t Port)
             SendReply(Port, &Reply, sizeof(Reply));
             break;
         }
+
+        case 0x076C: // read map bytes: offset(4) + len(2) + timestamp(4)
+        {
+            if (pUART_Command->Header.Size != 10u) break;
+            gSerialConfigCountDown_500ms = 12;
+            const uint32_t offset = (uint32_t)pUART_Command->Data[0]
+                                  | ((uint32_t)pUART_Command->Data[1] << 8)
+                                  | ((uint32_t)pUART_Command->Data[2] << 16)
+                                  | ((uint32_t)pUART_Command->Data[3] << 24);
+            const uint16_t len = (uint16_t)pUART_Command->Data[4]
+                               | ((uint16_t)pUART_Command->Data[5] << 8);
+            const uint32_t ts = (uint32_t)pUART_Command->Data[6]
+                              | ((uint32_t)pUART_Command->Data[7] << 8)
+                              | ((uint32_t)pUART_Command->Data[8] << 16)
+                              | ((uint32_t)pUART_Command->Data[9] << 24);
+            struct __attribute__((packed)) {
+                Header_t Header;
+                uint32_t Offset;
+                uint16_t Size;
+                uint8_t  Status;
+                uint8_t  Data[GPS_MAP_READ_CHUNK];
+            } Reply;
+            _Static_assert(sizeof(Reply) <= MAX_REPLY_SIZE,
+                           "GPS map read reply exceeds the serial limit");
+            uint8_t status;
+            if (ts != mb_port_timestamp(Port)) status = MB_ERR_AUTH;
+            else if (!len || len > sizeof(Reply.Data) ||
+                     offset > GPS_MAP_REGION_SIZE || len > GPS_MAP_REGION_SIZE - offset)
+                status = MB_ERR_SIZE;
+            else {
+                PY25Q16_ReadBufferPhysical(GPS_MAP_REGION_BASE + offset,
+                                           Reply.Data, len);
+                status = MB_OK;
+            }
+            Reply.Header.ID = 0x076D;
+            Reply.Header.Size = 7u + (status == MB_OK ? len : 0u);
+            Reply.Offset = offset;
+            Reply.Size = status == MB_OK ? len : 0u;
+            Reply.Status = status;
+            SendReply(Port, &Reply, sizeof(Reply.Header) + Reply.Header.Size);
+            break;
+        }
 #endif
 
 #ifdef ENABLE_UART_RW_BK_REGS

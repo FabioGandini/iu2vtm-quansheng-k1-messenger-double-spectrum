@@ -76,10 +76,18 @@ static void pattern_polygon(const uint8_t *points, uint8_t count,
     }
     for (uint8_t index = 0u; index < count; index++) {
         const uint8_t next = (uint8_t)(index + 1u == count ? 0u : index + 1u);
-        outline((int16_t)(offset_x + points[index * 2u]),
-                (int16_t)(offset_y + points[index * 2u + 1u]),
-                (int16_t)(offset_x + points[next * 2u]),
-                (int16_t)(offset_y + points[next * 2u + 1u]));
+        const uint8_t x0 = points[index * 2u];
+        const uint8_t y0 = points[index * 2u + 1u];
+        const uint8_t x1 = points[next * 2u];
+        const uint8_t y1 = points[next * 2u + 1u];
+        /* Clipping a polygon to a 128 x 64 storage tile creates edges on
+         * x=0/127 or y=0/63 which are not part of the real feature. Drawing
+         * them from both adjacent tiles produced the thick horizontal and
+         * vertical seams visible while panning the map. */
+        if ((x0 == 0u && x1 == 0u) || (x0 == 127u && x1 == 127u) ||
+            (y0 == 0u && y1 == 0u) || (y0 == 63u && y1 == 63u)) continue;
+        outline((int16_t)(offset_x + x0), (int16_t)(offset_y + y0),
+                (int16_t)(offset_x + x1), (int16_t)(offset_y + y1));
     }
 }
 
