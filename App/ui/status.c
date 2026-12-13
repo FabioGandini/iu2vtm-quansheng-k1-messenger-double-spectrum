@@ -54,6 +54,15 @@
 #include "ui/ui.h"
 #include "ui/status.h"
 
+#ifdef ENABLE_FEAT_K10_GPS
+static const uint8_t gpsIcon[2][10] FW_ASSET = {
+    // Filled body with a hollow centre: position fix.
+    { 0x00, 0x0E, 0x1B, 0x35, 0x6F, 0x35, 0x1B, 0x0E, 0x00, 0x00 },
+    // Outline: GPS enabled, without a position fix.
+    { 0x00, 0x0E, 0x1B, 0x31, 0x61, 0x31, 0x1B, 0x0E, 0x00, 0x00 },
+};
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN_RX_TX_TIMER
 #ifndef ENABLE_FEAT_F4HWN_DEBUG
 static void convertTime(uint8_t *line, uint8_t type) 
@@ -337,15 +346,9 @@ void UI_DisplayStatus()
         /* Location marker, columns 60..69. CL/OP now ends at 59 and the
          * lock/F/mute/light slot starts at 70. Both forms use rows 0..6 only,
          * like the light icon; bit 7 (the bottom row) stays clear. */
-        static const uint8_t gpsIcon[2][10] = {
-            // Filled body with a hollow centre: position fix.
-            { 0x00, 0x0E, 0x1B, 0x35, 0x6F, 0x35, 0x1B, 0x0E, 0x00, 0x00 },
-            // Outline: GPS enabled, without a position fix.
-            { 0x00, 0x0E, 0x1B, 0x31, 0x61, 0x31, 0x1B, 0x0E, 0x00, 0x00 },
-        };
         const uint8_t icon = GPS_StatusIcon();
         if (icon != GPS_ICON_NONE)
-            memcpy(line + 60u, gpsIcon[icon - 1u], sizeof(gpsIcon[0]));
+            FW_ASSETS_Read(gpsIcon[icon - 1u], line + 60u, sizeof(gpsIcon[0]));
     }
 #endif
 
