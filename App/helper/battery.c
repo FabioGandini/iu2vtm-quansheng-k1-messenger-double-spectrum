@@ -254,7 +254,33 @@ const uint16_t    lowBatteryPeriod = 30;
 
 volatile uint16_t gPowerSave_10ms;
 
-const uint16_t Voltage2PercentageTable[][7][2] = {
+#define BATTERY_CURVE_POINTS 7u
+
+#if defined(BOARD_UV_K10_PRO)
+_Static_assert(BATTERY_TYPE_MENU_MIN == BATTERY_TYPE_MENU_MAX,
+               "add K10 curve selection when supporting another K10 battery");
+
+// UV-K10 Pro BP1826SA (2S Li-ion, 7.4 V, 2600 mAh, 8.4 V charged).
+// Typical Li-ion resting curve (per cell: 4.20 V 100 %, 3.95 V 70 %,
+// 3.80 V 42 %, 3.70 V 22 %, 3.60 V 10 %, 3.45 V 5 %), slightly
+// conservative. With the F4HWN bar boundaries (5 / 17 / 41 / 65 / 88 %)
+// the icon shows 0 / 1 / 2 / 3 / 4 bars from 6.93 / 7.34 / 7.60 / 7.86 /
+// 8.22 V, low battery below: the lower three match the stock thresholds
+// read at 0x20118 (cal[1..3] = 6.90 / 7.31 / 7.60 V).
+// The stock icon has 5 bars, F4HWN 4: the stock firmware shows a full
+// battery down to 8.01 V (cal[4]), F4HWN down to 8.22 V (88 %).
+// Refine with a measured discharge curve.
+static const uint16_t Voltage2PercentageCurve[BATTERY_CURVE_POINTS][2] = {
+    {840, 100},  // Charge limit 8.40 V
+    {790, 70 },  // 3.95 V per cell
+    {760, 42 },  // 3.80 V per cell (stock: 4 bars above 7.60 V)
+    {740, 22 },  // 3.70 V per cell
+    {720, 10 },  // 3.60 V per cell, knee of the curve
+    {690, 5  },  // Stock: low battery below 6.90 V
+    {640, 0  },  // 3.20 V per cell, critical
+};
+#else
+static const uint16_t Voltage2PercentageTable[][BATTERY_CURVE_POINTS][2] = {
     [BATTERY_TYPE_1600_MAH] = {
         {828, 100},
         {814, 97 },
@@ -307,41 +333,20 @@ const uint16_t Voltage2PercentageTable[][7][2] = {
         {0,   0  },
     },
 
-    // UV-K10 Pro BP1826SA (2S Li-ion, 7.4 V, 2600 mAh, 8.4 V charged).
-    // Typical Li-ion resting curve (per cell: 4.20 V 100 %, 3.95 V 70 %,
-    // 3.80 V 42 %, 3.70 V 22 %, 3.60 V 10 %, 3.45 V 5 %), slightly
-    // conservative. With the F4HWN bar boundaries (5 / 17 / 41 / 65 / 88 %)
-    // the icon shows 0 / 1 / 2 / 3 / 4 bars from 6.93 / 7.34 / 7.60 / 7.86 /
-    // 8.22 V, low battery below: the lower three match the stock thresholds
-    // read at 0x20118 (cal[1..3] = 6.90 / 7.31 / 7.60 V).
-    // The stock icon has 5 bars, F4HWN 4: the stock firmware shows a full
-    // battery down to 8.01 V (cal[4]), F4HWN down to 8.22 V (88 %).
-    // Refine with a measured discharge curve.
-    [BATTERY_TYPE_BP1826SA_2600_K10] = {
-        {840, 100},  // Charge limit 8.40 V
-        {790, 70 },  // 3.95 V per cell
-        {760, 42 },  // 3.80 V per cell (stock: 4 bars above 7.60 V)
-        {740, 22 },  // 3.70 V per cell
-        {720, 10 },  // 3.60 V per cell, knee of the curve
-        {690, 5  },  // Stock: low battery below 6.90 V
-        {640, 0  },  // 3.20 V per cell, critical
-    },
 };
-
-/* Useless (for compilator only)
-static_assert(
-    (ARRAY_SIZE(Voltage2PercentageTable[BATTERY_TYPE_1600_MAH]) ==
-    ARRAY_SIZE(Voltage2PercentageTable[BATTERY_TYPE_2200_MAH])) &&
-    (ARRAY_SIZE(Voltage2PercentageTable[BATTERY_TYPE_2200_MAH]) ==
-    ARRAY_SIZE(Voltage2PercentageTable[BATTERY_TYPE_3500_MAH]))
-    );
-*/
+_Static_assert(ARRAY_SIZE(Voltage2PercentageTable) == BATTERY_TYPE_MENU_MAX + 1u,
+               "one discharge curve is required per selectable battery type");
+#endif
 
 unsigned int BATTERY_VoltsToPercent(const unsigned int voltage_10mV)
 {
+#if defined(BOARD_UV_K10_PRO)
+    const uint16_t (*crv)[2] = Voltage2PercentageCurve;
+#else
     const uint16_t (*crv)[2] = Voltage2PercentageTable[gEeprom.BATTERY_TYPE];
+#endif
     const int mulipl = 1000;
-    for (unsigned int i = 1; i < ARRAY_SIZE(Voltage2PercentageTable[BATTERY_TYPE_2200_MAH]); i++) {
+    for (unsigned int i = 1; i < BATTERY_CURVE_POINTS; i++) {
         if (voltage_10mV > crv[i][0]) {
             const int a = (crv[i - 1][1] - crv[i][1]) * mulipl / (crv[i - 1][0] - crv[i][0]);
             const int b = crv[i][1] - a * crv[i][0] / mulipl;
@@ -380,12 +385,15 @@ void BATTERY_GetReadings(const bool bDisplayBatteryLevel)
 
     if(gBatteryVoltageAverage > 890)
         gBatteryDisplayLevel = 7; // battery overvoltage
+#if defined(BOARD_UV_K10_PRO)
+    else if(gBatteryVoltageAverage < 640)
+        gBatteryDisplayLevel = 0; // battery critical (3.20 V per cell)
+#else
     else if(gBatteryVoltageAverage < 630 && (gEeprom.BATTERY_TYPE == BATTERY_TYPE_1600_MAH || gEeprom.BATTERY_TYPE == BATTERY_TYPE_2200_MAH))
         gBatteryDisplayLevel = 0; // battery critical
     else if(gBatteryVoltageAverage < 600 && (gEeprom.BATTERY_TYPE == BATTERY_TYPE_3500_MAH))
         gBatteryDisplayLevel = 0; // battery critical
-    else if(gBatteryVoltageAverage < 640 && (gEeprom.BATTERY_TYPE == BATTERY_TYPE_BP1826SA_2600_K10))
-        gBatteryDisplayLevel = 0; // battery critical (3.20 V per cell)
+#endif
     else {
         gBatteryDisplayLevel = 1;
         const uint8_t levels[] = {5,17,41,65,88};
