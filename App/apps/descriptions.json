@@ -140,8 +140,8 @@
   "zh": "电阻色环计算器。"
  },
  "SSTV.app": {
-  "en": "Receives SSTV pictures in 14 modes (Robot, Martin, Scottie, PD) and sends the boot logo.",
-  "zh": "接收 14 种模式的 SSTV 图片（Robot、Martin、Scottie、PD），可发送开机图。"
+  "en": "Receives and transmits SSTV pictures in 14 modes (Robot, Martin, Scottie, PD): sends the uploaded 320x240 colour picture, or falls back to the boot logo.",
+  "zh": "收发 14 种模式的 SSTV 图片（Robot、Martin、Scottie、PD）：优先发送已上传的 320x240 彩色图片，未上传时回退发送开机图。"
  },
  "SWRadio.app": {
   "en": "Shortwave / AM / SSB receiver on the Si4732 (SW antenna).",
@@ -196,11 +196,11 @@
   "zh": "在当前频道发送你预设的选呼音（ZVEI、CCIR）。"
  },
  "SatSet.app": {
-  "en": "Settings for Sat TX: frequency, content (SSTV / APRS), SSTV mode, pause, max elevation, orbit, speed, power and level.",
-  "zh": "Sat TX 的设置：频率、内容（SSTV / APRS）、SSTV 模式、间隔、最大仰角、轨道高度、倍速、功率和电平。"
+  "en": "Settings for Sat: frequency, pause, max elevation, orbit, speed, power and level.",
+  "zh": "Sat 的设置：频率、间隔、最大仰角、轨道高度、倍速、功率和电平。"
  },
- "SatTX.app": {
-  "en": "Satellite downlink simulator: the radio plays a LEO satellite pass, the TX frequency follows the Doppler curve while it sends SSTV pictures and/or APRS frames. For testing receivers and apps; transmit only where your licence allows.",
-  "zh": "卫星下行模拟：电台模拟一次低轨卫星过境，发射频率按多普勒曲线变化，同时发 SSTV 图片和/或 APRS 帧。用来测试接收机和 app；只在执照允许的频率上发射。"
+ "Sat.app": {
+  "en": "Satellite downlink simulator: the radio plays a LEO satellite pass, the TX frequency follows the Doppler curve while it sends APRS frames. For testing receivers and apps; transmit only where your licence allows.",
+  "zh": "卫星下行模拟：电台模拟一次低轨卫星过境，发射频率按多普勒曲线变化，同时发 APRS 帧。用来测试接收机和 app；只在执照允许的频率上发射。"
  }
 }

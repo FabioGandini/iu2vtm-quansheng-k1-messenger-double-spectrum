@@ -29,7 +29,7 @@ UI = [
     ("T_RX",     " "),                      # after the mode: "PD120 123/248"
     ("T_OK",     " OK"),
     ("T_LOST",   " lost"),
-    ("T_SENT",   "Logo sent"),
+    ("T_SENT",   "TX sent"),
     ("T_DENIED", "TX denied"),
     ("T_ABORT",  "TX aborted"),
     ("T_NOPIC",  "No picture yet"),

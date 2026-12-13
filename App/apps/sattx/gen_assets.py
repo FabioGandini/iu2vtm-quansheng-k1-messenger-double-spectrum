@@ -2,8 +2,8 @@
 # Sat TX assets:
 #   0   configuration proxy -> the APRS TX profile (read only, for APRS frames)
 #   28  the 16-byte settings block Sat Set edits (sat_profile.h), defaults here
-#   then the UI texts, the colour SSTV TX mode records (gen_modes.py),
-#   the orbit constants and the per (orbit, max El) pass constants (satgeo.py).
+#   then the UI texts, the orbit constants and the per (orbit, max El) pass
+#   constants (satgeo.py).
 import os, struct, sys
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -21,14 +21,9 @@ assert cdefine("sat_profile.h", "SAT_PROFILE_OFFSET") == 28
 assert cdefine("sat_profile.h", "SAT_ALTS_N") == len(satgeo.ALTS)
 assert cdefine("sat_profile.h", "SAT_ELS") == len(satgeo.ELS)
 
-# SSTV modes offered (names as in the SSTV app); Sat Set lists the same
-import gen_modes
-from gen_modes import SAT_MODES
-assert cdefine("sat_profile.h", "SAT_MODES_N") == len(SAT_MODES)
-
-# defaults: 145.800 MHz, SSTV and APRS in turn, Robot 36, El 60, ISS 420 km,
+# defaults: 145.800 MHz, reserved (0, 0), El 60, ISS 420 km,
 # real time, 30 s pause, power LOW1, level 66
-DEFAULT = struct.pack("<II8B", SAT_MAGIC, 14580000, 2, 0, satgeo.ELS.index(60),
+DEFAULT = struct.pack("<II8B", SAT_MAGIC, 14580000, 0, 0, satgeo.ELS.index(60),
                       satgeo.ALTS.index(420), 0, 3, 1, 66)
 assert len(DEFAULT) == 16
 
@@ -36,12 +31,12 @@ def addr(call):
     call, _, ssid = call.partition("-")
     return bytes(ord(c) << 1 for c in call.ljust(6)) + bytes([0x60 | int(ssid or 0) << 1])
 
-TITLE = "SAT TX"
+TITLE = "SAT"
 UI = [("T_TITLE", TITLE),
-      ("T_CT0", "APRS"), ("T_CT1", "SSTV "), ("T_CT2", "S+A "),     # 8 bytes each
+      ("T_CT0", "APRS"),
       ("T_EL", "El "), ("T_T", "  T+"), ("T_DOP", "Dop "), ("T_LOS", " L")]
 STATES = ["READY", "PASS", "TX", "LOS", "STOPPED", "TX DENIED", "VFO BAND?",
-          "NO SETTINGS", "NO APRS TX", "NO PICTURE"]
+          "NO SETTINGS", "NO APRS TX"]
 
 a = Assets("SATTX")
 a.prefix("CFG_PROXY", struct.pack("<I16sHBBI", PROXY_MAGIC, b"APRS TX".ljust(16, b"\0"),
@@ -55,10 +50,6 @@ for name, s in UI:
 a.const("UI_SIZE", ui)
 a.const("T_TITLE_CHARS", len(TITLE))
 a.table("T_ST", STATES, stride=12)
-a.table("T_MODE", SAT_MODES, stride=11)
-
-a.raw("MODES", b"".join(gen_modes.record(m) for m in gen_modes.MODES))
-a.const("MODE_SIZE", 84)
 
 alts = b""
 passes = b""

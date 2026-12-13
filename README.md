@@ -145,7 +145,7 @@ are in the `GNSS/BLE` menu category.
 | 0x1FF000 | stock device info, untouched |
 | 0x200000-0x27FFFF | 64 overlay app slots (8 KiB each), upper 2 MiB of the 4 MiB flash |
 | 0x280000-0x2FFFFF | not used |
-| 0x300000-0x31FFFF | Sat TX picture (320 x 240) |
+| 0x300000-0x31FFFF | SSTV colour picture (320 x 240, YCbCr 4:2:0, used by SSTV; upload via web flasher) |
 | 0x320000-0x32FFFF | satellite pass tables (8 x 8 KiB) |
 | 0x330000-0x3FFFFF | not used |
 
@@ -171,7 +171,7 @@ Release builds leave them out; the archived copy is named `...-debug.bin`.
 The K10 bootloader is entered by holding PTT while switching the radio on. It
 speaks the K5 bootloader protocol with command IDs offset by -0x258 and a
 CRC-16 0x8408 checksum, so the UV-K1 / UV-K5 flashers (UV Studio, k5prog,
-the web flashers) do not work with it. Use a K10-aware flasher.
+the web flashers) do not work with it. Use a K10-aware flasher such as the [web flasher](https://f0c.github.io/uv-k10-pro-flasher/).
 
 The radio's power switch is a soft switch: the firmware itself resets into the
 bootloader. If the radio no longer enters it, remove the battery and USB for
@@ -200,7 +200,6 @@ Many thanks to various people:
 * [@Matoz](https://github.com/spm81)
 * @Davide
 * @Ismo OH2FTG
-* [OneOfEleven](https://github.com/OneOfEleven)
 * @d1ced95
 * and others I forget
 

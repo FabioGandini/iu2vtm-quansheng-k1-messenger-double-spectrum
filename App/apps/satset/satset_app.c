@@ -3,8 +3,6 @@
  * TX's assets through the configuration proxy (as APRS Edit edits APRS TX).
  *
  *   Freq     downlink centre: type 8 digits (145.80000), F = the TX VFO's
- *   Content  APRS / SSTV / SSTV+APRS (in turn)
- *   SSTV     Robot 36, Robot 72, Martin M1, Scottie S1, PD90, PD120, PD180
  *   Pause    after each transmission: 5 10 20 30 60 90 120 s
  *   Max El   5..90 degrees
  *   Orbit    400 420 500 550 600 700 800 850 km
@@ -20,7 +18,7 @@
 #include "../app_api.h"
 #include "../sat_profile.h"
 
-#define ROWS     9u
+#define ROWS     7u
 #define LOOP_MS  40u
 
 static const app_api_t *gA;
@@ -38,9 +36,9 @@ static struct {
 } g;
 static char str[24];
 
-/* field byte, value count (0 = special) per row 1..8 */
-static const uint8_t FB[ROWS] = { SP_FREQ, SP_CONTENT, SP_MODE, SP_IVAL, SP_EL, SP_ALT, SP_SPEED, SP_POWER, SP_LEVEL };
-static const uint8_t FN[ROWS] = { 0, SAT_CONTENTS, SAT_MODES_N, SAT_IVALS_N, SAT_ELS, SAT_ALTS_N, SAT_SPEEDS_N, 8, 0 };
+/* field byte, value count (0 = special) per row 0..6 */
+static const uint8_t FB[ROWS] = { SP_FREQ, SP_IVAL, SP_EL, SP_ALT, SP_SPEED, SP_POWER, SP_LEVEL };
+static const uint8_t FN[ROWS] = { 0, SAT_IVALS_N, SAT_ELS, SAT_ALTS_N, SAT_SPEEDS_N, 8, 0 };
 
 static char *putu(char *o, uint32_t v){ return gA->append_u32(o, v); }
 static uint32_t freq(void){ uint32_t f; memcpy(&f, g.sp + SP_FREQ, 4); return f; }
@@ -60,9 +58,9 @@ static char *value(char *o, uint8_t r){
         for (uint32_t d = 10000u; d; d /= 10u){ *o++ = (char)('0' + k / d); k %= d; }
         return o;
     }
-    if (r == 8u) return putu(o, v);
-    if (r == 4u){ o = putu(o, 5u + 5u * v); return o; }
-    gA->asset_read((uint16_t)(V_TXT + (FB[r] - SP_CONTENT) * V_ROW + v * V_STRIDE), o, V_STRIDE);
+    if (r == 6u) return putu(o, v);
+    if (r == 2u){ o = putu(o, 5u + 5u * v); return o; }
+    gA->asset_read((uint16_t)(V_TXT + (FB[r] - SP_EL) * V_ROW + v * V_STRIDE), o, V_STRIDE);
     while (*o) o++;
     return o;
 }
@@ -94,7 +92,7 @@ static void draw(void){
 
 static void step(int8_t d){
     uint8_t r = g.row, *p = &g.sp[FB[r]];
-    if (r == 8u){ int v = *p + d * 4; if (v >= 10 && v <= 127) *p = (uint8_t)v; return; }
+    if (r == 6u){ int v = *p + d * 4; if (v >= 10 && v <= 127) *p = (uint8_t)v; return; }
     uint8_t n = FN[r];
     if (!n) return;
     *p = (uint8_t)(d > 0 ? (*p + 1u >= n ? 0u : *p + 1u) : (*p ? *p - 1u : n - 1u));
