@@ -43,6 +43,7 @@
 #endif
 #include "font.h"
 #include "frequencies.h"
+#include "fw_assets.h"
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT_HOT_CFG
     #include "functions.h"
 #endif
@@ -1564,7 +1565,11 @@ void MENU_ShowCurrentSetting(void)
 static KEY_Code_t edit_last_key = 255;
 static uint8_t edit_char_index = 0;
 
-static const char* const char_map[10] = {
+#ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
+static const char char_map[10][19] FW_ASSET = {
+#else
+static const char *const char_map[10] = {
+#endif
     " 0",                           // KEY_0
     ".,-()@/\\+=*#<>[]~1",          // KEY_1
     "abc2",                         // KEY_2
@@ -1576,6 +1581,17 @@ static const char* const char_map[10] = {
     "tuv8",                         // KEY_8
     "wxyz9"                         // KEY_9
 };
+
+static char MENU_GetEditChar(uint8_t key, uint8_t index)
+{
+#ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
+    char c;
+    FW_ASSETS_Read(&char_map[key][index], &c, sizeof(c));
+    return c;
+#else
+    return char_map[key][index];
+#endif
+}
 
 static bool MENU_IsEditingName() {
     return !gCssBackgroundScan
@@ -1640,13 +1656,14 @@ static void MENU_Key_0_to_9(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         else
         {
             edit_char_index++;
-            if (char_map[key_idx][edit_char_index] == '\0')
-            {
-                edit_char_index = 0;
-            }
         }
 
-        char c = char_map[key_idx][edit_char_index];
+        char c = MENU_GetEditChar(key_idx, edit_char_index);
+        if (c == '\0')
+        {
+            edit_char_index = 0;
+            c = MENU_GetEditChar(key_idx, edit_char_index);
+        }
         if (edit_is_uppercase && c >= 'a' && c <= 'z')
         {
             c -= 32;
