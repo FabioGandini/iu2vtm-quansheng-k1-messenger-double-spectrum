@@ -14,8 +14,8 @@
  * Header (16 bytes): magic "SPIC", u16 width, u16 height, u32 CRC-32 of the
  * blocks, u32 their length. The uploader writes the header last. */
 #ifdef APP_K10
-/* UV-K10 Pro (4 MiB part): free flash above the apps (0x200000-0x27FFFF) and
- * the BLE firmware line's slots (0x280000-0x2FFFFF); 115,216 B up to 0x31C210. */
+/* UV-K10 Pro (4 MiB part): free flash above the app slots (0x200000-0x27FFFF);
+ * 115,216 B, up to 0x31C210. */
 #define SAT_PIC_BASE    0x00300000u
 #else
 #define SAT_PIC_BASE    0x001AC000u

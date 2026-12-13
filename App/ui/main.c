@@ -2579,7 +2579,8 @@ void UI_DisplayMain(void)
                 k10_tm_t tm;
                 K10_Clock_Split(K10_Clock_Local(), &tm);
                 sprintf(String, "%02u:%02u", tm.hour, tm.min);
-                UI_PrintStringSmallBold(String, LCD_WIDTH - 5 * FONT_SMALL_PITCH, 0, 3);   /* bold */
+                /* bold is the 7 px F4HWN font (6 px glyphs): the last column ends at x 127 */
+                UI_PrintStringSmallBold(String, LCD_WIDTH - 5 * (FONT_SMALL_WIDTH + 1u) + 1u, 0, 3);
             }
         }
         else

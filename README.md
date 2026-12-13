@@ -11,12 +11,12 @@ uv-k1-k5v3-firmware-custom（v7.0）移植而来，保持上游的做法：电�
 APRS 等可选功能是外置 flash 里的小程序。
 
 > [!WARNING]
-> **Version 1.0.** Tested on a UV-K10 Pro: receive, APRS decoding on
+> **Version 1.2.** Tested on a UV-K10 Pro: receive, APRS decoding on
 > the standby screen, and receive audio to an iPhone over the stock BLE module.
 > Back up the external flash (calibration at 0x020000) before flashing, and
 > keep the stock firmware at hand. Use it at your own risk.
 >
-> **1.0 版。** 已在 UV-K10 Pro 上实测接收、待机界面 APRS 解码，以及经原厂蓝牙模块把接收音频送到 iPhone。
+> **1.2 版。** 已在 UV-K10 Pro 上实测接收、待机界面 APRS 解码，以及经原厂蓝牙模块把接收音频送到 iPhone。
 > 刷机前请先备份外置 flash（校准在 0x020000），并保留原厂固件。风险自负。
 
 ## Branches
@@ -91,13 +91,9 @@ them over USB. Local builds also copy themselves to `archive/k10pro.v<version>.b
 - **Si4732**: the **SW Radio** app (FM / AM / LSB / USB on the SW antenna, SSB
   patch read from the stock data at external 0x0A0000). Broadcast FM on the
   BK1080 (main antenna) is the upstream FM app.
-- **BLE**: the stock BLE module (transparent UART, service 0xFF12 / FFF2 / FFF3)
-  carries the stock K10 protocol, as with the factory firmware, plus receive
-  audio for the phone (8 kHz IMA ADPCM, 25 frames/s). The stock module is too
-  slow for that at its usual connection interval: the phone app hands the
-  radio a 240 B program that the radio loads into the module's RAM through its
-  ROM loader, which asks the phone for 15 ms. Nothing is written to the
-  module's flash; a power cycle brings back the plain stock module.
+- **BLE**: the radio's own BLE module (transparent UART, service 0xFF12 /
+  FFF2 / FFF3) carries the K10 protocol, including receive audio for the
+  phone (8 kHz IMA ADPCM, 25 frames/s).
 - **Multiboot** as upstream 7.0 (hold MENU at power-on), on a K10 external-flash
   map that leaves the stock data untouched.
 
@@ -129,22 +125,6 @@ the menu (`F3Shrt`, `F3Long`; settings kept from an older version are not
 changed). The K10 settings (GNSS, BLE, APRS position source, clock, time zone)
 are in the `GNSS/BLE` menu category.
 
-### Phone app compatibility
-
-The protocol is the stock K10 one (AB CD frames, CRC-16 0x8408) with a few
-additions. The original [UVK10 BLE](https://github.com/f0c/uvk10ble) app was
-written for the stock firmware; a companion app that knows the additions works
-as below.
-
-| Status | Function |
-|---|---|
-| works | time and position sync (0x02BC; the position also feeds the APRS TX app) |
-| works | RSSI, battery, external-flash read and write |
-| works | decoded APRS frames to the phone (0x02E1) and the APRS log (external 0x0E1000) |
-| works | receive audio (0x07E0 on / off, 0x07E6 frames) with the 15 ms module program (0x07E4) |
-| does not apply | resident transmission of the phone's AX.25 frames (0x02DD): APRS TX is the app on the radio |
-| does not apply | stock-layout VFO, channel and settings writing (the F4HWN layout differs) |
-
 ### External flash map
 
 | Address | Content |
@@ -161,11 +141,13 @@ as below.
 | 0x100000 | multiboot state A / B |
 | 0x102000 | firmware slots 1-4 (128 KiB each) |
 | 0x182000, 0x192000 | config banks 3, 4 |
-| 0x1A2000-0x1FEFFF | free (overlay apps up to 1.1.x, left as it is) |
+| 0x1A2000-0x1FEFFF | not used (the app slots of 1.1.x and earlier) |
 | 0x1FF000 | stock device info, untouched |
 | 0x200000-0x27FFFF | 64 overlay app slots (8 KiB each), upper 2 MiB of the 4 MiB flash |
-| 0x280000-0x2FFFFF | left to the BLE firmware line (4 dual-boot slots); it also keeps BLE module images at 0x1E0000-0x1E8FFF |
-| 0x300000-0x3FFFFF | free |
+| 0x280000-0x2FFFFF | not used |
+| 0x300000-0x31FFFF | Sat TX picture (320 x 240) |
+| 0x320000-0x32FFFF | satellite pass tables (8 x 8 KiB) |
+| 0x330000-0x3FFFFF | not used |
 
 ## Building
 

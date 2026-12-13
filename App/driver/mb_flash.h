@@ -76,12 +76,12 @@
  *   0x100000  multiboot state A / B (4 KiB each)
  *   0x102000  slot 1..4 firmware (128 KiB each)
  *   0x182000  bank 3, 0x192000 bank 4 config (64 KiB each)
- *   0x1A2000  free (overlay apps up to 1.1.x; left as it is)
+ *   0x1A2000  not used (the app slots of 1.1.x and earlier)
  * The part is 4 MiB; the stock firmware only uses the low 2 MiB:
  *   0x200000  overlay apps, 64 x 8 KiB, up to 0x27FFFF
- *   0x280000  left to the BLE firmware line (its 4 dual-boot slots, 0x280000-0x2FFFFF;
- *             it also keeps BLE module images at 0x1E0000-0x1E8FFF)
- *   0x300000  free to 0x3FFFFF */
+ *   0x280000  not used
+ *   0x300000  Sat TX picture, 0x320000 satellite pass tables (apps/sat_*.h)
+ *   0x330000  not used to 0x3FFFFF */
 #define MB_SLOT_BASE(s)     ((s) == 0u ? 0x00030000u : 0x00102000u + ((uint32_t)(s) - 1u) * MB_SLOT_STRIDE)
 #else
 #define MB_SLOT_BASE(s)     (MB_SLOT0_EXT_BASE + (uint32_t)(s) * MB_SLOT_STRIDE)

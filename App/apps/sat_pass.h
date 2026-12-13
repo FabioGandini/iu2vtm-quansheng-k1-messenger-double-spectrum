@@ -7,8 +7,8 @@
  * the downlink and the uplink for every second; the radio only plays it back
  * against its own clock, so no phone is needed during the pass.
  *
- * 8 slots of 8 KiB from 0x310000 (UV-K10 Pro, 4 MiB part, free area above the
- * Sat TX picture at 0x300000). A slot = a 48-byte header, then one 6-byte entry
+ * 8 slots of 8 KiB from 0x320000 (UV-K10 Pro, 4 MiB part, free area after the
+ * Sat TX picture, 0x300000-0x31C20F). A slot = a 48-byte header, then one 6-byte entry
  * per second from AOS. The phone erases the slot, writes the entries, and the
  * header last, so a slot with a valid magic is complete.
  *
@@ -28,7 +28,7 @@
  *  40  8 bytes reserved (0)
  * Entry: i16 downlink Doppler and i16 uplink Doppler (10 Hz units, added to the
  * frequencies above), i8 elevation (degrees), u8 azimuth / 2. */
-#define SAT_PASS_BASE    0x00310000u
+#define SAT_PASS_BASE    0x00320000u
 #define SAT_PASS_SLOTS   8u
 #define SAT_PASS_STRIDE  0x00002000u
 #define SAT_PASS_MAGIC   0x53415053u   /* "SPAS" */
