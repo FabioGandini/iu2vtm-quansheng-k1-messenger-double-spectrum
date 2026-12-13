@@ -1680,7 +1680,7 @@ static void MENU_Key_0_to_9(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         if (value > 0 && value <= allCount)
         {
             gMenuCategory  = CAT_ALL;
-            gMenuCatCursor = gMenuListCount - 1;   // All = derniere entree de gCatOrder
+            gMenuCatCursor = gMenuListCount - 1;   // All reste la derniere categorie visible
             UI_MENU_BuildView();
             gMenuLevel     = MENU_LEVEL_ITEMS;
             gMenuCursor    = value - 1;
@@ -2049,7 +2049,7 @@ static void MENU_Key_MENU(const bool bKeyPressed, const bool bKeyHeld)
     if (gMenuLevel == MENU_LEVEL_CAT)
     {   // niveau categories : MENU descend dans la categorie choisie
         gMenuCatCursor = gMenuCursor;
-        gMenuCategory  = gCatOrder[gMenuCursor];
+        gMenuCategory  = UI_MENU_GetCategoryAt(gMenuCursor);
 
         UI_MENU_BuildView();
         gMenuLevel   = MENU_LEVEL_ITEMS;
@@ -2078,7 +2078,7 @@ static void MENU_Key_MENU(const bool bKeyPressed, const bool bKeyHeld)
 
         #ifdef ENABLE_VOICE
             if (m != MENU_SCR)
-                gAnotherVoiceID = MenuList[gMenuIndices[gMenuCursor]].voice_id;
+                gAnotherVoiceID = MenuList[UI_MENU_GetViewIndex(gMenuCursor)].voice_id;
         #endif
         if (m == MENU_UPCODE 
             || m == MENU_DWCODE 

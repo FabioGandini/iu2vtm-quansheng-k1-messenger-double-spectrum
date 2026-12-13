@@ -211,12 +211,12 @@ enum {
 extern const char CategoryNames[CAT_COUNT][9];
 extern uint8_t            gMenuCategory;
 extern uint8_t            gMenuLevel;
-extern uint8_t            gCatOrder[];
 extern uint8_t            gMenuCatCursor;
 extern uint8_t            gCatLastPos[];
 
 void UI_MENU_BuildCategoryScreen(void);
 uint8_t UI_MENU_CategoryItemCount(uint8_t cat);
+uint8_t UI_MENU_GetCategoryAt(uint8_t position);
 #endif
 
 extern const uint8_t FIRST_HIDDEN_MENU_ITEM;
@@ -296,7 +296,6 @@ extern const char gSubMenu_SIDEFUNCTIONS[ACTION_OPT_LEN][14];
 extern bool              gIsInSubMenu;
                          
 extern uint8_t           gMenuCursor;
-extern uint8_t           gMenuIndices[];
 
 extern int32_t           gSubMenuSelection;
                          
@@ -308,6 +307,7 @@ extern bool              edit_is_uppercase;
 void UI_DisplayMenu(void);
 int UI_MENU_GetCurrentMenuId();
 uint8_t UI_MENU_GetMenuIdx(uint8_t id);
+uint8_t UI_MENU_GetViewIndex(uint8_t position);
 uint8_t UI_MENU_GetViewPos(uint8_t id);
 void UI_MENU_BuildView(void);
 

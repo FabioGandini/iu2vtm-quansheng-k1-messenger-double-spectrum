@@ -536,7 +536,6 @@ static_assert(SIDEFUNCTION_NAME_MASK == ((1u << ACTION_OPT_LEN) - 1u));
 
 bool    gIsInSubMenu;
 uint8_t gMenuCursor;
-uint8_t gMenuIndices[ARRAY_SIZE(MenuListId)]; // Etape 1: table position affichee -> index MenuList (vue courante)
 
 int UI_MENU_GetCurrentMenuId() {
 #ifdef ENABLE_FEAT_F4HWN_MENU_CAT
@@ -544,7 +543,7 @@ int UI_MENU_GetCurrentMenuId() {
         return 0xFF;   // pas d'item courant au niveau categories
 #endif
     if(gMenuCursor < gMenuListCount)
-        return MenuListId[gMenuIndices[gMenuCursor]];
+        return MenuListId[UI_MENU_GetViewIndex(gMenuCursor)];
 
     return MenuListId[ARRAY_SIZE(MenuListId)-1];
 }
@@ -557,13 +556,11 @@ uint8_t UI_MENU_GetMenuIdx(uint8_t id)
     return 0;
 }
 
-// Position dans la vue courante (gMenuIndices) du menu_id, ou gMenuCursor si absent.
-// En vue All (identite) equivaut a UI_MENU_GetMenuIdx ; en vue categorie, donne la
-// position filtree correcte.
+// Position dans la vue courante du menu_id, ou gMenuCursor si absent.
 uint8_t UI_MENU_GetViewPos(uint8_t id)
 {
     for (uint8_t i = 0; i < gMenuListCount; i++)
-        if (MenuListId[gMenuIndices[i]] == id)
+        if (MenuListId[UI_MENU_GetViewIndex(i)] == id)
             return i;
     return gMenuCursor;
 }
@@ -690,31 +687,29 @@ static uint8_t menu_find_idx(uint8_t id)
 }
 
 uint8_t gMenuLevel     = MENU_LEVEL_CAT;
-uint8_t gCatOrder[CAT_COUNT];
 uint8_t gMenuCatCursor = 0;
 uint8_t gCatLastPos[CAT_COUNT];   // derniere position du curseur item, par categorie
+
+_Static_assert(CAT_ALL == CAT_SERVICE + 1, "Service must immediately precede All");
+_Static_assert(CAT_COUNT == CAT_ALL + 1, "All must remain the final category");
+
+// Categorie a la position affichee. Quand Service est masque, All prend sa place.
+uint8_t UI_MENU_GetCategoryAt(uint8_t position)
+{
+    if (!gF_LOCK && position >= CAT_SERVICE)
+        position++;
+
+    return position < CAT_COUNT ? position : CAT_ALL;
+}
 
 // Nombre d'items presents (compiles) dans une categorie.
 uint8_t UI_MENU_CategoryItemCount(uint8_t cat)
 {
-    uint8_t n = 0;
-
     if (cat == CAT_ALL)
-    {
-        const uint8_t rgb_idx = menu_find_idx(MENU_SET_RGB);
-        for (uint8_t i = 0; MenuListId[i] != 0xFF; i++)
-        {
-            if (MenuListId[i] == MENU_SET_RGB)
-                continue;
-            if (!gF_LOCK && MenuListId[i] == FIRST_HIDDEN_MENU_ITEM)
-                break;
-            n++;
-        }
-        if (rgb_idx != 0xFF)
-            n++;
-        return n;
-    }
+        return gF_LOCK ? ARRAY_SIZE(MenuListId) - 1u
+                       : UI_MENU_GetMenuIdx(FIRST_HIDDEN_MENU_ITEM);
 
+    uint8_t n = 0;
     const cat_list_t *cl = &CategoryLists[cat];
     for (uint8_t k = 0; k < cl->len; k++)
         if (menu_find_idx(cl->ids[k]) != 0xFF)
@@ -722,17 +717,10 @@ uint8_t UI_MENU_CategoryItemCount(uint8_t cat)
     return n;
 }
 
-// Construit l'ecran niveau categories : gCatOrder = categories visibles,
-// gMenuListCount = leur nombre. Service n'apparait que si gF_LOCK.
+// Construit l'ecran niveau categories. Service n'apparait que si gF_LOCK.
 void UI_MENU_BuildCategoryScreen(void)
 {
-    gMenuListCount = 0;
-    for (uint8_t c = 0; c < CAT_COUNT; c++)
-    {
-        if (c == CAT_SERVICE && !gF_LOCK)
-            continue;
-        gCatOrder[gMenuListCount++] = c;
-    }
+    gMenuListCount = CAT_COUNT - (gF_LOCK ? 0u : 1u);
 }
 
 // Rendu de l'ecran des categories (niveau 1).
@@ -757,21 +745,21 @@ static void UI_MENU_DrawCategories(void)
 
     if (count > 1)
     {
-        FW_ASSETS_STRCPY(str, CategoryNames, gCatOrder[prev]);
+        FW_ASSETS_STRCPY(str, CategoryNames, UI_MENU_GetCategoryAt(prev));
         UI_PrintStringSmallNormal(str, 0, 0, 1);
     }
-    FW_ASSETS_STRCPY(str, CategoryNames, gCatOrder[cur]);
+    FW_ASSETS_STRCPY(str, CategoryNames, UI_MENU_GetCategoryAt(cur));
     UI_PrintString(str, 0, 0, 2, 8);
     if (count > 1)
     {
-        FW_ASSETS_STRCPY(str, CategoryNames, gCatOrder[next]);
+        FW_ASSETS_STRCPY(str, CategoryNames, UI_MENU_GetCategoryAt(next));
         UI_PrintStringSmallNormal(str, 0, 0, 4);
     }
 
     sprintf(str, "%02u/%02u", 1 + cur, count);
     UI_PrintStringSmallNormal(str, 6, 0, 6);
 
-    sprintf(str, "%02u", UI_MENU_CategoryItemCount(gCatOrder[cur]));
+    sprintf(str, "%02u", UI_MENU_CategoryItemCount(UI_MENU_GetCategoryAt(cur)));
     UI_PrintString(str, x1, x2, 1, 8);
     UI_PrintStringSmallNormal("items", x1, x2, 5);
 
@@ -779,49 +767,42 @@ static void UI_MENU_DrawCategories(void)
 }
 #endif
 
-// Construit la "vue" courante = table position affichee -> index MenuList.
-// Unique endroit qui fixe gMenuListCount + gMenuIndices.
-// CAT_ALL (defaut) = liste plate, identite -> ordre/numeros d'origine preserves.
-void UI_MENU_BuildView(void)
+// Calcule l'index MenuList correspondant a une position de la vue courante.
+// Les vues sont assez petites pour que ce parcours a la demande soit moins couteux
+// que de conserver une table de correspondance en RAM.
+uint8_t UI_MENU_GetViewIndex(uint8_t position)
 {
-    gMenuListCount = 0;
-
 #ifdef ENABLE_FEAT_F4HWN_MENU_CAT
     if (gMenuCategory != CAT_ALL)
     {
         const cat_list_t *cl = &CategoryLists[gMenuCategory];
         for (uint8_t k = 0; k < cl->len; k++)
         {
-            uint8_t idx = menu_find_idx(cl->ids[k]);
-            if (idx != 0xFF)
-                gMenuIndices[gMenuListCount++] = idx;
+            const uint8_t idx = menu_find_idx(cl->ids[k]);
+            if (idx != 0xFF && position-- == 0)
+                return idx;
         }
+        return 0;
+    }
+#endif
+
+    // All follows MenuListId directly: normal entries first, then service items.
+    return position;
+}
+
+// Recalcule uniquement le nombre d'elements de la vue courante.
+void UI_MENU_BuildView(void)
+{
+#ifdef ENABLE_FEAT_F4HWN_MENU_CAT
+    if (gMenuCategory != CAT_ALL)
+    {
+        gMenuListCount = UI_MENU_CategoryItemCount(gMenuCategory);
         return;
     }
 #endif
 
-    uint8_t rgb_idx = 0xFF;
-    for (uint8_t i = 0; MenuListId[i] != 0xFF; i++)
-        if (MenuListId[i] == MENU_SET_RGB)
-        {
-            rgb_idx = i;
-            break;
-        }
-
-    for (uint8_t i = 0; MenuListId[i] != 0xFF; i++)
-    {
-        if (MenuListId[i] == MENU_SET_RGB)
-            continue;
-        if (!gF_LOCK && MenuListId[i] == FIRST_HIDDEN_MENU_ITEM)
-            break;
-
-        gMenuIndices[gMenuListCount++] = i;
-    }
-
-    // SetRGB belongs to Display but is deliberately the final item in All,
-    // including when the normally hidden service entries are unlocked.
-    if (rgb_idx != 0xFF)
-        gMenuIndices[gMenuListCount++] = rgb_idx;
+    gMenuListCount = gF_LOCK ? ARRAY_SIZE(MenuListId) - 1u
+                             : UI_MENU_GetMenuIdx(FIRST_HIDDEN_MENU_ITEM);
 }
 
 int32_t gSubMenuSelection;
@@ -1147,7 +1128,7 @@ void UI_DisplayMenu(void)
     for (i = 0; i < 3; i++)
         if (gMenuCursor > 0 || i > 0)
             if ((gMenuListCount - 1) != gMenuCursor || i != 2)
-                UI_PrintString(UI_MENU_Name(gMenuIndices[gMenuCursor + i - 1], menuName), 0, 0, i * 2, 8);
+                UI_PrintString(UI_MENU_Name(UI_MENU_GetViewIndex(gMenuCursor + i - 1), menuName), 0, 0, i * 2, 8);
 
     // invert the current menu list item pixels
     for (i = 0; i < (8 * menu_list_width); i++)
@@ -1184,17 +1165,17 @@ void UI_DisplayMenu(void)
                 if (prev_index < 0) {
                     prev_index = menu_count - 1;
                 }
-                UI_PrintStringSmallNormal(UI_MENU_Name(gMenuIndices[prev_index], menuName), 0, 0, 1);
+                UI_PrintStringSmallNormal(UI_MENU_Name(UI_MENU_GetViewIndex(prev_index), menuName), 0, 0, 1);
 
                 // current menu item - keep big n fat
-                UI_PrintString(UI_MENU_Name(gMenuIndices[menu_index], menuName), 0, 0, 2, 8);
+                UI_PrintString(UI_MENU_Name(UI_MENU_GetViewIndex(menu_index), menuName), 0, 0, 2, 8);
 
                 // trailing menu item - small text
                 int next_index = menu_index + 1;
                 if (next_index >= menu_count) {
                     next_index = 0;
                 }
-                UI_PrintStringSmallNormal(UI_MENU_Name(gMenuIndices[next_index], menuName), 0, 0, 4);
+                UI_PrintStringSmallNormal(UI_MENU_Name(UI_MENU_GetViewIndex(next_index), menuName), 0, 0, 4);
 
 
                 // draw the menu index number/count
@@ -1207,7 +1188,7 @@ void UI_DisplayMenu(void)
             {   
                 // current menu item
 //              strcat(String, ":");
-                UI_PrintString(UI_MENU_Name(gMenuIndices[menu_index], menuName), 0, 0, 0, 8);
+                UI_PrintString(UI_MENU_Name(UI_MENU_GetViewIndex(menu_index), menuName), 0, 0, 0, 8);
 //              UI_PrintStringSmallNormal(String, 0, 0, 0);
             }
 
