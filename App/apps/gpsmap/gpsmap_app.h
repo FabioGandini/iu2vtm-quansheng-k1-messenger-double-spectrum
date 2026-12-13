@@ -81,6 +81,7 @@ bool gpsmap_render_buildings_tile(int32_t tile_left, int32_t tile_top,
 bool gpsmap_render_overlay_tile(int32_t tile_left, int32_t tile_top,
                                 int32_t screen_left, int32_t screen_top);
 void gpsmap_render_trail(void);
+void gpsmap_toggle_marker(void);
 bool gpsmap_navigate(uint8_t key, bool reverse);
 bool gpsmap_follow(void);
 bool gpsmap_load_map(void);

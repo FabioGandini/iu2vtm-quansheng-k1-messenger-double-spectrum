@@ -9,10 +9,50 @@ static void pixel(int16_t x, int16_t y)
     row[x] |= (uint8_t)(1u << (y & 7));
 }
 
-static void clear_pixel(int16_t x, int16_t y)
+/* Preserve the 9 x 9 map area under the marker so hiding it restores the
+ * exact map pixels instead of clearing a halo around the cross/arrow. */
+static uint16_t marker_background[9];
+static uint8_t marker_x, marker_y;
+static bool marker_visible = true;
+
+static uint8_t *pixel_byte(int16_t x, int16_t y)
 {
-    if (x < 0 || x >= 128 || y < 8 || y >= 64) return;
-    A->fb[(y >> 3) - 1u][x] &= (uint8_t)~(1u << (y & 7));
+    if (x < 0 || x >= 128 || y < 0 || y >= 64) return 0;
+    return y < 8 ? &A->status_line[x] : &A->fb[(y >> 3) - 1u][x];
+}
+
+static void save_marker_background(int16_t cx, int16_t cy)
+{
+    marker_x = cx;
+    marker_y = cy;
+    for (uint8_t column = 0u; column < 9u; column++) {
+        uint16_t saved = 0u;
+        const int16_t x = (int16_t)(cx + column - 4);
+        for (uint8_t row = 0u; row < 9u; row++) {
+            const int16_t y = (int16_t)(cy + row - 4);
+            const uint8_t *const byte = pixel_byte(x, y);
+            if (byte && (*byte & (uint8_t)(1u << (y & 7))))
+                saved |= (uint16_t)1u << row;
+        }
+        marker_background[column] = saved;
+    }
+}
+
+static void restore_marker_background(void)
+{
+    for (uint8_t column = 0u; column < 9u; column++) {
+        const int16_t x = (int16_t)(marker_x + column - 4);
+        for (uint8_t row = 0u; row < 9u; row++) {
+            const int16_t y = (int16_t)(marker_y + row - 4);
+            uint8_t *const byte = pixel_byte(x, y);
+            if (!byte) continue;
+            const uint8_t bit = (uint8_t)(1u << (y & 7));
+            if (marker_background[column] & ((uint16_t)1u << row))
+                *byte |= bit;
+            else
+                *byte &= (uint8_t)~bit;
+        }
+    }
 }
 
 static void line(int16_t x0, int16_t y0, int16_t x1, int16_t y1)
@@ -43,9 +83,14 @@ static int32_t map_position(int32_t value, int32_t minimum, int32_t maximum,
     return (int32_t)(uint32_t)A->uidivmod(offset * (pixels - 1u), span);
 }
 
-void gpsmap_render_trail(void)
+static void marker_position(int16_t *last_x, int16_t *last_y,
+                            int16_t *previous_x, int16_t *previous_y,
+                            bool render_trail)
 {
-    int16_t last_x = 64, last_y = 32, previous_x = 64, previous_y = 32;
+    *last_x = 64;
+    *last_y = 32;
+    *previous_x = 64;
+    *previous_y = 32;
     if ((display_options & GPSMAP_OPT_FOLLOW) && trail_count) {
         const level_t *const map = &levels[level];
         const uint8_t oldest = (uint8_t)((trail_head + GPSMAP_TRAIL_POINTS - trail_count) &
@@ -57,15 +102,22 @@ void gpsmap_render_trail(void)
             const int32_t map_y = (int32_t)map->rows * 64 - 1 -
                 map_position(trail_lat[slot], map->south, map->north,
                              (uint32_t)map->rows * 64u);
-            previous_x = last_x; previous_y = last_y;
-            last_x = (int16_t)(map_x - view_x + 64);
-            last_y = (int16_t)(map_y - view_y + 32);
-            pixel(last_x, last_y);
-            if (index + 1u < trail_count && (index & 1u) == 0u) pixel(last_x + 1, last_y);
+            *previous_x = *last_x;
+            *previous_y = *last_y;
+            *last_x = (int16_t)(map_x - view_x + 64);
+            *last_y = (int16_t)(map_y - view_y + 32);
+            if (render_trail) {
+                pixel(*last_x, *last_y);
+                if (index + 1u < trail_count && (index & 1u) == 0u)
+                    pixel(*last_x + 1, *last_y);
+            }
         }
     }
-    for (int16_t y = last_y - 4; y <= last_y + 4; y++)
-        for (int16_t x = last_x - 4; x <= last_x + 4; x++) clear_pixel(x, y);
+}
+
+static void draw_marker(int16_t last_x, int16_t last_y,
+                        int16_t previous_x, int16_t previous_y)
+{
     int16_t dx = last_x - previous_x, dy = last_y - previous_y;
     if (!(display_options & GPSMAP_OPT_FOLLOW) || (!dx && !dy)) {
         line(last_x - 3, last_y, last_x + 3, last_y);
@@ -78,4 +130,27 @@ void gpsmap_render_trail(void)
     line(last_x - dx * 3, last_y - dy * 3, tip_x, tip_y);
     line(tip_x, tip_y, last_x - dy * 2, last_y + dx * 2);
     line(tip_x, tip_y, last_x + dy * 2, last_y - dx * 2);
+}
+
+void gpsmap_render_trail(void)
+{
+    int16_t last_x, last_y, previous_x, previous_y;
+    marker_position(&last_x, &last_y, &previous_x, &previous_y, true);
+    if (!marker_visible) return;
+    save_marker_background(last_x, last_y);
+    draw_marker(last_x, last_y, previous_x, previous_y);
+}
+
+void gpsmap_toggle_marker(void)
+{
+    if (marker_visible) {
+        restore_marker_background();
+    } else {
+        int16_t last_x, last_y, previous_x, previous_y;
+        marker_position(&last_x, &last_y, &previous_x, &previous_y, false);
+        save_marker_background(last_x, last_y);
+        draw_marker(last_x, last_y, previous_x, previous_y);
+    }
+    marker_visible = !marker_visible;
+    A->blit_full();
 }

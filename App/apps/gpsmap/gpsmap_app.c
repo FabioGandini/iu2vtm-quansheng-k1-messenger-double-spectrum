@@ -8,6 +8,7 @@
 #define INPUT_TICK_MS       20u
 #define NAV_REPEAT_DELAY_MS 280u
 #define NAV_REPEAT_MS        60u
+#define MARKER_BLINK_MS     800u
 #define MAX_METERS_PER_PIXEL 1000u
 
 const app_api_t *A;
@@ -743,6 +744,7 @@ void app_main(const app_api_t *api)
 
     uint8_t previous = APP_KEY_INVALID;
     uint8_t battery_ticks = 0u;
+    uint8_t marker_ticks = 0u;
     uint16_t repeat_ms = 0u;
     uint8_t follow_ticks = 0u;
     bool f_armed = false;
@@ -792,6 +794,10 @@ void app_main(const app_api_t *api)
             A->battery_sample();
             A->draw_battery();
             A->blit_status();
+        }
+        if (loaded && ++marker_ticks >= (MARKER_BLINK_MS / INPUT_TICK_MS)) {
+            marker_ticks = 0u;
+            if (A->leaf_load(GPSMAP_LEAF_TRAIL)) gpsmap_toggle_marker();
         }
         A->backlight_update();
         A->delay_ms(INPUT_TICK_MS);
