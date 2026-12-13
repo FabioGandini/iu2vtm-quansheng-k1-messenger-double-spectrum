@@ -194,5 +194,13 @@
  "ToneCall.app": {
   "en": "Sends sequential tone calls (ZVEI, CCIR) from your presets on the current channel.",
   "zh": "在当前频道发送你预设的选呼音（ZVEI、CCIR）。"
+ },
+ "SatSet.app": {
+  "en": "Settings for Sat TX: frequency, content (SSTV / APRS), SSTV mode, pause, max elevation, orbit, speed, power and level.",
+  "zh": "Sat TX 的设置：频率、内容（SSTV / APRS）、SSTV 模式、间隔、最大仰角、轨道高度、倍速、功率和电平。"
+ },
+ "SatTX.app": {
+  "en": "Satellite downlink simulator: the radio plays a LEO satellite pass, the TX frequency follows the Doppler curve while it sends SSTV pictures and/or APRS frames. For testing receivers and apps; transmit only where your licence allows.",
+  "zh": "卫星下行模拟：电台模拟一次低轨卫星过境，发射频率按多普勒曲线变化，同时发 SSTV 图片和/或 APRS 帧。用来测试接收机和 app；只在执照允许的频率上发射。"
  }
 }

@@ -554,7 +554,8 @@ typedef struct app_api {
      *   received by the app: into the log (and to the phone).
      * APP_K10_APRS_VIEW: 1 once when the firmware launched the log viewer for
      *   a frame just received on the main screen (a popup), 0 from the menu or
-     *   the side key (the log). */
+     *   the side key (the log).
+     * APP_K10_TIME: the clock, see below. */
     int      (*k10_aprs)(uint8_t op, void *p, uint16_t n);
 #endif
 } app_api_t;
@@ -562,7 +563,9 @@ typedef struct app_api {
 #define APP_API_SIZE_K10_APRS 428u
 enum { APP_K10_APRS_POSITION = 0, APP_K10_APRS_LOG_TX = 1, APP_K10_APRS_ONESHOT = 2,
        APP_K10_APRS_LOG_COUNT = 3, APP_K10_APRS_LOG_GET = 4, APP_K10_APRS_LOG_RX = 5,
-       APP_K10_APRS_VIEW = 6 };
+       APP_K10_APRS_VIEW = 6, APP_K10_TIME = 7 };
+/* APP_K10_TIME (firmware 1.2.1): p = uint32_t[2], n = 8: [0] UTC Unix seconds
+ * from the RTC, [1] local minus UTC (seconds); returns 0 without a clock. */
 /* One APRS log record for APP_K10_APRS_LOG_GET. */
 typedef struct {
     char     when[12];      /* local "MM-DD hh:mm", "" without a clock */

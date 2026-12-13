@@ -89,10 +89,14 @@ jobs:
         GH_TOKEN: ${{ github.token }}
       run: |
         v=${{ steps.ver.outputs.version }}
+        notes="release-notes/v$v.md"
+        if [ ! -f "$notes" ]; then
+          notes=$(mktemp)
+          echo "Firmware k10pro.v$v.bin and all overlay apps built for the UV-K10 Pro (APP_TARGET=k10). Install both from the web flasher: https://f0c.github.io/uv-k10-pro-flasher/" > "$notes"
+        fi
         gh release create "$GITHUB_REF_NAME" \
           "site/v$v/k10pro.v$v.bin" "site/v$v/k10pro-apps.v$v.zip" site/manifest.json \
-          --title "K10 Pro BLE v$v" \
-          --notes "Firmware k10pro.v$v.bin and all overlay apps built for the UV-K10 Pro (APP_TARGET=k10). Install both from the web flasher: https://f0c.github.io/uv-k10-pro-flasher/"
+          --title "K10 Pro BLE v$v" --notes-file "$notes"
 
     - uses: actions/configure-pages@v5
     - uses: actions/upload-pages-artifact@v3

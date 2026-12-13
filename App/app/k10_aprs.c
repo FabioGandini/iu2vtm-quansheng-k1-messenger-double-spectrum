@@ -376,6 +376,12 @@ int K10_APRS_AppService(uint8_t op, void *p, uint16_t n)
     }
     case APP_K10_APRS_LOG_COUNT:
         return gLogCount;
+    case APP_K10_TIME: {                    /* p = uint32_t: UTC Unix seconds and the zone */
+        uint32_t *o = (uint32_t *)p;
+        o[0] = K10_Clock_Utc();
+        if (n >= 8u) o[1] = K10_Clock_Local() - o[0];
+        return o[0] != 0;
+    }
     case APP_K10_APRS_LOG_GET: {            /* n = index, 0 = newest */
         app_k10_aprs_rec_t *o = (app_k10_aprs_rec_t *)p;
         uint16_t len;
