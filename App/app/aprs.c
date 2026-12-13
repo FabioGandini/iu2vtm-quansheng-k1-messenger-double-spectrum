@@ -94,7 +94,6 @@ typedef struct {
     int32_t  pm, ps;
     uint32_t r, ks;
     int16_t  ring[8][4];
-    int8_t   cm[8], cs[48];
 } dem_t;
 
 /* one slicer: decision weights, DPLL, NRZI, HDLC */
@@ -224,8 +223,6 @@ static void aprs_demod_init(void)
     for (unsigned b = 0; b < sizeof s_ram.dem; b++) ((uint8_t *)&s_ram.dem)[b] = 0;
     s_ram.dem.dc = 2048 << 4;
     s_ram.dem.pm = 64; s_ram.dem.ps = 64;
-    for (uint8_t k = 0; k < 8u; k++)  s_ram.dem.cm[k] = COS1200[k];
-    for (uint8_t k = 0; k < 48u; k++) s_ram.dem.cs[k] = COS2200[k];
 }
 
 /* 9.6 kHz tick: read the previous conversion into the ring, re-select PA4
@@ -460,10 +457,10 @@ static void front(dem_t *m, int32_t adc, int32_t *a, int32_t *b)
     int16_t *o = m->ring[m->r];
     uint32_t k = m->ks + 12u; if (k >= 48u) k -= 48u;
     int32_t p;
-    p = (y * m->cm[m->r]) >> 8;             m->im += p - o[0]; o[0] = (int16_t)p;
-    p = (y * m->cm[(m->r + 6u) & 7u]) >> 8; m->qm += p - o[1]; o[1] = (int16_t)p;
-    p = (y * m->cs[m->ks]) >> 8;            m->is += p - o[2]; o[2] = (int16_t)p;
-    p = (y * m->cs[k]) >> 8;                m->qs += p - o[3]; o[3] = (int16_t)p;
+    p = (y * COS1200[m->r]) >> 8;             m->im += p - o[0]; o[0] = (int16_t)p;
+    p = (y * COS1200[(m->r + 6u) & 7u]) >> 8; m->qm += p - o[1]; o[1] = (int16_t)p;
+    p = (y * COS2200[m->ks]) >> 8;            m->is += p - o[2]; o[2] = (int16_t)p;
+    p = (y * COS2200[k]) >> 8;                m->qs += p - o[3]; o[3] = (int16_t)p;
     m->r = (m->r + 1u) & 7u;
     if (++m->ks >= 48u) m->ks = 0;
 
