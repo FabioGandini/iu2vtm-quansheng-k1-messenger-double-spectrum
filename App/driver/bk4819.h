@@ -103,6 +103,7 @@ void     BK4819_SetupSquelch(
             uint8_t SquelchOpenGlitchThresh);
 
 void     BK4819_SetAF(BK4819_AF_Type_t AF);
+BK4819_AF_Type_t BK4819_GetAF(void);  /* cached REG_47 selection, no bus read */
 void     BK4819_RX_TurnOn(void);
 void     BK4819_PickRXFilterPathBasedOnFrequency(uint32_t Frequency);
 void     BK4819_DisableScramble(void);

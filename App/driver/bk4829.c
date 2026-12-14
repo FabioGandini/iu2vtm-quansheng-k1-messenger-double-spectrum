@@ -889,6 +889,11 @@ void BK4819_SetAF(BK4819_AF_Type_t AF)
     // BK4819_WriteRegister(BK4819_REG_47, (6u << 12) | (AF << 8) | (1u << 6));
 }
 
+BK4819_AF_Type_t BK4819_GetAF(void)
+{
+    return (BK4819_AF_Type_t)((reg_47_cache >> 8) & 0x0Fu);
+}
+
 void BK4819_SetRegValue(RegisterSpec s, uint16_t v) {
   uint16_t reg = BK4819_ReadRegister(s.num);
   reg &= ~(s.mask << s.offset);

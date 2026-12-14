@@ -192,6 +192,7 @@ static bool              s_held;       /* an overlay app runs (APRS_Suspend) */
 static volatile uint16_t s_head;       /* ISR writes */
 static uint16_t          s_tail;       /* aprs_drain reads */
 static volatile bool     s_rebias;     /* PA4 DAC bias must be re-asserted after TX/voice */
+static bool              s_retuned;    /* RADIO_SetupRegisters broke audio continuity */
 
 /* The last frame logged, to drop the copy another slicer gives of it. */
 static uint16_t s_rx;                  /* frames logged since power-on */
@@ -238,6 +239,24 @@ static bool aprs_busy_elsewhere(void)
         return true;
 #endif
     return false;
+}
+
+/* RADIO_SetupRegisters() deliberately leaves REG_47 muted while the squelch
+ * is closed. That is fine for ordinary listening, where APP_StartListening()
+ * restores the AF output after carrier detection, but it clips the beginning
+ * of a background APRS frame -- often its complete HDLC preamble. Keep the
+ * BK4829 AF output on the VFO's own modulation while resident RX is armed;
+ * the separate speaker amplifier remains off until the normal squelch path
+ * opens it. The cached check also repairs a mute left by a radio retune, beep
+ * or voice prompt without polling REG_47 over the bus. */
+static bool aprs_ensure_af(void)
+{
+    const BK4819_AF_Type_t expected = gRxVfo->Modulation == MODULATION_USB ?
+                                      BK4819_AF_BASEBAND2 : BK4819_AF_FM;
+    if (BK4819_GetAF() == expected)
+        return false;
+    RADIO_SetModulation(gRxVfo->Modulation);
+    return true;
 }
 
 /* front-end + slicer init */
@@ -550,13 +569,14 @@ static void aprs_rx_start(void)
     aprs_demod_init();                      /* an app's stack may have used s_ram */
     s_head = s_tail = 0;
     s_rebias = false;
+    s_retuned = false;
 
-    /* No BK4819_SetAF() here or at the stop: the firmware keeps the AF output
-     * on the VFO's own modulation (RADIO_SetModulation) and squelches through
-     * the speaker amplifier, so PA4 already carries the FM audio. Forcing FM
-     * would break a USB VFO, and muting at the stop would silence the radio
-     * until the next squelch opening. */
+    /* PA4 joins the audio before the separately gated speaker amplifier. Keep
+     * the BK4829 AF output on even while the speaker/squelch stays closed, or
+     * the decoder would only see the frame after APP_StartListening() and lose
+     * its preamble. Preserve the VFO's modulation instead of forcing FM. */
     afc_open();
+    RADIO_SetModulation(gRxVfo->Modulation);
 
     /* prime the first conversion so the ISR has a result to read on tick 1 */
     ADC1->SQR3 = (afc.sqr3 & ~0x1Fu) | AFC_ADC_CH_PA4;
@@ -725,6 +745,28 @@ void APRS_AdcResume(void)
     NVIC_EnableIRQ(TIM14_IRQn);
 }
 
+bool APRS_IsBusy(void)
+{
+    if (!gAprsRxActive)
+        return false;
+    for (uint8_t k = 0; k < NSL; k++) {
+        const sl_t *m = &s_ram.sl[k];
+        if ((m->pre && m->bits < PRE_BITS) || (m->inframe && m->n && m->hdr))
+            return true;
+    }
+    return false;
+}
+
+/* A tuner change creates an arbitrary phase/amplitude jump and may also move
+ * to an entirely different signal. Never join samples from two watched slots
+ * into one Bell-202/HDLC stream. The reset is deferred to APRS_BgPoll(), after
+ * RADIO_SetupRegisters() has finished touching the receive path. */
+void APRS_OnRadioRetune(void)
+{
+    if (gAprsRxActive)
+        s_retuned = true;
+}
+
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
 /* ================= compact resident APRS scheduler ========================
  * Detection, one ACK descriptor, channel access and beacon timing stay in the
@@ -768,18 +810,6 @@ static void tx_power_save_restore(void)
     s_tx.power_save_wake = false;
     if (gCurrentFunction == FUNCTION_FOREGROUND)
         FUNCTION_Select(FUNCTION_POWER_SAVE);
-}
-
-static bool aprs_busy(void)
-{
-    if (!gAprsRxActive)
-        return false;
-    for (uint8_t k = 0; k < NSL; k++) {
-        const sl_t *m = &s_ram.sl[k];
-        if ((m->pre && m->bits < PRE_BITS) || (m->inframe && m->n && m->hdr))
-            return true;
-    }
-    return false;
 }
 
 /* Slot of the installed APRS app, large enough for the station store; 0xFF if
@@ -843,7 +873,7 @@ static bool tx_store_config(uint8_t cfg[APRS_TX_CFG_LEN])
 
 static bool tx_channel_busy(void)
 {
-    return FUNCTION_IsRx() || aprs_busy();
+    return FUNCTION_IsRx() || APRS_IsBusy();
 }
 
 static void tx_poll(void)
@@ -1116,6 +1146,16 @@ void APRS_BgPoll(void)
             APRS_RxStart();                 /* listen on the current VFO without a key press */
     }
     if (gAprsRxActive) {
+        const bool retuned = s_retuned;
+        s_retuned = false;
+        const bool af_repaired = aprs_ensure_af();
+        if (retuned || af_repaired) {
+            /* A retune or wrong REG_47 path makes an artificial discontinuity.
+             * Drop it and restart the filter/HDLC state before accepting the
+             * new continuous AF stream. */
+            s_tail = s_head;
+            aprs_demod_init();
+        }
         const uint16_t rx = s_rx;
         aprs_drain();
         if (s_rx != rx)
@@ -1183,7 +1223,7 @@ int32_t APRS_Ctl(uint8_t op, uint32_t arg, void *out)
         }
         return s_rx;
     case APP_APRS_BUSY:
-        return gAprsRxActive && aprs_busy();
+        return gAprsRxActive && APRS_IsBusy();
     case APP_APRS_COUNT:
         return (int32_t)s_log.count + s_log.count_old;
     case APP_APRS_READ:

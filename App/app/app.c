@@ -1738,11 +1738,14 @@ void APP_Update(void)
     }
 
 #ifdef ENABLE_NOAA
+        if (gEeprom.DUAL_WATCH == DUAL_WATCH_OFF && gIsNoaaMode && gScheduleNOAA
 #ifdef ENABLE_VOICE
-        if (gEeprom.DUAL_WATCH == DUAL_WATCH_OFF && gIsNoaaMode && gScheduleNOAA && gVoiceWriteIndex == 0)
-#else
-        if (gEeprom.DUAL_WATCH == DUAL_WATCH_OFF && gIsNoaaMode && gScheduleNOAA)
+            && gVoiceWriteIndex == 0
 #endif
+#ifdef ENABLE_FEAT_F4HWN_APRS
+            && !APRS_IsBusy()
+#endif
+        )
         {
             NOAA_IncreaseChannel();
             RADIO_SetupRegisters(false);
@@ -1756,6 +1759,9 @@ void APP_Update(void)
     if (!SCANNER_IsScanning()
         && gEeprom.DUAL_WATCH != DUAL_WATCH_OFF
         && gScheduleDualWatch
+#ifdef ENABLE_FEAT_F4HWN_APRS
+        && !APRS_IsBusy()
+#endif
         && gScanStateDir == SCAN_OFF
         && !gPttIsPressed
         && gCurrentFunction != FUNCTION_POWER_SAVE

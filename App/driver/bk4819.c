@@ -39,6 +39,7 @@ static const uint8_t DTMF_TONE1_GAIN = 65;
 static const uint8_t DTMF_TONE2_GAIN = 93;
 
 static uint16_t gBK4819_GpioOutState;
+static BK4819_AF_Type_t gBK4819Af = BK4819_AF_MUTE;
 
 bool gRxIdleMode;
 
@@ -822,8 +823,14 @@ void BK4819_SetAF(BK4819_AF_Type_t AF)
     // AF Output Inverse Mode = Inverse
     // Undocumented bits 0x2040
     //
+    gBK4819Af = AF;
 //  BK4819_WriteRegister(BK4819_REG_47, 0x6040 | (AF << 8));
     BK4819_WriteRegister(BK4819_REG_47, (6u << 12) | (AF << 8) | (1u << 6));
+}
+
+BK4819_AF_Type_t BK4819_GetAF(void)
+{
+    return gBK4819Af;
 }
 
 void BK4819_SetRegValue(RegisterSpec s, uint16_t v) {

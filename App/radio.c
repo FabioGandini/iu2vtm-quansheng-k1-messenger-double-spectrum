@@ -21,6 +21,9 @@
 #ifdef ENABLE_FEAT_F4HWN_FULL_WATCH
     #include "app/app.h"
 #endif
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    #include "app/aprs.h"
+#endif
 #include "app/dtmf.h"
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     #include "app/rxtx_log.h"
@@ -958,6 +961,10 @@ void RADIO_SetupRegisters(bool switchToForeground)
         Frequency = gRxVfo->pRX->Frequency;
     #endif
     BK4819_SetFrequency(Frequency);
+
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    APRS_OnRadioRetune();
+#endif
 
     // Keep the demodulator in sync when retuning without entering RX audio.
     RADIO_SetModulation(gRxVfo->Modulation);

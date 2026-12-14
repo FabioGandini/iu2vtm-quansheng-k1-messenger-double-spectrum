@@ -39,6 +39,8 @@ void APRS_RxStop(void);      /* disarm, give PA4/ADC/DAC back to the firmware */
 void APRS_Suspend(void);     /* an overlay app runs: stop sampling */
 void APRS_Resume(bool rearm_beacon); /* app returned; true only for visible APRS */
 void APRS_BgPoll(void);      /* drain the sample ring + demod; call from main loop */
+bool APRS_IsBusy(void);      /* a plausible preamble/frame is being decoded */
+void APRS_OnRadioRetune(void); /* discard audio/HDLC state across RF reconfiguration */
 bool APRS_AdcYield(void);    /* mask the sampler + free ADC ch8 for a battery read */
 void APRS_AdcResume(void);   /* re-arm ch4 sampling after a battery read */
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
