@@ -529,6 +529,55 @@ tr:hover td {
   margin: 0;
 }
 
+
+/* Compact chips & menu category grid */
+.pill-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 14px;
+}
+
+.pill-list code {
+  font-size: 12.5px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.menu-cat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.menu-cat-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 13px 15px;
+  background: var(--surface);
+}
+
+.menu-cat-card h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.menu-cat-card ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13.5px;
+}
+
+.menu-cat-card li {
+  margin: 3px 0;
+}
+
 footer {
   text-align: center;
   color: var(--text-muted);
