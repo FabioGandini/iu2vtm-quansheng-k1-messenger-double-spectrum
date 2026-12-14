@@ -7,9 +7,30 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
+#ifdef APRS_BIG_APP
+#include "../aprs/aprs_app.h"
+#include "../aprs/aprs_assets.h"
+#define T_TITLE               EDIT_T_TITLE
+#define T_MODE_UP             EDIT_T_MODE_UP
+#define T_MODE_LO             EDIT_T_MODE_LO
+#define T_MODE_NUM            EDIT_T_MODE_NUM
+#define T_AUTO                EDIT_T_AUTO
+#define T_INVALID             EDIT_T_INVALID
+#define T_MISSING1            EDIT_T_MISSING1
+#define T_MISSING2            EDIT_T_MISSING2
+#define T_MENU                EDIT_T_MENU
+#define T_PATHS               EDIT_T_PATHS
+#define T_MENU_STRIDE         EDIT_T_MENU_STRIDE
+#define T_PATHS_STRIDE        EDIT_T_PATHS_STRIDE
+#define KEYMAP                EDIT_KEYMAP
+#define KEYMAP_STRIDE         EDIT_KEYMAP_STRIDE
+#define UI_SIZE               EDIT_UI_LEN
+#define T_TITLE_CHARS         9u
+#else
 #include "../app_api.h"
 #include "../aprs_profile.h"
 #include "aprsedit_assets.h"
+#endif
 
 #define HOLD_TICKS    40u
 #define COMMIT_TICKS  80u
@@ -39,24 +60,48 @@ _Static_assert(PANE_X + EDIT_CHARS * 7u <= 128u, "comment editor row must fit th
 _Static_assert(COMMENT_LIMIT < EDIT_ROWS * EDIT_CHARS && COMMENT_LIMIT <= APRS_COMMENT_MAX,
                "a full comment and its insertion cursor must fit above the capsules");
 _Static_assert(PANE_SYM_X + SYM_W <= 128u, "APRS symbol must fit on screen");
+#ifndef APRS_BIG_APP
 _Static_assert(PRESET_COUNT == 5u, "APRS preset selector shows five rows");
 _Static_assert(TEMPLATE_COUNT == 4u, "APRS preset selector has four templates");
+#endif
 _Static_assert(T_MODE_LO == T_MODE_UP + 4u && T_MODE_NUM == T_MODE_UP + 8u,
                "input mode names are indexed by mode * 4");
 _Static_assert(9u * SYM_JUMP < SYM_COUNT, "symbol jump must stay in the table");
 
-static struct {
+#ifdef APRS_BIG_APP
+#define EDIT_STATE_ALIAS __attribute__((may_alias))
+#else
+#define EDIT_STATE_ALIAS
+#endif
+typedef struct EDIT_STATE_ALIAS {
     const app_api_t *A;
     uint8_t *profile, *backup;   /* live block, snapshot taken when a field opens */
+#ifndef APRS_BIG_APP
     char *custom;
+#endif
     char *text;                  /* callsign or comment inside the profile */
-    uint8_t len, cursor, custom_len, custom_cursor;
-    uint8_t mode, screen, item, preset, active_preset;
+    uint8_t len, cursor;
+#ifndef APRS_BIG_APP
+    uint8_t custom_len, custom_cursor;
+#endif
+    uint8_t mode, screen, item;
+#ifndef APRS_BIG_APP
+    uint8_t preset, active_preset;
+#endif
     uint8_t pending_key, pending_pos, cycle, held_key;
     uint16_t pending_ticks, held_ticks;
     bool pending, long_fired, dirty, running, missing, bad, return_to_tx;
-} g;
+} edit_state_t;
+#ifdef APRS_BIG_APP
+_Static_assert(sizeof(edit_state_t) <= APRS_LEAF_STATE_MAX,
+               "APRS Edit state exceeds the shared leaf slot");
+#define g APRS_LEAF_STATE(edit_state_t)
+#else
+static edit_state_t g;
+#endif
+#undef EDIT_STATE_ALIAS
 
+#ifndef APRS_BIG_APP
 void *memcpy(void *dst, const void *src, size_t n)
 {
     uint8_t *d = dst; const uint8_t *s = src;
@@ -70,14 +115,19 @@ void *memset(void *dst, int value, size_t n)
     while (n--) *d++ = (uint8_t)value;
     return dst;
 }
+#endif
 
 /* The resident formatter (API level 3). One local stub keeps every call a
  * plain bl: the service lies past the ldr immediate range of the table. */
+#ifdef APRS_BIG_APP
+#define put_u8(out, value) aprs_puti((out), (value))
+#else
 __attribute__((noinline))
 static char *put_u8(char *out, uint8_t value)
 {
     return g.A->append_i32(out, value);
 }
+#endif
 
 /* "3/7" */
 static char *put_ratio(char *out, uint8_t value, uint8_t total)
@@ -150,10 +200,14 @@ static void draw_ratio(uint8_t value, uint8_t total, uint8_t x)
 
 static void draw_symbol(uint8_t symbol, uint8_t x)
 {
+#ifdef APRS_BIG_APP
+    aprs_draw_symbol(symbol, x, 2u, 4u);
+#else
     const uint16_t offset = (uint16_t)(SYM_BITMAPS + (uint16_t)symbol * SYM_BYTES);
     for (uint8_t page = 0u; page < 3u; page++)
         g.A->asset_read((uint16_t)(offset + page * SYM_W),
                         g.A->fb[2u + page] + x, SYM_W);
+#endif
 }
 
 static void draw_menu(const char *assets)
@@ -267,8 +321,13 @@ static void draw_field(const char *assets)
              * adds the position in the table as a capsule on line 6 */
             const uint8_t symbol = p[APRS_PROFILE_SYMBOL];
             if (edit) draw_ratio((uint8_t)(symbol + 1u), SYM_COUNT, RATIO_RIGHT_X);
+#ifdef APRS_BIG_APP
+            g.A->asset_read((uint16_t)(SYM_CODES + symbol * 2u), out, 2u);
+            out += 2u;
+#else
             *out++ = assets[SYM_CODES + symbol * 2u];
             *out++ = assets[SYM_CODES + symbol * 2u + 1u];
+#endif
             draw_symbol(symbol, PANE_SYM_X);
             line = 1u;
         }
@@ -282,6 +341,7 @@ static void draw_field(const char *assets)
                            MODE_CAPS_X + 12u);
 }
 
+#ifndef APRS_BIG_APP
 static void draw_presets(const char *assets)
 {
     draw_menu(assets);
@@ -289,12 +349,17 @@ static void draw_presets(const char *assets)
         pane(assets + T_PRESET_NAMES + i * T_PRESET_NAMES_STRIDE, (uint8_t)(i + 1u),
              i == g.preset);                 /* five rows centred on lines 1-5 */
 }
+#endif
 
 static void draw(void)
 {
     char assets[UI_SIZE] __attribute__((aligned(4)));
     const app_api_t *A = g.A;
+#ifdef APRS_BIG_APP
+    A->asset_read(EDIT_UI, assets, UI_SIZE);
+#else
     A->asset_read(0u, assets, UI_SIZE);
+#endif
     A->display_clear(); A->status_clear();
     A->print_inverse(assets + T_TITLE, 2u, 0u, true, true,
                      (uint8_t)(2u + T_TITLE_CHARS * 4u));
@@ -302,7 +367,10 @@ static void draw(void)
     if (g.missing) {
         A->print_bold(assets + T_MISSING1, 0u, 127u, 2u);     /* full width: no menu here */
         A->print_normal(assets + T_MISSING2, 0u, 127u, 3u);
-    } else if (g.screen == SCREEN_PRESET) draw_presets(assets);
+    }
+#ifndef APRS_BIG_APP
+    else if (g.screen == SCREEN_PRESET) draw_presets(assets);
+#endif
     else {
         if (g.screen == SCREEN_INDEX) select_text();
         draw_field(assets);
@@ -325,12 +393,16 @@ static bool insert_char(char c)
     return true;
 }
 
+#ifndef APRS_BIG_APP
 static void sync_custom(void)
 {
     if (g.item != ITEM_COMMENT) return;
     g.active_preset = 0u; g.custom_len = g.len; g.custom_cursor = g.cursor;
     memcpy(g.custom, g.text, g.len);
 }
+#else
+#define sync_custom() ((void)0)
+#endif
 
 static void edit_number(uint8_t key, bool long_press)
 {
@@ -384,9 +456,14 @@ static void commit_editor(void)
     g.screen = SCREEN_INDEX;
     /* Each field confirmed is staged: kept across a switch-off, and an EXIT
      * after none saves nothing. */
+#ifdef APRS_BIG_APP
+    g.A->cfg_save((uint8_t *)&aprs.w->store, sizeof aprs.w->store);
+#else
     g.A->cfg_save(g.profile, APRS_PROFILE_LEN);
+#endif
 }
 
+#ifndef APRS_BIG_APP
 static void apply_preset(void)
 {
     memset(g.text, ' ', APRS_COMMENT_MAX);
@@ -400,22 +477,30 @@ static void apply_preset(void)
     }
     g.active_preset = g.preset; g.screen = SCREEN_EDIT;
 }
+#endif
 
 static void index_key(uint8_t key)
 {
     if (key == APP_KEY_MENU) open_editor();
     else if (key == APP_KEY_EXIT) {
+#ifdef APRS_BIG_APP
+        g.running = false;
+#else
         if (g.return_to_tx) g.A->handoff(APRS_TX_APP_NAME, NULL, 0u);
         g.running = false;
+#endif
     } else g.item = step(g.item, g.A->nav_dir(key), MENU_COUNT);
 }
 
 static void text_key(uint8_t key)
 {
+#ifndef APRS_BIG_APP
     if (g.item == ITEM_COMMENT && key == APP_KEY_PTT) {
         commit_pending(); if (!g.active_preset) sync_custom();
         g.preset = g.active_preset; g.screen = SCREEN_PRESET;
-    } else if (key == APP_KEY_STAR) {
+    } else
+#endif
+    if (key == APP_KEY_STAR) {
         commit_pending();
         if (g.item == ITEM_CALL) g.mode = g.mode == 2u ? 0u : 2u;
         else if (++g.mode == 3u) g.mode = 0u;
@@ -462,22 +547,27 @@ static void edit_key(uint8_t key)
     else value_key(key);
 }
 
+#ifndef APRS_BIG_APP
 static void preset_key(uint8_t key)
 {
     if (key == APP_KEY_MENU) apply_preset();
     else if (key == APP_KEY_EXIT) g.screen = SCREEN_EDIT;
     else g.preset = step(g.preset, g.A->nav_dir(key), PRESET_COUNT);
 }
+#endif
 
 static void short_key(uint8_t key)
 {
     if (g.missing) { if (key == APP_KEY_EXIT) index_key(key); return; }
     if (g.screen == SCREEN_INDEX) index_key(key);
+#ifndef APRS_BIG_APP
     else if (g.screen == SCREEN_PRESET) preset_key(key);
+#endif
     else edit_key(key);
     g.dirty = true;
 }
 
+#ifndef APRS_BIG_APP
 __attribute__((section(".text.entry"), used))
 void app_main(const app_api_t *api)
 {
@@ -525,3 +615,69 @@ void app_main(const app_api_t *api)
         api->battery_sample(); api->delay_ms(LOOP_MS); api->backlight_update();
     }
 }
+#else
+static void edit_enter(uint8_t held_key, bool resume)
+{
+    (void)resume;
+    uint32_t magic;
+    memset(&g, 0, sizeof g);
+    g.A = aprs.A;
+    g.profile = aprs.w->store.profile;
+    g.backup = aprs.w->page.edit.backup;
+    g.held_key = held_key;
+    g.pending_key = APP_KEY_INVALID;
+    g.running = true;
+    g.dirty = true;
+    memcpy(&magic, g.profile, sizeof magic);
+    g.missing = magic != APRS_PROFILE_MAGIC ||
+                g.profile[APRS_PROFILE_COMMENT_LEN] > APRS_COMMENT_MAX ||
+                g.profile[APRS_PROFILE_CALL_LEN] > APRS_CALL_MAX ||
+                (g.profile[APRS_PROFILE_ROUTE] >> 4) > PATH_MAX ||
+                g.profile[APRS_PROFILE_SYMBOL] >= SYM_COUNT ||
+                g.profile[APRS_PROFILE_HEMI] > 3u || !position_ok();
+    for (uint8_t i = 0u; !g.missing && i < g.profile[APRS_PROFILE_CALL_LEN]; i++) {
+        const uint8_t c = g.profile[APRS_PROFILE_CALL + i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) g.missing = true;
+    }
+    g.A->backlight_on();
+    aprs.nav_locked = false;
+}
+
+static uint8_t edit_step(uint8_t key)
+{
+    const app_api_t *A = g.A;
+    if (g.dirty) { g.dirty = false; draw(); }
+    if (key == APP_KEY_SAVER || key == APP_KEY_WAKE) {
+        g.held_key = APP_KEY_INVALID; g.held_ticks = 0u; g.long_fired = false; g.dirty = true;
+    } else if (key == APP_KEY_INVALID) {
+        if (g.held_key != APP_KEY_INVALID && !g.long_fired) short_key(g.held_key);
+        g.held_key = APP_KEY_INVALID; g.held_ticks = 0u; g.long_fired = false;
+    } else if (key != g.held_key) {
+        g.held_key = key; g.held_ticks = 0u; g.long_fired = false;
+        if (A->nav_dir(key)) { g.long_fired = true; short_key(key); }
+    } else if (A->nav_dir(key)) {
+        if (++g.held_ticks >= 32u && !(g.held_ticks & 7u)) short_key(key);
+    } else if (!g.long_fired && !g.missing && g.screen == SCREEN_EDIT && is_text() &&
+               key <= APP_KEY_9 && ++g.held_ticks >= HOLD_TICKS) {
+        g.long_fired = true; edit_number(key, true); g.dirty = true;
+    }
+    if (g.pending && ++g.pending_ticks >= COMMIT_TICKS) { commit_pending(); g.dirty = true; }
+    A->battery_sample(); A->backlight_update();
+    aprs.nav_locked = g.screen != SCREEN_INDEX;
+    if (g.running) return APRS_ACT_NONE;
+    if (aprs.return_screen == APRS_SCREEN_RX) return APRS_ACT_RX;
+    if (aprs.return_screen == APRS_SCREEN_TX) return APRS_ACT_TX;
+    if (aprs.return_screen == APRS_SCREEN_MSG) return APRS_ACT_MSG;
+    return APRS_ACT_EXIT;
+}
+
+static void edit_leave(void)
+{
+    commit_pending();
+    aprs.nav_locked = false;
+}
+
+const aprs_leaf_ops_t aprs_edit_ops APRS_LEAF_OPS = {
+    .enter = edit_enter, .step = edit_step, .leave = edit_leave, .service = NULL
+};
+#endif

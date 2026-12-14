@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""APRS Edit texts, symbol table and declarative APRS TX profile proxy."""
+"""APRS Edit texts, symbol table and declarative APRS profile proxy."""
 import os, struct, sys
 
 sys.dont_write_bytecode = True
@@ -12,7 +12,8 @@ PROXY_MAGIC = cdefine("app_config_proxy.h", "APP_CONFIG_PROXY_MAGIC")
 PROFILE_MAGIC = cdefine("aprs_profile.h", "APRS_PROFILE_MAGIC")
 PROFILE_LEN = cdefine("aprs_profile.h", "APRS_PROFILE_LEN")
 COMMENT_MAX = cdefine("aprs_profile.h", "APRS_COMMENT_MAX")
-TARGET = b"APRS TX"
+PROFILE_OFFSET = cdefine("aprs_profile.h", "APRS_STORE_ASSET_OFFSET")
+TARGET = b"APRS"
 # The editor caps the comment at what fits above its bottom capsules in the
 # normal font without scrolling: 6 rows of 11 characters, less room for the
 # insertion cursor after the last one. The profile field stays COMMENT_MAX wide.
@@ -21,7 +22,7 @@ COMMENT_LIMIT = 64
 # app_config_proxy_t: magic, padded target name, target asset offset/length,
 # reserved byte, then the marker expected at the target offset.
 proxy = struct.pack("<I16sHBBI", PROXY_MAGIC, TARGET.ljust(16, b"\0"),
-                    0, PROFILE_LEN, 0, PROFILE_MAGIC)
+                    PROFILE_OFFSET, PROFILE_LEN, 0, PROFILE_MAGIC)
 if len(proxy) != 28:
     raise ValueError("configuration proxy descriptor layout changed")
 

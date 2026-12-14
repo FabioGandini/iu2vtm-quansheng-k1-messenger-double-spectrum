@@ -1,5 +1,9 @@
 # APRS Edit
 
+> Legacy standalone screen retained as source for the paged `APRS` app. The
+> paged app embeds the editor and owns the mutable profile; installing this 4K
+> application is not required.
+
 APRS Edit is the companion profile editor for APRS TX. It edits the source
 callsign, SSID, fallback position, digipeater path, APRS symbol and comment without
 duplicating the transmitter, AX.25 encoder or AFSK generator.

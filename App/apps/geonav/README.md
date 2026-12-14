@@ -23,7 +23,7 @@ altitude.
 
 1. Enable the onboard GPS on an UV-K10 Pro, connect a supported GPS to K5Viewer,
    or set fallback latitude and longitude in **APRS Edit**. The stored fields
-   belong to the mutable **APRS TX** profile; GeoNav reads the same profile
+   belong to the mutable **APRS** profile; GeoNav reads the same profile
    through the configuration proxy and never creates a second home-position
    setting. A live GPS fix is kept in RAM only.
 2. Decode a position in **Sonde**, **Sonde RS41**, **Sonde M10**, **Sonde M20**

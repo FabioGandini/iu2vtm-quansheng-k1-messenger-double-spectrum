@@ -49,7 +49,7 @@ def pos_ok(d):
 
 
 def build_c(blob, D, call=CALL, pos=None, hemi=None, ssid=None, path=None, sym=None):
-    """aprstx_app.c build()"""
+    """aprstx_app.c buildBeacon()"""
     rd = lambda name: blob[D[name]:D[name] + D[name + "_LEN"]]
     profile = rd("F_PROFILE")
     assert int.from_bytes(profile[:4], "little") == 0x37435041

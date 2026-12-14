@@ -1,5 +1,9 @@
 # APRS TX: on-radio APRS position beacon (work in progress)
 
+> Legacy standalone screen retained as a reference for the paged `APRS` app. The
+> resident scheduler no longer discovers or launches this 4K application;
+> installing it is not required.
+
 Sends one APRS position frame (AX.25 UI frame, Bell 202 AFSK 1200 bauds) on the
 TX VFO at each press of PTT or MENU. Companion of [APRS RX](../aprsrx/README.md),
 which is also the test receiver.
@@ -7,7 +11,7 @@ which is also the test receiver.
 | Step | State |
 |---|---|
 | Frame and bit stream model (`test/tx_model.py`) | **Done**: identical to the RX app's AX.25 reference, decoded by the RX model |
-| Radio app (`aprstx_app.c`) | **v0.1 works on the radio** (2026-09-30); v0.2-v0.7 add and refine the original editor and display; v0.8 introduces APRS Edit; v0.9 moves the complete beacon-profile editor into APRS Edit; v1.0-v1.2 extend comments to five editor lines and 89 characters; v1.3 adds the editable source callsign; v1.4 changes the default comment; v1.5 adds the beacon timer (key 3), **works on the radio** (2026-10-13); v1.7 adds the round trip to APRS Edit; v1.9 uses a live GPS fix when available |
+| Radio app (`aprstx_app.c`) | **v0.1 works on the radio** (2026-09-30); v0.2-v0.7 add and refine the original editor and display; v0.8 introduces APRS Edit; v0.9 moves the complete beacon-profile editor into APRS Edit; v1.0-v1.2 extend comments to five editor lines and 89 characters; v1.3 adds the editable source callsign; v1.4 changes the default comment; v1.5 adds the beacon timer (key 3), **works on the radio** (2026-10-13); v1.7 adds the round trip to APRS Edit; v1.9 uses a live GPS fix when available; v2.0 can execute one resident beacon/ACK job without entering its UI |
 | On-air test: APRS RX on a second radio, FT3D | **Done** (2026-09-30, v0.1: frames received by a UV-K1 running APRS RX and by the FT3D, first try, default level 66 and twist 0) |
 
 ## Station settings (`gen_assets.py`, then rebuild)
@@ -57,7 +61,7 @@ Yaesu bitmap set is stored in the app assets; the editor keeps the full width.
 | 0 | Open APRS Edit. Its top-level `EXIT` saves the profile and returns directly to APRS TX; field-level `EXIT` still cancels only that field. If APRS Edit is absent, TX stays open and shows `No APRS Edit` |
 | F | Arm the next key's down direction (1, 2) or the beacon off (3), as FoxHunt's F; icon in the status bar while armed |
 | * | Scroll view / compact view (saved): compact shows the source in bold, then the path, the position `48 50.90N 002 16.25E`, the symbol and the comment in the tiny 3x5 font, 32 characters a row, without scroll |
-| EXIT | Quit (level, twist, view and beacon interval are saved); the beacon only runs while the app is open |
+| EXIT | Quit (level, twist, view and beacon interval are saved). With resident `AprsBcn` enabled, the firmware continues this interval in the background; otherwise the beacon stops |
 
 The settings are saved within 2 s of a change. A radio switched off in APRS TX
 comes back in it at the next power-on, like any app, so a beacon interval that
@@ -74,6 +78,21 @@ APRS TX keeps only its operational settings in ordinary app config: level,
 twist, display view and beacon interval (5 bytes, magic `0xAA`). It migrates the
 first three from the former `0xA9` and `0xA8` layouts, with the beacon off. Beacon content belongs to the profile edited by
 APRS Edit.
+
+On firmware with the compact resident APRS service, `AprsBcn` authorises
+background beacons after this app closes. The resident keeps only the interval,
+deadline and channel-access state. At a deadline it loads APRS TX 2.0 into the
+ordinary 4 KiB overlay workspace with a one-shot `BEACON` job; this app reads
+its profile/GPS, transmits with its normal modem and returns before drawing or
+turning the backlight on. `AprsAck` uses the same path with a short `ACK` job.
+This avoids a second modem and profile implementation in MCU flash. An older
+APRS TX remains usable interactively but is never entered as a silent worker.
+A beacon job waits while another overlay app owns the workspace. An ACK waits
+up to 30 s, then expires if that app is still open. Transmissions use the
+current TX VFO and never silently change its selected frequency.
+If battery-save or `SetOff` has put the BK4819 to sleep, a due job wakes the
+radio only, observes the normal clear-channel delay, transmits, then restores
+power-save without starting the LCD or backlight.
 
 ## How it transmits
 

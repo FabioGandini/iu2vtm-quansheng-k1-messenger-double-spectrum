@@ -1,0 +1,221 @@
+/* Stateless AX.25 builder shared by visible and silent APRS transmissions. */
+#include "aprs_app.h"
+#include "aprs_assets.h"
+
+#define LVL_DEF     66u
+#define LVL_MIN     10u
+#define LVL_MAX     127u
+#define TW_MIN      (-4)
+#define TW_MAX      8
+#define LAT_DIGITS  6u
+#define PATH_ARISS  3u
+
+static bool profile_ok(const uint8_t *p)
+{
+    uint32_t magic;
+    memcpy(&magic,p,sizeof magic);
+    if(magic!=APRS_PROFILE_MAGIC || p[APRS_PROFILE_COMMENT_LEN]>APRS_COMMENT_MAX ||
+       (p[APRS_PROFILE_ROUTE]>>4)>PATH_ARISS || p[APRS_PROFILE_SYMBOL]>=SYM_COUNT ||
+       p[APRS_PROFILE_HEMI]>3u ||
+       p[APRS_PROFILE_CALL_LEN]>APRS_CALL_MAX) return false;
+    return true;
+}
+
+static uint8_t header(const uint8_t *p)
+{
+    uint8_t *f=aprs.w->page.tx.frame;
+    char fallback[12];
+    const char *call=(const char *)(p+APRS_PROFILE_CALL);
+    uint8_t n=p[APRS_PROFILE_CALL_LEN];
+    if(!n){
+        aprs.A->boot_callsign(fallback,sizeof fallback);
+        call=fallback;
+        while(n<sizeof fallback && fallback[n]) n++;
+    }
+    if(!n || n>APRS_CALL_MAX) return 0u;
+    for(uint8_t i=0;i<n;i++)
+        if(!((call[i]>='A'&&call[i]<='Z')||(call[i]>='0'&&call[i]<='9'))) return 0u;
+
+    aprs.A->asset_read(AX25_DESTINATION,f,AX25_DESTINATION_LEN);
+    for(uint8_t i=0;i<6u;i++) f[7u+i]=(uint8_t)((i<n?call[i]:' ')<<1);
+    const uint8_t route=p[APRS_PROFILE_ROUTE], path=(uint8_t)(route>>4);
+    f[13]=(uint8_t)(0x60u|((route&15u)<<1)|(path?0u:1u));
+    uint8_t hops=path,at=0u;
+    if(hops==PATH_ARISS){ hops=1u; at=14u; }
+    uint8_t k=(uint8_t)(14u+hops*7u);
+    if(hops){
+        aprs.A->asset_read((uint16_t)(AX25_PATHS+at),f+14u,(uint16_t)(k-14u));
+        f[k-1u]|=1u;
+    }
+    f[k++]=0x03u; f[k++]=0xf0u;
+    return k;
+}
+
+static void finish(uint8_t k)
+{
+    uint8_t *f=aprs.w->page.tx.frame;
+    uint16_t crc=0xffffu;
+    for(uint8_t i=0;i<k;i++){
+        crc^=f[i];
+        for(uint8_t bit=0;bit<8u;bit++)
+            crc=(crc&1u)?(uint16_t)((crc>>1)^0x8408u):(uint16_t)(crc>>1);
+    }
+    crc^=0xffffu;
+    f[k++]=(uint8_t)crc; f[k++]=(uint8_t)(crc>>8);
+    aprs.tx_len=k;
+}
+
+static uint8_t subtract(uint32_t *value,uint32_t unit)
+{
+    uint8_t digit=0u;
+    while(*value>=unit){ *value-=unit; digit++; }
+    return digit;
+}
+
+static void coordinate(uint8_t *out,uint32_t cas,bool longitude)
+{
+    const uint32_t rounded=cas+30u;
+    const uint32_t units=(uint32_t)aprs.A->uidivmod(rounded,60u);
+    const uint64_t split=aprs.A->uidivmod(units,6000u);
+    uint32_t degrees=(uint32_t)split,minutes=(uint32_t)(split>>32);
+    if(longitude){
+        *out++=subtract(&degrees,100u);
+        *out++=subtract(&degrees,10u);
+    }else *out++=subtract(&degrees,10u);
+    *out++=(uint8_t)degrees;
+    *out++=subtract(&minutes,1000u);
+    *out++=subtract(&minutes,100u);
+    *out++=subtract(&minutes,10u);
+    *out=(uint8_t)minutes;
+}
+
+static uint8_t *put_coordinate(uint8_t *out,const uint8_t *digits,uint8_t count,char hemi)
+{
+    for(uint8_t i=0;i<count;i++){
+        if(i==count-2u) *out++='.';
+        *out++=(uint8_t)('0'+digits[i]);
+    }
+    *out++=(uint8_t)hemi;
+    return out;
+}
+
+static void build_beacon(const uint8_t *p,uint8_t k)
+{
+    uint8_t *f=aprs.w->page.tx.frame,position[APRS_POS_DIGITS],hemi=p[APRS_PROFILE_HEMI];
+    memcpy(position,p+APRS_PROFILE_POS,sizeof position);
+    app_gps_position_t gps;
+    if(aprs.A->gps_position && aprs.A->gps_position(&gps)){
+        const uint32_t lat=gps.lat_cas<0?(uint32_t)-gps.lat_cas:(uint32_t)gps.lat_cas;
+        const uint32_t lon=gps.lon_cas<0?(uint32_t)-gps.lon_cas:(uint32_t)gps.lon_cas;
+        coordinate(position,lat,false);
+        coordinate(position+LAT_DIGITS,lon,true);
+        hemi=(uint8_t)((gps.lat_cas<0?1u:0u)|(gps.lon_cas<0?2u:0u));
+    }
+    uint8_t symbol[2];
+    aprs.A->asset_read((uint16_t)(SYM_CODES+p[APRS_PROFILE_SYMBOL]*2u),symbol,2u);
+    f[k++]='!';
+    k=(uint8_t)(put_coordinate(f+k,position,LAT_DIGITS,(hemi&1u)?'S':'N')-f);
+    f[k++]=symbol[0];
+    k=(uint8_t)(put_coordinate(f+k,position+LAT_DIGITS,
+                               APRS_POS_DIGITS-LAT_DIGITS,(hemi&2u)?'W':'E')-f);
+    f[k++]=symbol[1];
+    const uint8_t n=p[APRS_PROFILE_COMMENT_LEN];
+    memcpy(f+k,p+APRS_PROFILE_COMMENT,n); k=(uint8_t)(k+n);
+    finish(k);
+}
+
+static void addressee(char out[9],const uint8_t address[7])
+{
+    uint8_t n=0u;
+    for(uint8_t i=0;i<6u;i++){
+        const char c=(char)(address[i]>>1);
+        if(c!=' ') out[n++]=c;
+    }
+    uint8_t ssid=(uint8_t)((address[6]>>1)&15u);
+    if(ssid){
+        out[n++]='-';
+        if(ssid>=10u){ out[n++]='1'; ssid=(uint8_t)(ssid-10u); }
+        out[n++]=(char)('0'+ssid);
+    }
+    while(n<9u) out[n++]=' ';
+}
+
+static void make_preview(void)
+{
+    uint8_t *f=aprs.w->page.tx.frame;
+    char *out=aprs.w->page.tx.preview,tmp[9];
+    uint8_t n=0u,address=0u,end=13u;
+    addressee(tmp,f+7u);
+    while(n<sizeof tmp && tmp[n]!=' ') *out++=tmp[n++];
+    *out++='\n'; *out++='>';
+    addressee(tmp,f);
+    n=0u; while(n<sizeof tmp && tmp[n]!=' ') *out++=tmp[n++];
+    while(!(f[end]&1u)){
+        *out++=','; address=(uint8_t)(end+1u);
+        addressee(tmp,f+address);
+        n=0u; while(n<sizeof tmp && tmp[n]!=' ') *out++=tmp[n++];
+        end=(uint8_t)(address+6u);
+    }
+    *out++='\n';
+    const uint8_t info=(uint8_t)(end+3u),frame_end=(uint8_t)(aprs.tx_len-2u);
+    memcpy(out,f+info,(uint8_t)(frame_end-info)); out+=frame_end-info;
+    aprs.w->page.tx.preview_len=(uint8_t)(out-aprs.w->page.tx.preview);
+}
+
+static bool build_message(uint8_t k)
+{
+    aprs_message_draft_t *m=&aprs.w->message;
+    if(!m->destination_len || m->destination_len>sizeof m->destination ||
+       !m->text_len || m->text_len>sizeof m->text) return false;
+    uint8_t hyphens=0u;
+    for(uint8_t i=0;i<m->destination_len;i++){
+        const char c=m->destination[i];
+        if(c=='-'){ if(!i || i+1u==m->destination_len || ++hyphens>1u) return false; }
+        else if(!((c>='A'&&c<='Z')||(c>='0'&&c<='9'))) return false;
+    }
+    uint8_t *f=aprs.w->page.tx.frame;
+    addressee(m->own,f+7u);
+    f[k++]=':';
+    const uint8_t end=(uint8_t)(k+9u);
+    memcpy(f+k,m->destination,m->destination_len); k=(uint8_t)(k+m->destination_len);
+    while(k<end) f[k++]=' ';
+    f[k++]=':';
+    memcpy(f+k,m->text,m->text_len); k=(uint8_t)(k+m->text_len);
+    f[k++]='{';
+    uint8_t units=m->id?m->id:1u,tens=0u;
+    while(units>=10u){ units=(uint8_t)(units-10u); tens++; }
+    f[k++]=(uint8_t)('0'+tens); f[k++]=(uint8_t)('0'+units);
+    finish(k);
+    return true;
+}
+
+static bool service(void)
+{
+    const uint8_t *p=aprs.w->store.profile;
+    aprs.tx_len=0u;
+    aprs.w->page.tx.preview_len=0u;
+    if(!profile_ok(p)) return false;
+    uint8_t k=header(p);
+    if(!k) return false;
+
+    if(aprs.build_kind==APRS_BUILD_BEACON){ build_beacon(p,k); make_preview(); }
+    else if(aprs.build_kind==APRS_BUILD_MESSAGE){ if(!build_message(k)) return false; }
+    else if(aprs.build_kind==APRS_BUILD_ACK){
+        const app_aprs_tx_job_t *job=&aprs.w->page.tx.job;
+        if(!job->id_len || job->id_len>sizeof job->id) return false;
+        uint8_t *f=aprs.w->page.tx.frame;
+        f[k++]=':'; addressee((char *)(f+k),job->source); k=(uint8_t)(k+9u);
+        f[k++]=':'; f[k++]='a'; f[k++]='c'; f[k++]='k';
+        memcpy(f+k,job->id,job->id_len); k=(uint8_t)(k+job->id_len);
+        finish(k);
+    }else return false;
+
+    if(aprs.tx_level<LVL_MIN || aprs.tx_level>LVL_MAX) aprs.tx_level=LVL_DEF;
+    if(aprs.tx_twist<TW_MIN || aprs.tx_twist>TW_MAX) aprs.tx_twist=0;
+    aprs.tx_symbol=p[APRS_PROFILE_SYMBOL];
+    return aprs.tx_len!=0u;
+}
+
+const aprs_leaf_ops_t aprs_transport_ops APRS_LEAF_OPS={
+    .enter=NULL,.step=NULL,.leave=NULL,.service=service
+};
