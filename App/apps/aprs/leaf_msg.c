@@ -238,9 +238,9 @@ static void msg_enter(uint8_t held_key, bool resume)
      * every entry, especially when returning from the modem. */
     m.A->set_af(APP_AF_FM);
     m.A->delay_ms(50u);
-    /* Restart RX here, after both the target leaf and the AF path are live. */
-    m.rx = m.A->aprs_ctl(APP_APRS_POLL,
-                         resume ? APP_APRS_POLL_RESET_RX : 0u, NULL);
+    /* The first poll starts RX clean, after both the target leaf and the AF path
+     * are live: the previous screen stopped it when it left. */
+    m.rx = m.A->aprs_ctl(APP_APRS_POLL, 0u, NULL);
     m.A->backlight_on();
     aprs.nav_locked = false;
 }
@@ -274,6 +274,8 @@ static uint8_t msg_step(uint8_t key)
 static void msg_leave(void)
 {
     settle();
+    /* Nothing polls on TX and Edit, nor during a transmission: no sampling. */
+    m.A->aprs_ctl(APP_APRS_RX_STOP, 0u, NULL);
     m.A->set_af(APP_AF_MUTE);
     m.A->audio_path(false);
 }

@@ -214,8 +214,10 @@ static uint8_t s_options;
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
 static void rx_message(const uint8_t *buf, uint16_t n, uint16_t fcs);
+static void tx_init(void);
 static void tx_beacon_rearm(void);
 static void tx_ack_cancel(void);
+static uint8_t tx_app_slot(void);
 #endif
 
 static inline void aprs_push(uint16_t v)
@@ -602,6 +604,11 @@ void APRS_Suspend(void)
 {
     s_held = true;
     APRS_RxStop();
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    /* Look the APRS slot up here if it changed, not under the app's stack when
+     * a direct message comes in: no slot changes while an app runs. */
+    (void)tx_app_slot();
+#endif
 }
 
 /* The app returned: the main loop re-arms RX if AprsRx is on. RX the APRS RX
@@ -634,7 +641,7 @@ void APRS_Init(void)
         s_options = 0u;
     gAprsAutoListen = (s_options & APRS_OPT_LISTEN) != 0u;
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
-    tx_beacon_rearm();
+    tx_init();
 #endif
     log_open();
 }
@@ -773,41 +780,26 @@ static bool aprs_busy(void)
     return false;
 }
 
-static bool app_name_is(const char field[APP_NAME_LEN], const char *name)
-{
-    for (uint8_t i = 0; i < APP_NAME_LEN; i++) {
-        if (field[i] != name[i])
-            return false;
-        if (name[i] == '\0')
-            return true;
-    }
-    return false;
-}
-
-/* Cached slot number only: profile bytes are always read live, so APRS Edit
- * takes effect when it returns without a resident profile cache. Return only
- * the asset length the caller needs; do not copy another 64-byte header onto
- * the already nested direct-message stack. */
-static uint8_t tx_app_slot(uint16_t *flags, uint16_t *asset_size)
+/* Slot of the installed APRS app, large enough for the station store; 0xFF if
+ * none. The headers are read again only after a slot changed. Cached slot
+ * number only: profile bytes are always read live, so APRS Edit takes effect
+ * when it returns without a resident profile cache. Not inlined: the header
+ * stays off the already nested direct-message stack. */
+__attribute__((noinline))
+static uint8_t tx_app_slot(void)
 {
     const uint8_t revision = APP_SlotRevision();
-    app_header_t h;
-    if (s_tx.app_revision == revision && s_tx.app_slot < APP_SLOT_COUNT &&
-        APP_ValidateSlot(s_tx.app_slot, &h) == APP_OK &&
-        app_name_is(h.name, APRS_APP_NAME)) {
-        if (flags) *flags = h.flags;
-        if (asset_size) *asset_size = h.asset_size;
+    if (s_tx.app_revision == revision)
         return s_tx.app_slot;
-    }
 
     s_tx.app_revision = revision;
     s_tx.app_slot = 0xFFu;
     for (uint8_t slot = 0; slot < APP_SLOT_COUNT; slot++) {
+        app_header_t h;
         if (APP_ValidateSlot(slot, &h) == APP_OK &&
-            app_name_is(h.name, APRS_APP_NAME)) {
+            !memcmp(h.name, APRS_APP_NAME, sizeof(APRS_APP_NAME)) &&
+            h.asset_size >= APRS_STORE_ASSET_OFFSET + APRS_STORE_LEN) {
             s_tx.app_slot = slot;
-            if (flags) *flags = h.flags;
-            if (asset_size) *asset_size = h.asset_size;
             break;
         }
     }
@@ -834,10 +826,8 @@ static bool tx_permitted(void)
 
 static bool tx_store_config(uint8_t cfg[APRS_TX_CFG_LEN])
 {
-    uint16_t asset_size = 0u;
-    const uint8_t slot = tx_app_slot(NULL, &asset_size);
-    if (slot >= APP_SLOT_COUNT ||
-        asset_size < APRS_STORE_ASSET_OFFSET + APRS_STORE_LEN)
+    const uint8_t slot = tx_app_slot();
+    if (slot >= APP_SLOT_COUNT)
         return false;
     const uint32_t store = APP_SLOT_BASE(slot) + APP_ASSET_OFFSET +
                            APRS_STORE_ASSET_OFFSET;
@@ -854,14 +844,6 @@ static bool tx_channel_busy(void)
     return FUNCTION_IsRx() || aprs_busy();
 }
 
-static uint8_t tx_worker_slot(void)
-{
-    uint16_t flags = 0u;
-    const uint8_t slot = tx_app_slot(&flags, NULL);
-    return slot < APP_SLOT_COUNT && (flags & APP_FLAG_SILENT_SERVICE) ?
-           slot : 0xFFu;
-}
-
 static void tx_poll(void)
 {
     const uint32_t now = aprs_ms();
@@ -875,8 +857,12 @@ static void tx_poll(void)
 
     /* Battery-save/SetOff leave the CPU scheduler alive but put the BK4819 in
      * FUNCTION_POWER_SAVE. Wake it just long enough to observe a clear channel
-     * and run the worker; unlike a key press this does not wake the display. */
+     * and run the worker; unlike a key press this does not wake the display.
+     * After a refusal, stay asleep until the retry is due: waking at once would
+     * toggle the radio in every main pass and never open its receive window. */
     if (gCurrentFunction == FUNCTION_POWER_SAVE) {
+        if ((int32_t)(now - s_tx.channel_due) < 0)
+            return;
         s_tx.power_save_wake = true;
         FUNCTION_Select(FUNCTION_FOREGROUND);
         /* FUNCTION_Select(FOREGROUND) deliberately preserves the expired
@@ -911,19 +897,13 @@ static void tx_poll(void)
         return;
     }
 
-    const uint8_t slot = tx_worker_slot();
-    if (slot >= APP_SLOT_COUNT) {
-        /* Never enter a visible-only build here: without the provider flag it
-         * would open its UI and wait instead of returning after one frame. */
-        tx_power_save_restore();
-        s_tx.channel_due = now + TX_RETRY_MS;
-        return;
-    }
-
+    /* The loader refuses an empty slot, and a visible-only build, which would
+     * open its UI and wait instead of returning after one frame: nothing was
+     * sent then, and the job is retried like any other refusal. */
     s_tx.worker_kind = ack ? APP_APRS_TX_JOB_ACK : APP_APRS_TX_JOB_BEACON;
     s_tx.worker_taken = false;
     s_tx.worker_sent = false;
-    const uint8_t rc = APP_RunSilentService(slot);
+    const uint8_t rc = APP_RunSilentService(tx_app_slot());
     const bool sent = rc == APP_OK && s_tx.worker_taken && s_tx.worker_sent;
     s_tx.worker_kind = 0u;
     tx_power_save_restore();
@@ -959,7 +939,20 @@ static void tx_beacon_rearm(void)
 {
     s_tx.beacon_armed = false;
     s_tx.beacon_pending = false;
-    s_tx.config_due = 0u;
+    s_tx.config_due = aprs_ms();          /* read the interval at the next tick */
+}
+
+void APRS_AppSlotsChanged(void)
+{
+    /* Stay invalid even if the 8-bit slot revision wrapped back to the value
+     * cached before a batch update. */
+    s_tx.app_revision = (uint8_t)~APP_SlotRevision();
+}
+
+static void tx_init(void)
+{
+    APRS_AppSlotsChanged();                  /* no slot looked up yet */
+    tx_beacon_rearm();
 }
 
 static void tx_beacon_tick(void)
@@ -970,7 +963,9 @@ static void tx_beacon_tick(void)
     }
 
     const uint32_t now = aprs_ms();
-    if (!s_tx.beacon_armed || (int32_t)(now - s_tx.config_due) >= 0) {
+    /* Also the pace without an interval or without APRS installed: each read
+     * costs flash accesses, up to one header per slot. */
+    if ((int32_t)(now - s_tx.config_due) >= 0) {
         const uint16_t interval = tx_beacon_interval();
         s_tx.config_due = now + TX_CONFIG_POLL_MS;
         if (!interval) {
@@ -986,7 +981,7 @@ static void tx_beacon_tick(void)
         }
         s_tx.beacon_armed = true;
     }
-    if ((int32_t)(now - s_tx.beacon_due) >= 0) {
+    if (s_tx.beacon_armed && (int32_t)(now - s_tx.beacon_due) >= 0) {
         s_tx.beacon_due = now + (uint32_t)s_tx.interval_s * 1000u;
         s_tx.beacon_pending = true;
         if ((int32_t)(s_tx.channel_due - now) < 0)
@@ -997,10 +992,8 @@ static void tx_beacon_tick(void)
 static bool tx_own_addressee(char out[9])
 {
     uint8_t n = 0, ssid = 0;
-    uint16_t asset_size = 0u;
-    const uint8_t slot = tx_app_slot(NULL, &asset_size);
-    if (slot < APP_SLOT_COUNT &&
-        asset_size >= APRS_STORE_ASSET_OFFSET + APRS_STORE_LEN) {
+    const uint8_t slot = tx_app_slot();
+    if (slot < APP_SLOT_COUNT) {
         uint8_t prefix[APRS_PROFILE_ROUTE + 1u];
         uint8_t raw[1u + APRS_CALL_MAX];
         const uint32_t base = APP_SLOT_BASE(slot) + APP_ASSET_OFFSET +

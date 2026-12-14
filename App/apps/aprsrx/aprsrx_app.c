@@ -679,6 +679,8 @@ static uint8_t rx_step(uint8_t key){
 static void rx_leave(void){
     aprs.rx_view=g.cw;
     aprs.rx_speaker=g.spk;
+    /* Nothing polls on TX and Edit, nor during a transmission: no sampling. */
+    g.A->aprs_ctl(APP_APRS_RX_STOP,0u,NULL);
     g.A->set_af(APP_AF_MUTE);
     g.A->audio_path(false);
 }

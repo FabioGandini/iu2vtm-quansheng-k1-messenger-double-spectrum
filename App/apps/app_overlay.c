@@ -1549,6 +1549,9 @@ void APP_NotifySlotChanged(void)
 {
     app_state.shortcuts_cached = false;
     app_state.slot_revision++;
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    APRS_AppSlotsChanged();
+#endif
 }
 
 /* Position of a shortcut ID in shortcut_slots[], -1 if unknown.  Every
@@ -1962,6 +1965,15 @@ static int32_t app_rec_log(uint8_t op, uint32_t arg, void *rec)
     return (int32_t)(app_log_queued() + app_log_held());
 }
 
+/* Write back the header sector held in the workspace, its assets patched:
+ * their new CRC goes with them in the same erase. */
+static void app_assets_write(uint32_t base, uint16_t asset_size, uint8_t *ws)
+{
+    const uint16_t crc = (uint16_t)MB_Crc32Bytes(ws + APP_ASSET_OFFSET, asset_size);
+    memcpy(ws + offsetof(app_header_t, asset_crc), &crc, sizeof(crc));
+    PY25Q16_OverlayWriteSector(base);
+}
+
 /* APP_FLAG_SAVE_SCREEN: the screen the app left in the display buffers replaces
  * the last APP_SCREEN_SAVE_LEN bytes of its assets. Nothing was staged: those
  * buffers are resident RAM, and the overlay the app just left is free again to
@@ -1971,8 +1983,7 @@ static void app_screen_save(uint32_t base, uint16_t asset_size, uint8_t *ws)
 {
     if (asset_size < APP_SCREEN_SAVE_LEN)
         return;
-    uint8_t *const assets = ws + APP_ASSET_OFFSET;
-    uint8_t *const screen = assets + asset_size - APP_SCREEN_SAVE_LEN;
+    uint8_t *const screen = ws + APP_ASSET_OFFSET + asset_size - APP_SCREEN_SAVE_LEN;
     PY25Q16_InvalidateCache();           /* the overlay held app code */
     PY25Q16_ReadBuffer(base, ws, APP_SECTOR_SIZE);
     if (!memcmp(screen, gStatusLine, sizeof(gStatusLine)) &&
@@ -1980,9 +1991,7 @@ static void app_screen_save(uint32_t base, uint16_t asset_size, uint8_t *ws)
         return;
     memcpy(screen, gStatusLine, sizeof(gStatusLine));
     memcpy(screen + sizeof(gStatusLine), gFrameBuffer, sizeof(gFrameBuffer));
-    const uint16_t crc = (uint16_t)MB_Crc32Bytes(assets, asset_size);
-    memcpy(ws + offsetof(app_header_t, asset_crc), &crc, sizeof(crc));
-    PY25Q16_OverlayWriteSector(base);
+    app_assets_write(base, asset_size, ws);
 }
 
 /* RAM layout for sys_debug (Core/py32f071xb.ld), in every build; the stack
@@ -2149,7 +2158,8 @@ static const app_api_t app_api = {
 /* Commit the staged config of the app in slot, named name: to its own config
  * area, or to the bounded target asset selected by a validated proxy
  * descriptor. Never while an app runs: the sector cache is its code, and the
- * proxy path also uses it as a workspace. */
+ * proxy path also uses it as a workspace, to patch the block and the asset CRC
+ * of the same sector with one erase. An unchanged block costs no write. */
 static void app_cfg_commit(uint8_t slot, const char *name)
 {
     if (!app_state.cfg_len)
@@ -2157,24 +2167,19 @@ static void app_cfg_commit(uint8_t slot, const char *name)
 
     if (app_state.cfg_proxy && app_state.cfg_target_slot < APP_SLOT_COUNT) {
         app_header_t target;
-        uint32_t magic;
         uint8_t *const ws = PY25Q16_OverlayBuffer();
         const uint8_t target_slot = app_state.cfg_target_slot;
         const uint32_t base = APP_SLOT_BASE(target_slot);
         if (app_read_validated_header(target_slot, &target) == APP_OK &&
             app_state.cfg_target_offset <= target.asset_size &&
             app_state.cfg_len <= target.asset_size - app_state.cfg_target_offset) {
-            PY25Q16_ReadBuffer(base + APP_ASSET_OFFSET + app_state.cfg_target_offset,
-                               &magic, sizeof(magic));
-            if (magic == app_state.cfg_target_magic) {
-                PY25Q16_ReadBuffer(base + APP_ASSET_OFFSET, ws, target.asset_size);
-                memcpy(ws + app_state.cfg_target_offset,
-                       app_state.cfg_buf, app_state.cfg_len);
-                const uint16_t crc = (uint16_t)MB_Crc32Bytes(ws, target.asset_size);
-                PY25Q16_WriteBuffer(base + APP_ASSET_OFFSET + app_state.cfg_target_offset,
-                                   app_state.cfg_buf, app_state.cfg_len, false);
-                PY25Q16_WriteBuffer(base + offsetof(app_header_t, asset_crc),
-                                   &crc, sizeof(crc), false);
+            uint8_t *const block = ws + APP_ASSET_OFFSET + app_state.cfg_target_offset;
+            PY25Q16_ReadBuffer(base, ws, APP_SECTOR_SIZE);
+            if (!memcmp(block, &app_state.cfg_target_magic,
+                        sizeof(app_state.cfg_target_magic)) &&
+                memcmp(block, app_state.cfg_buf, app_state.cfg_len)) {
+                memcpy(block, app_state.cfg_buf, app_state.cfg_len);
+                app_assets_write(base, target.asset_size, ws);
             }
         }
     } else if (!app_state.cfg_proxy) {
