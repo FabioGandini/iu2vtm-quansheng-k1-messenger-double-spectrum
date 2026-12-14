@@ -11,13 +11,23 @@ uv-k1-k5v3-firmware-custom（v7.0）移植而来，保持上游的做法：电�
 APRS 等可选功能是外置 flash 里的小程序。
 
 > [!WARNING]
-> **Version 1.2.** Tested on a UV-K10 Pro: receive, APRS decoding on
+> **Version 1.2.3.** Tested on a UV-K10 Pro: receive, APRS decoding on
 > the standby screen, and receive audio to an iPhone over the stock BLE module.
 > Back up the external flash (calibration at 0x020000) before flashing, and
 > keep the stock firmware at hand. Use it at your own risk.
 >
-> **1.2 版。** 已在 UV-K10 Pro 上实测接收、待机界面 APRS 解码，以及经原厂蓝牙模块把接收音频送到 iPhone。
+> **1.2.3 版。** 已在 UV-K10 Pro 上实测接收、待机界面 APRS 解码，以及经原厂蓝牙模块把接收音频送到 iPhone。
 > 刷机前请先备份外置 flash（校准在 0x020000），并保留原厂固件。风险自负。
+
+## User Manual / 使用说明 (v1.2.3)
+
+Interactive multilingual user manual (简体中文 / English / 繁體中文 / 日本語)
+with UV-K10 Pro LCD screen illustrations, complete keybindings, flashing &
+recovery guide, K10 overlay app guides, and a searchable 51-app catalog:
+
+- **Manual page**: [`docs/index.html`](docs/index.html) (published to `docs/` on GitHub Pages by the release workflow; screen illustrations in [`docs/images/`](docs/images/)).
+
+交互式多语言使用说明网页（支持简体中文、English、繁體中文、日本語切换，含 10 张电台点阵截屏配图、完整按键对照、刷机与恢复步骤、K10 核心小程序详解及全部 51 个小程序速查）：本地浏览器直接打开 [`docs/index.html`](docs/index.html)，或通过本仓库 GitHub Pages 的 `docs/` 路径在线访问。
 
 ## Branches
 

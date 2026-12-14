@@ -92,7 +92,10 @@ def main():
         f.write('<!DOCTYPE html><meta charset="utf-8"><title>UV-K10 Pro firmware</title>'
                 '<meta http-equiv="refresh" content="0; url=https://f0c.github.io/uv-k10-pro-flasher/">'
                 f'<p>K10 Pro BLE {tag}: <a href="https://f0c.github.io/uv-k10-pro-flasher/">web flasher</a>, '
-                f'<a href="manifest.json">manifest.json</a></p>\n')
+                f'<a href="docs/">user manual</a>, <a href="manifest.json">manifest.json</a></p>\n')
+    docs_src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs")
+    if os.path.isdir(docs_src):
+        shutil.copytree(docs_src, os.path.join(a.out, "docs"), dirs_exist_ok=True)
     with open(os.path.join(a.out, "manifest.json"), "w") as f:
         json.dump(manifest, f, indent=1, ensure_ascii=False)
         f.write("\n")
