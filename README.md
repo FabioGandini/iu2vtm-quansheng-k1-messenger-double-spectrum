@@ -25,9 +25,9 @@ Interactive multilingual user manual (简体中文 / English / 繁體中文 / �
 with UV-K10 Pro LCD screen illustrations, complete keybindings, flashing &
 recovery guide, K10 overlay app guides, and a searchable 51-app catalog:
 
-- **Manual page**: [`docs/index.html`](docs/index.html) (published to `docs/` on GitHub Pages by the release workflow; screen illustrations in [`docs/images/`](docs/images/)).
+- **Online User Manual / 在线使用说明网页**: [https://f0c.github.io/uv-k10-pro-firmware-custom/docs/](https://f0c.github.io/uv-k10-pro-firmware-custom/docs/)
 
-交互式多语言使用说明网页（支持简体中文、English、繁體中文、日本語切换，含 10 张电台点阵截屏配图、完整按键对照、刷机与恢复步骤、K10 核心小程序详解及全部 51 个小程序速查）：本地浏览器直接打开 [`docs/index.html`](docs/index.html)，或通过本仓库 GitHub Pages 的 `docs/` 路径在线访问。
+交互式多语言使用说明网页（支持简体中文、English、繁體中文、日本語切换，含 10 张电台点阵截屏配图、完整按键对照、刷机与恢复步骤、K10 核心小程序详解及全部 51 个小程序速查）：直接点击上方 GitHub Pages 链接在线打开网页。
 
 ## Branches
 
