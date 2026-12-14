@@ -1,15 +1,30 @@
 #ifndef APPS_APRS_PROFILE_H
 #define APPS_APRS_PROFILE_H
 
-/* Mutable APRS TX asset block.  APRS Edit owns the UI; APRS TX only consumes
- * this fixed layout when it builds a frame. Bump the marker whenever a field
- * gains values an older APRS TX would reject: the configuration proxy then
- * finds no target and APRS Edit shows "TX/FW MISMATCH" instead of saving. */
+/* Mutable APRS station profile.  The paged APRS app owns this fixed layout;
+ * its editor and codec consume the same bytes. */
 #define APRS_PROFILE_MAGIC        0x37435041u /* "APC7": path 3 = ARISS */
 #define APRS_PROFILE_LEN          117u
 #define APRS_COMMENT_MAX          89u
 #define APRS_POS_DIGITS           13u
 #define APRS_CALL_MAX             6u
+
+/* Five operational bytes stored immediately after the station profile. */
+#define APRS_TX_CFG_MAGIC          0xAAu
+#define APRS_TX_CFG_LEN            5u
+#define APRS_TX_CFG_LEVEL          1u
+#define APRS_TX_CFG_TWIST          2u
+#define APRS_TX_CFG_VIEW           3u
+#define APRS_TX_CFG_INTERVAL       4u
+#define APRS_TX_INTERVAL_COUNT     6u
+
+/* One self-owned mutable asset.  The 28-byte generic proxy descriptor stays
+ * at asset offset zero and points at this block. */
+#define APRS_APP_NAME              "APRS"
+#define APRS_STORE_ASSET_OFFSET    28u
+#define APRS_STORE_PROFILE         0u
+#define APRS_STORE_CONFIG          117u
+#define APRS_STORE_LEN             122u
 
 #define APRS_PROFILE_COMMENT_LEN  4u
 #define APRS_PROFILE_ROUTE        5u  /* path in bits 5:4, SSID in bits 3:0 */
@@ -30,5 +45,8 @@ _Static_assert(APRS_PROFILE_POS + APRS_POS_DIGITS == APRS_PROFILE_COMMENT &&
                APRS_PROFILE_COMMENT + APRS_COMMENT_MAX == APRS_PROFILE_CALL_LEN &&
                APRS_PROFILE_CALL + APRS_CALL_MAX == APRS_PROFILE_LEN,
                "APRS profile layout must match its declared length");
+_Static_assert(APRS_STORE_CONFIG == APRS_PROFILE_LEN &&
+               APRS_STORE_LEN == APRS_PROFILE_LEN + APRS_TX_CFG_LEN,
+               "APRS store layout must match profile plus TX settings");
 
 #endif

@@ -54,6 +54,7 @@ SCREEN_SAVE_LEN = cdefine("app_overlay.h", "APP_SCREEN_SAVE_LEN")
 FLAG_SHORTCUT_SHIFT = cdefine("app_overlay.h", "APP_FLAG_SHORTCUT_SHIFT")
 FLAG_PAGED     = cdefine("app_overlay.h", "APP_FLAG_PAGED")
 FLAG_BIG_SLOT  = cdefine("app_overlay.h", "APP_FLAG_BIG_SLOT")   # installers prefer a big slot
+FLAG_SILENT_SERVICE = cdefine("app_overlay.h", "APP_FLAG_SILENT_SERVICE")
 BIG_CODE_MAX   = cdefine("app_overlay.h", "APP_BIG_CODE_MAX")  # code area of a big slot
 LEAF_MAGIC     = cdefine("app_overlay.h", "APP_LEAF_MAGIC")
 LEAF_MAX       = cdefine("app_overlay.h", "APP_LEAF_MAX")
@@ -137,6 +138,8 @@ def main():
     ap.add_argument("--big-slot", action="store_true",
                     help="prefer a big slot: the app keeps a record log (rec_log) in the "
                          "sectors past its code, which only a big slot has")
+    ap.add_argument("--silent-service", action="store_true",
+                    help="app accepts one-shot resident jobs without entering its UI")
     ap.add_argument("--shortcut", choices=SHORTCUTS, default="none",
                     help="resident quick action advertised by this app")
     ap.add_argument("--require", action="append", choices=CAPABILITIES, default=[],
@@ -185,6 +188,7 @@ def main():
              (FLAG_SAVE_SCREEN if a.save_screen else 0) |
              (FLAG_PAGED if paged else 0) |
              (FLAG_BIG_SLOT if a.big_slot else 0) |
+             (FLAG_SILENT_SERVICE if a.silent_service else 0) |
              (SHORTCUTS[a.shortcut] << FLAG_SHORTCUT_SHIFT))
     required_caps = 0
     for capability in a.require:

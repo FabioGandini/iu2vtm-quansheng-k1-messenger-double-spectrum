@@ -568,6 +568,10 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
 
 #ifdef ENABLE_FEAT_F4HWN_APRS
         case MENU_APRS:
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+        case MENU_APRS_ACK:
+        case MENU_APRS_BCN:
+#endif
             *pMax = 1;
             break;
 #endif
@@ -1088,6 +1092,14 @@ void MENU_AcceptSetting(void)
         case MENU_APRS:
             APRS_SetAutoListen(gSubMenuSelection != 0);
             break;
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+        case MENU_APRS_ACK:
+            APRS_SetAutoAck(gSubMenuSelection != 0);
+            break;
+        case MENU_APRS_BCN:
+            APRS_SetBackgroundBeacon(gSubMenuSelection != 0);
+            break;
+#endif
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN
@@ -1517,6 +1529,14 @@ void MENU_ShowCurrentSetting(void)
         case MENU_APRS:
             gSubMenuSelection = gAprsAutoListen;
             break;
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+        case MENU_APRS_ACK:
+            gSubMenuSelection = APRS_GetAutoAck();
+            break;
+        case MENU_APRS_BCN:
+            gSubMenuSelection = APRS_GetBackgroundBeacon();
+            break;
+#endif
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN

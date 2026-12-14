@@ -96,7 +96,7 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
     //                       settings window so backups and AirCopy do not
     //                       carry it to another radio.
     //
-    // 0x00A18E -> 0x00A190 (UV-K10 Pro): APRS RX at power-on + format marker
+    // 0x00A18E -> 0x00A190 (UV-K10 Pro): resident APRS option flags + marker
     //                       (K10_APRS_ADDR, app/aprs.c).
     //
     // 0x0DE000 -> 0x0E0000 (UV-K10 Pro): APRS RX log * 8 KB / 2 sectors

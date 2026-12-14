@@ -120,6 +120,11 @@ uint32_t APP_SlotBase(uint8_t slot);
 #define APP_ASSET_OFFSET  0x00000100u   /* assets start in the header sector     */
 #define APP_ASSET_MAX     0x00000F00u   /* up to the end of the header sector    */
 
+/* Per-app local configuration in the header sector.  Resident services may
+ * consume an installed app's settings without loading its overlay. */
+#define APP_CONFIG_OFFSET       0x00000040u
+#define APP_CONFIG_OWNER_OFFSET 0x00000050u
+
 /* ---- blob header (64 bytes, little-endian; see App/apps/pack_app.py) ---- */
 #define APP_MAGIC         0x31504146u   /* "FAP1"                                */
 #define APP_HDR_VERSION   1u
@@ -147,6 +152,10 @@ uint32_t APP_SlotBase(uint8_t slot);
  * else a classic slot, where it runs without the log (its RAM history only).
  * The loader ignores the flag. */
 #define APP_FLAG_BIG_SLOT    0x2000u
+/* The app recognises a resident one-shot job before entering its UI and can be
+ * called through APP_RunSilentService(). Unknown flags are ignored by older
+ * firmware, so the same app remains usable there as an ordinary overlay. */
+#define APP_FLAG_SILENT_SERVICE 0x4000u
 #define APP_VERSION_LEN   16
 
 /* Shortcut IDs: the value of the header's shortcut field, one per app (the
@@ -248,6 +257,10 @@ uint8_t APP_ValidateSlot(uint8_t slot, app_header_t *out_header);
  * APP_CHAIN_ABORTED means a runaway-chain guard stopped the sequence.  The
  * internal flash is never touched while an overlay is executing. */
 uint8_t APP_LaunchOverlay(uint8_t slot);
+/* Run one APP_FLAG_SILENT_SERVICE app without UI, backlight, resume journal or
+ * hand-off chaining. The app obtains its job from its resident service API and
+ * must return after that single job. */
+uint8_t APP_RunSilentService(uint8_t slot);
 
 /* Once at power-on: read the resume journal (security register 1) and, when
  * the radio was switched off inside an app, commit the config that app last
@@ -279,6 +292,9 @@ uint8_t APP_LaunchOverlayShortcut(uint8_t shortcut);
 
 /* Cached availability of apps exposed as resident quick actions. */
 bool    APP_OverlayShortcutInstalled(uint8_t shortcut);  /* an app holds this shortcut ID */
+
+/* Same sanitised boot-message callsign exposed to overlay apps. */
+void APP_BootCallsign(char *buf, uint8_t len);
 
 /* Host-tool slot management (external flash only, never brick-critical).
  * Erase normally preserves the tagged local configuration and logical order

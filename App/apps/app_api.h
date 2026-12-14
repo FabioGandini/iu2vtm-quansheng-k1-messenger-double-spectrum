@@ -67,7 +67,8 @@
  *      written while the app runs (the sector cache is not used); aprs_ctl:
  *      the resident APRS RX demodulator and its log of the frames received,
  *      in the background or while the app runs (APRS RX); sys_debug: the RAM
- *      layout, and the stack depth of the last apps in a debug build */
+ *      layout, and the stack depth of the last apps in a debug build. The
+ *      APRS service also offers one-shot beacon/ACK jobs to a silent provider. */
 #define APP_ABI_MAJOR  1u
 #define APP_API_LEVEL  5u
 
@@ -95,7 +96,7 @@
 /* API level of the record log (rec_log). An app that keeps working without
  * it checks api_level at run time and keeps its own minimum. */
 #define APP_API_LOG    5u
-/* API level of the resident APRS RX service (aprs_ctl). */
+/* API level of the resident APRS service (aprs_ctl). */
 #define APP_API_APRS   5u
 
 /* KEY codes mirrored from driver/keyboard.h (enum KEY_Code_e). Kept in sync by
@@ -287,12 +288,25 @@ typedef struct {
 /* Resident APRS RX operations (API level 5, aprs_ctl below). */
 enum {
     APP_APRS_POLL  = 0, /* runs the demodulator, starting RX first if needed;
+                           arg is an APP_APRS_POLL_* flag set;
                            returns the frames logged since power-on            */
     APP_APRS_BUSY  = 1, /* 1 while a slicer is inside a preamble or a frame    */
     APP_APRS_COUNT = 2, /* frames held in the log                             */
     APP_APRS_READ  = 3, /* arg: 0 = newest .. count - 1; out: app_aprs_frame_t */
     APP_APRS_CLEAR = 4, /* erases the log (two sector erases)                 */
+    /* APRS silent worker. JOB returns sizeof(app_aprs_tx_job_t) only
+     * during a resident-requested one-shot launch, otherwise APP_APRS_ERROR.
+     * GUARD is rechecked immediately before keying. DONE arg is 1 on-air, 0
+     * refused/invalid; the resident retains or completes the pending request. */
+    APP_APRS_TX_JOB   = 5,
+    APP_APRS_TX_GUARD = 6,
+    APP_APRS_TX_DONE  = 7,
+    /* Stop the app-started resident decoder before a direct app TX.  POLL
+     * with RESET_RX starts it cleanly again after the radio settles. */
+    APP_APRS_RX_STOP  = 8,
 };
+#define APP_APRS_POLL_RESET_RX       0x01u
+#define APP_APRS_POLL_PRESERVE_UNREAD 0x02u
 #define APP_APRS_ERROR      (-1)
 #define APP_APRS_FRAME_MAX  330u   /* 10 addresses + control + PID + 256 info + FCS */
 
@@ -304,6 +318,19 @@ typedef struct {
 } app_aprs_frame_t;
 _Static_assert(sizeof(app_aprs_frame_t) == 334u,
                "app APRS frame layout must stay stable");
+
+enum {
+    APP_APRS_TX_JOB_BEACON = 1,
+    APP_APRS_TX_JOB_ACK    = 2,
+};
+typedef struct {
+    uint8_t kind;          /* APP_APRS_TX_JOB_*                                */
+    uint8_t id_len;        /* ACK only: 1..5                                   */
+    uint8_t source[7];     /* ACK only: encoded AX.25 source address           */
+    uint8_t id[5];         /* ACK only: message id, without '{'                */
+} app_aprs_tx_job_t;
+_Static_assert(sizeof(app_aprs_tx_job_t) == 14u,
+               "silent APRS job layout changed");
 
 /* RAM layout and stack probe (API level 5, sys_debug below).
  *
@@ -800,7 +827,9 @@ typedef struct app_api {
      * BUSY tells when a frame may be on its way, to keep slow work (the key
      * scan, a redraw) out of it as long as possible. READ walks the log to
      * the frame (a few ms at worst). After the app, RX goes on in the
-     * background if AprsRx is on, and stops otherwise. A build without
+     * background if AprsRx is on, and stops otherwise. RX_STOP lets an app
+     * suspend the decoder and its 9.6 kHz interrupt immediately before its
+     * own transmitter; POLL with RESET_RX restarts it. A build without
      * resident APRS leaves the slot NULL. */
     int32_t  (*aprs_ctl)(uint8_t op, uint32_t arg, void *out);
 

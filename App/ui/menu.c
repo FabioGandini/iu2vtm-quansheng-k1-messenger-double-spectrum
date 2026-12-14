@@ -648,6 +648,9 @@ static const uint8_t CatRadio[]   = {
     MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR,
 #ifdef ENABLE_FEAT_F4HWN_APRS
     MENU_APRS,
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    MENU_APRS_ACK, MENU_APRS_BCN,
+#endif
 #endif
 };
 static const uint8_t CatDtmf[]    = { MENU_UPCODE, MENU_DWCODE, MENU_D_ST, MENU_D_PRE, MENU_D_LIVE_DEC };
@@ -1856,6 +1859,10 @@ void UI_DisplayMenu(void)
 
 #ifdef ENABLE_FEAT_F4HWN_APRS
         case MENU_APRS:
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+        case MENU_APRS_ACK:
+        case MENU_APRS_BCN:
+#endif
             FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, gSubMenuSelection);
             break;
 #endif

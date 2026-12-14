@@ -392,10 +392,11 @@ void SETTINGS_K10SaveKeypadMap(void);
 #define K10_BATCAL_ADDR       0x00A18Bu
 #define K10_BATCAL_MAGIC      0xBCu
 
-// Background APRS RX at power-on (app/aprs.c): on/off and a format marker at
-// 0xA18E..0xA18F. Off when the marker is missing: listening keeps the radio
-// out of power save. "Reset All" erases it with the sector.
+// Resident APRS options (app/aprs.c): packed flags and a format marker at
+// 0xA18E..0xA18F. All are off when the marker is missing. "Reset All" erases
+// them with the sector. 0xA7 was the legacy AprsRx-only record.
 #define K10_APRS_ADDR         0x00A18Eu
-#define K10_APRS_MAGIC        0xA7u
+#define K10_APRS_MAGIC_LEGACY 0xA7u
+#define K10_APRS_MAGIC        0xA8u
 
 #endif

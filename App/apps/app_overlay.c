@@ -54,6 +54,7 @@
 #endif
 #ifdef ENABLE_FEAT_F4HWN_APRS
 #include "app/aprs.h"
+#include "apps/aprs_profile.h"
 #endif
 #include "ui/helper.h"
 #include "ui/main.h"
@@ -160,6 +161,8 @@ static struct {
     bool cfg_proxy;
     bool allow_screen_saver;
     bool screen_saver_wake;
+    bool app_running;      /* overlay workspace currently executes app code */
+    bool silent_service;   /* one-shot worker: no UI/backlight/resume journal */
 #ifdef ENABLE_FMRADIO
     bool fm_dirty;
 #endif
@@ -842,9 +845,6 @@ static int32_t app_radio_ctl(uint8_t op, uint32_t arg, void *out)
  * Updating an app erases its slot: the tagged config is kept across that erase and
  * handed back to the app of that name only, so an update keeps the app's settings
  * while another app installed in the slot starts from its own defaults. */
-#define APP_CFG_OFFSET  0x40u    /* config area within the header sector */
-#define APP_CFG_OWNER   0x50u    /* name of the app the config belongs to */
-
 static void app_cfg_load(uint8_t *buf, uint8_t len)
 {
     if (app_state.cfg_proxy) {
@@ -864,11 +864,11 @@ static void app_cfg_load(uint8_t *buf, uint8_t len)
     const uint32_t base = APP_SLOT_BASE(app_state.run_slot);
     char name[APP_NAME_LEN], owner[APP_NAME_LEN];
     PY25Q16_ReadBuffer(base + offsetof(app_header_t, name), name, sizeof(name));
-    PY25Q16_ReadBuffer(base + APP_CFG_OWNER, owner, sizeof(owner));
+    PY25Q16_ReadBuffer(base + APP_CONFIG_OWNER_OFFSET, owner, sizeof(owner));
     /* This app's config, or an untagged one saved before the tag existed.
      * Another app's reads as erased flash, i.e. the app's defaults. */
     if ((uint8_t)owner[0] == 0xFFu || !memcmp(owner, name, sizeof(name)))
-        PY25Q16_ReadBuffer(base + APP_CFG_OFFSET, buf, len);
+        PY25Q16_ReadBuffer(base + APP_CONFIG_OFFSET, buf, len);
     else
         memset(buf, 0xFF, len);
 }
@@ -893,8 +893,8 @@ static void app_cfg_save(const uint8_t *buf, uint8_t len)
     app_journal_config();
 }
 
-_Static_assert(APP_CFG_OFFSET + APP_CONFIG_LOCAL_MAX <= APP_CFG_OWNER &&
-               APP_CFG_OWNER + APP_NAME_LEN <= APP_ORDER_OFFSET &&
+_Static_assert(APP_CONFIG_OFFSET + APP_CONFIG_LOCAL_MAX <= APP_CONFIG_OWNER_OFFSET &&
+               APP_CONFIG_OWNER_OFFSET + APP_NAME_LEN <= APP_ORDER_OFFSET &&
                APP_ORDER_OFFSET + 1u <= APP_ASSET_OFFSET,
                "config, owner, logical order and assets overlap");
 
@@ -1276,7 +1276,12 @@ static uint8_t app_tx_state(void)
 }
 static void     app_tx_tone(uint16_t hz) { BK4819_TransmitTone(false, hz); }
 static void     app_tx_mute(bool on)     { if (on) BK4819_EnterTxMute(); else BK4819_ExitTxMute(); }
-static void     app_tx_end(void)         { BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE, false); RADIO_SetupRegisters(true); }
+static void     app_tx_end(void)
+{
+    BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE, false);
+    /* Restores RX and selects FUNCTION_FOREGROUND itself. */
+    RADIO_SetupRegisters(true);
+}
 static void     app_tx_carrier(bool on)  { BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE, on); }
 static uint32_t app_tx_freq(void)        { return gTxVfo->pTX->Frequency; }
 /* API level 4: the PA setting of the app's transmissions; the VFO keeps its
@@ -1321,7 +1326,7 @@ static bool app_gps_position(app_gps_position_t *out)
     return false;
 }
 
-static void app_boot_callsign(char *buf, uint8_t len)
+void APP_BootCallsign(char *buf, uint8_t len)
 {
     char raw[12]; uint8_t n = 0;
     PY25Q16_ReadBuffer(SETTINGS_BOOT_MESSAGE_LINE1_ADDR, raw, sizeof(raw));
@@ -1414,6 +1419,11 @@ static uint8_t app_read_validated_header(uint8_t slot, app_header_t *h)
  * about APRS or any other editor/target pair. */
 static void app_config_proxy_resolve(void)
 {
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    _Static_assert(APP_CONFIG_PROXY_MAX >= APRS_STORE_LEN &&
+                   sizeof(app_config_proxy_t) == APRS_STORE_ASSET_OFFSET,
+                   "APRS self-owned store exceeds the generic proxy contract");
+#endif
     app_state.cfg_proxy        = false;
     app_state.cfg_target_slot  = 0xFFu;
     app_state.cfg_proxy_len    = 0u;
@@ -1438,8 +1448,7 @@ static void app_config_proxy_resolve(void)
 
     for (uint8_t slot = 0; slot < APP_SLOT_COUNT; slot++) {
         app_header_t target;
-        if (slot == app_state.run_slot ||
-            app_read_validated_header(slot, &target) != APP_OK ||
+        if (app_read_validated_header(slot, &target) != APP_OK ||
             memcmp(target.name, proxy.target_name, APP_NAME_LEN) != 0 ||
             proxy.target_offset > target.asset_size ||
             proxy.target_len > target.asset_size - proxy.target_offset)
@@ -2049,7 +2058,7 @@ static const app_api_t app_api = {
     .tx_end           = app_tx_end,
     .tx_carrier       = app_tx_carrier,
     .tx_freq          = app_tx_freq,
-    .boot_callsign    = app_boot_callsign,
+    .boot_callsign    = APP_BootCallsign,
     .print_string     = UI_PrintString,
 #ifdef ENABLE_FMRADIO
     .fm_enter         = app_fm_enter,
@@ -2170,9 +2179,9 @@ static void app_cfg_commit(uint8_t slot, const char *name)
         }
     } else if (!app_state.cfg_proxy) {
         const uint32_t base = APP_SLOT_BASE(slot);
-        PY25Q16_WriteBuffer(base + APP_CFG_OFFSET,
+        PY25Q16_WriteBuffer(base + APP_CONFIG_OFFSET,
                            app_state.cfg_buf, app_state.cfg_len, false);
-        PY25Q16_WriteBuffer(base + APP_CFG_OWNER, name, APP_NAME_LEN, false);
+        PY25Q16_WriteBuffer(base + APP_CONFIG_OWNER_OFFSET, name, APP_NAME_LEN, false);
     }
     PY25Q16_InvalidateCache();
 }
@@ -2212,6 +2221,8 @@ static uint8_t app_launch(uint8_t slot)
     uint8_t rc = app_read_validated_header(slot, &h);
     if (rc != APP_OK)
         return rc;
+    if (app_state.silent_service && !(h.flags & APP_FLAG_SILENT_SERVICE))
+        return APP_ERR_CAP;
 
     /* The app's absolute data references only resolve if it runs at the exact
      * VMA it was linked for. The overlay VMA varies with the firmware's RAM
@@ -2287,21 +2298,26 @@ static uint8_t app_launch(uint8_t slot)
     /* Log the launch, after making room for the run if little is left; a
      * hand-off launch with its sender and message, for a resume. */
     app_state.journal_pending = false;
-    const uint8_t sent = app_state.handoff_unread ? (uint8_t)(1u + app_state.handoff_len) : 0u;
-    app_journal_write(slot, &app_state.handoff_from, sent,
-                      APP_JOURNAL_RESERVE, sent != 0u);
+    if (!app_state.silent_service) {
+        const uint8_t sent = app_state.handoff_unread ?
+                             (uint8_t)(1u + app_state.handoff_len) : 0u;
+        app_journal_write(slot, &app_state.handoff_from, sent,
+                          APP_JOURNAL_RESERVE, sent != 0u);
 
-    app_state.allow_screen_saver = (h.flags & APP_FLAG_SCREEN_SAVER) != 0;
-    app_state.screen_saver_wake = false;
-    APP_ModalScreenSaverExit();
-    BACKLIGHT_TurnOn();
+        app_state.allow_screen_saver = (h.flags & APP_FLAG_SCREEN_SAVER) != 0;
+        app_state.screen_saver_wake = false;
+        APP_ModalScreenSaverExit();
+        BACKLIGHT_TurnOn();
+    }
 
 #ifdef ENABLE_FEAT_F4HWN_K5VIEWER
     /* The caller enters from a debounced key event, so the resident key state
      * still contains that trigger while the modal app is running. Clear it so
      * K5Viewer is allowed to mirror overlay frames immediately. */
-    gKeyReading0 = KEY_INVALID;
-    gKeyReading1 = KEY_INVALID;
+    if (!app_state.silent_service) {
+        gKeyReading0 = KEY_INVALID;
+        gKeyReading1 = KEY_INVALID;
+    }
 #endif
 
     /* Pin RX to the user-selected VFO before the app runs. Under dual watch
@@ -2334,7 +2350,9 @@ static uint8_t app_launch(uint8_t slot)
     const uint8_t probe_rx = gAprsRxStarts;
 #endif
 #endif
+    app_state.app_running = true;
     entry(&app_api);
+    app_state.app_running = false;
 #ifdef ENABLE_STACK_PROBE
     /* Read first, before the launcher's own calls write below this frame. */
 #ifdef ENABLE_FEAT_F4HWN_APRS
@@ -2350,17 +2368,22 @@ static uint8_t app_launch(uint8_t slot)
     GPS_SetSky(false);   /* back to GGA + RMC if Sky View left GSA/GSV on */
 #endif
 #ifdef ENABLE_FEAT_F4HWN_APRS
-    APRS_Resume();
+    /* Only the visible APRS app restarts the resident cadence. A silent
+     * worker must preserve the deadline it is currently servicing, and an
+     * unrelated app must not postpone beacons merely because it was opened. */
+    APRS_Resume(!app_state.silent_service &&
+                app_name_is(h.name, APRS_APP_NAME));
 #endif
 #ifdef APP_SERIAL
     app_serial_release();
 #endif
 
     /* First thing after the app: nothing has drawn over its last screen yet. */
-    if (h.flags & APP_FLAG_SAVE_SCREEN)
+    if (!app_state.silent_service && (h.flags & APP_FLAG_SAVE_SCREEN))
         app_screen_save(APP_SLOT_BASE(slot), h.asset_size, ws);
 
-    APP_ModalScreenSaverExit();
+    if (!app_state.silent_service)
+        APP_ModalScreenSaverExit();
     app_state.allow_screen_saver = false;
     app_state.screen_saver_wake = false;
 
@@ -2390,7 +2413,8 @@ static uint8_t app_launch(uint8_t slot)
     }
 #endif
     /* Everything is committed: nothing left to resume. */
-    app_journal_write(APP_JOURNAL_IDLE, app_state.cfg_buf, 0u, 0u, false);
+    if (!app_state.silent_service)
+        app_journal_write(APP_JOURNAL_IDLE, app_state.cfg_buf, 0u, 0u, false);
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     RXTX_LOG_Resume();
 #endif
@@ -2443,6 +2467,29 @@ uint8_t APP_LaunchOverlay(uint8_t slot)
             return APP_CHAIN_ABORTED;
         app_state.handoff_unread = true;   /* until read, or the target's own handoff() */
     }
+}
+
+/* A resident service owns the foreground before and after this call. Load one
+ * explicitly compatible app, let it take its job through its resident API and
+ * return after that single job. No hand-off, key-release wait, UI wake or
+ * resume journal is part of this path. */
+uint8_t APP_RunSilentService(uint8_t slot)
+{
+    /* A nested launch would overwrite the 4 KiB workspace from which the
+     * foreground app is currently executing. The resident scheduler normally
+     * prevents it; keep the loader safe if a future app calls it indirectly. */
+    if (app_state.silent_service || app_state.app_running)
+        return APP_ERR_CAP;
+    const uint8_t saved_next = app_state.handoff_next;
+    const bool saved_unread = app_state.handoff_unread;
+    app_state.handoff_next = 0u;
+    app_state.handoff_unread = false;
+    app_state.silent_service = true;
+    const uint8_t rc = app_launch(slot);
+    app_state.silent_service = false;
+    app_state.handoff_next = saved_next;
+    app_state.handoff_unread = saved_unread;
+    return rc;
 }
 
 uint8_t APP_ResumeOverlay(void)
@@ -2560,23 +2607,23 @@ uint8_t APP_SlotErase(uint8_t slot, bool preserve_config)
      * installed app's name), so that the same app finds its settings again.
      * The logical order is kept as well. An untagged config no valid app
      * claims is dropped: any app would read it as its own (app_cfg_load). */
-    uint8_t keep[APP_ORDER_OFFSET + 1u - APP_CFG_OFFSET];
-    uint8_t *const owner = keep + (APP_CFG_OWNER - APP_CFG_OFFSET);
+    uint8_t keep[APP_ORDER_OFFSET + 1u - APP_CONFIG_OFFSET];
+    uint8_t *const owner = keep + (APP_CONFIG_OWNER_OFFSET - APP_CONFIG_OFFSET);
     app_header_t h;
     if (preserve_config) {
-        PY25Q16_ReadBuffer(base + APP_CFG_OFFSET, keep, sizeof(keep));
+        PY25Q16_ReadBuffer(base + APP_CONFIG_OFFSET, keep, sizeof(keep));
         if (*owner == 0xFFu) {
             if (app_read_validated_header(slot, &h) == APP_OK)
                 memcpy(owner, h.name, APP_NAME_LEN);
             else
-                memset(keep, 0xFF, APP_CFG_OWNER - APP_CFG_OFFSET);
+                memset(keep, 0xFF, APP_CONFIG_OWNER_OFFSET - APP_CONFIG_OFFSET);
         }
     }
     for (uint32_t off = 0; off < APP_SLOT_SIZE(slot); off += APP_SECTOR_SIZE)
         PY25Q16_SectorErase(base + off);
     PY25Q16_InvalidateCache();
     if (preserve_config) {
-        PY25Q16_WriteBuffer(base + APP_CFG_OFFSET, keep, sizeof(keep), false);
+        PY25Q16_WriteBuffer(base + APP_CONFIG_OFFSET, keep, sizeof(keep), false);
         PY25Q16_InvalidateCache();
     }
     APP_NotifySlotChanged();
