@@ -73,10 +73,13 @@ static const uint8_t big_tx_icons[24]={
     0x14,0x36,0x77,0x36,0x14
 };
 static const uint8_t big_dest[7]={0x82,0xa0,0xb4,0x96,0x6a,0x40,0x60};
-static const uint8_t big_path[21]={
+static const uint8_t big_path[42]={
     0xae,0x92,0x88,0x8a,0x62,0x40,0x62,
     0xae,0x92,0x88,0x8a,0x64,0x40,0x62,
-    0x82,0xa4,0x92,0xa6,0xa6,0x40,0x60
+    0x82,0xa4,0x92,0xa6,0xa6,0x40,0x60,
+    0xae,0x92,0x88,0x8a,0x64,0x40,0x64,
+    0xae,0x92,0x88,0x8a,0x62,0x40,0x62,
+    0xae,0x92,0x88,0x8a,0x64,0x40,0x64
 };
 #else
 #include "../app_api.h"
@@ -109,8 +112,9 @@ static const uint8_t big_path[21]={
 #define CALL_MAX    APRS_CALL_MAX
 #define INFO_LEN    (1u + 8u + 1u + 9u + 1u + APRS_COMMENT_MAX) /* !lat/lon[comment */
 #define PATH_HOPS   2u     /* WIDE entries: 0 = DIRECT                        */
-#define PATH_ARISS  3u     /* "ARISS" alone, stored after the WIDE entries     */
-#define PATH_MAX    PATH_ARISS
+#define PATH_ARISS  APRS_PATH_ARISS
+#define PATH_RURAL  APRS_PATH_WIDE1_1_WIDE2_2
+#define PATH_MAX    APRS_PATH_MAX
 #define FRAME_MAX   (7u + 7u + PATH_HOPS * 7u + 2u + INFO_LEN + 2u)
 
 /* position: 13 digits DDMMhh DDDMMhh, hemispheres bit 0 south, bit 1 west */
@@ -330,7 +334,10 @@ static uint8_t buildHeader(void){
     for(uint8_t i=0;i<6u;i++) f[7+i]=(uint8_t)((i<n?call[i]:' ')<<1);
     f[13]=(uint8_t)(0x60u|(g.ssid<<1)|(g.path?0u:1u));        /* end bit if DIRECT */
     uint8_t hops=g.path, at=0;
-    if(hops==PATH_ARISS){ hops=1u; at=PATH_HOPS*7u; }          /* ISS digipeater alias */
+    if(hops>=PATH_ARISS){
+        at=(uint8_t)((hops-1u)*7u);
+        hops=(uint8_t)(1u+(hops==PATH_RURAL));
+    }
     uint8_t k=(uint8_t)(14u+hops*7u);                          /* the first path WIDEs */
     if(hops){
 #ifdef APRS_BIG_APP

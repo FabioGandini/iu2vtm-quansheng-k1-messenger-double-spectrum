@@ -68,9 +68,11 @@
  *      the resident APRS RX demodulator and its log of the frames received,
  *      in the background or while the app runs (APRS RX); sys_debug: the RAM
  *      layout, and the stack depth of the last apps in a debug build. The
- *      APRS service also offers one-shot beacon/ACK jobs to a silent provider. */
+ *      APRS service also offers one-shot beacon/ACK jobs to a silent provider.
+ *   6  aprs_ctl reports the identifier of an ACK addressed to this station
+ *      when it is the newest received frame. */
 #define APP_ABI_MAJOR  1u
-#define APP_API_LEVEL  5u
+#define APP_API_LEVEL  6u
 
 /* App name length in app_header_t, the name handoff() takes (API level 3). */
 #define APP_NAME_LEN    16
@@ -98,6 +100,8 @@
 #define APP_API_LOG    5u
 /* API level of the resident APRS service (aprs_ctl). */
 #define APP_API_APRS   5u
+/* API level of APP_APRS_ACK_ID. */
+#define APP_API_APRS_ACK 6u
 
 /* KEY codes mirrored from driver/keyboard.h (enum KEY_Code_e). Kept in sync by
  * value so the app stays independent of the firmware headers. */
@@ -285,7 +289,7 @@ typedef struct {
     uint8_t     *count;   /* records in the queue                            */
 } app_log_queue_t;
 
-/* Resident APRS RX operations (API level 5, aprs_ctl below). */
+/* Resident APRS RX operations (API levels 5 and 6, aprs_ctl below). */
 enum {
     APP_APRS_POLL  = 0, /* runs the demodulator, starting RX first if needed;
                            arg is an APP_APRS_POLL_* flag set;
@@ -304,6 +308,9 @@ enum {
     /* Stop the app-started resident decoder before a direct app TX.  POLL
      * with RESET_RX starts it cleanly again after the radio settles. */
     APP_APRS_RX_STOP  = 8,
+    /* Identifier 1..99 only when the newest logged frame is an ACK addressed
+     * to this station, 0 otherwise.  arg and out are unused (API level 6). */
+    APP_APRS_ACK_ID   = 9,
 };
 #define APP_APRS_POLL_RESET_RX       0x01u
 #define APP_APRS_POLL_PRESERVE_UNREAD 0x02u
@@ -809,7 +816,7 @@ typedef struct app_api {
      * which were being dropped anyway. CLEAR empties the queue (*count = 0)
      * and erases the log. */
     int32_t  (*rec_log)(uint8_t op, uint32_t arg, void *rec);
-    /* ---- API level 5: resident APRS RX (APP_APRS_* above) ----
+    /* ---- API level 5/6: resident APRS RX (APP_APRS_* above) ----
      * The firmware decodes APRS itself (app/aprs.c) and keeps every frame in
      * its APRS log, two sectors of the external flash: in the background when
      * the AprsRx setting is on, and while an app polls it. The loader stops
@@ -829,8 +836,10 @@ typedef struct app_api {
      * the frame (a few ms at worst). After the app, RX goes on in the
      * background if AprsRx is on, and stops otherwise. RX_STOP lets an app
      * suspend the decoder and its 9.6 kHz interrupt immediately before its
-     * own transmitter; POLL with RESET_RX restarts it. A build without
-     * resident APRS leaves the slot NULL. */
+     * own transmitter; POLL with RESET_RX restarts it. At level 6, ACK_ID
+     * exposes the already-decoded ID of a direct ACK without making an app
+     * read and parse the same frame again. A build without resident APRS
+     * leaves the slot NULL. */
     int32_t  (*aprs_ctl)(uint8_t op, uint32_t arg, void *out);
 
     /* ---- API level 5: RAM layout and stack probe (app_debug_t above) ----

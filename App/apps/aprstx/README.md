@@ -20,9 +20,9 @@ which is also the test receiver.
 |---|---|
 | Source | optional profile callsign (1-6 uppercase letters/digits) + `SSID` = 7 (0-15, 0 = none), editable in APRS Edit; an empty profile callsign uses API `boot_callsign` |
 | `DEST` | `APZK5` (APZ = experimental software) |
-| `PATH` | `1` = `WIDE1-1`, an index in `PATHS`: `DIRECT` (no digipeater), `WIDE1-1`, `WIDE1-1,WIDE2-1`, `ARISS`; editable in APRS Edit |
+| `PATH` | `1` = `WIDE1-1`, an index in `PATHS`: `DIRECT`, `WIDE1-1`, `WIDE1-1,WIDE2-1`, `ARISS`, `WIDE2-2`, `WIDE1-1,WIDE2-2`; editable in APRS Edit |
 | `LAT`, `LON` | `4850.90N`, `00216.25E`: default position, editable in APRS Edit |
-| `SYMBOL` | `/[` (person): one of 48 symbols, editable in APRS Edit |
+| `SYMBOL` | `/[` (person): one of 49 symbols, editable in APRS Edit |
 | `COMMENT` | `Portable, UV-K5/K1 F4HWN firmware (github.com/armel)` by default; up to 89 characters, editable with the companion APRS Edit app |
 
 Frame sent: `F4HWN-7>APZK5,WIDE1-1:!4850.90N/00216.25E[Portable, UV-K5/K1 F4HWN firmware (github.com/armel)` (97 bytes,
@@ -69,10 +69,12 @@ was set counts down again from there: hold `EXIT` while switching on to start on
 the main screen instead.
 
 Paths: `DIRECT` (heard only by the stations and iGates in range), `WIDE1-1` (one
-repeat by a nearby digipeater), `WIDE1-1,2-1` (`WIDE1-1,WIDE2-1`: the usual
-mobile / portable path, two repeats), `ARISS` (the ISS digipeater RS0ISS, which
-ignores the WIDE aliases: set the VFO to 145.825 MHz for a pass; Doppler is about
-±3.5 kHz on 2 m and the digipeater is not always active).
+repeat by a nearby fill-in digipeater), `WIDE1-1,WIDE2-1` (the usual portable
+path through a fill-in plus one wide-area repeat), `ARISS` (the ISS digipeater
+RS0ISS: set the VFO to 145.825 MHz for a pass), `WIDE2-2` (two wide-area
+repeats) and `WIDE1-1,WIDE2-2` (up to three repeats, for deliberately sparse
+rural networks). Doppler through the ISS is about ±3.5 kHz on 2 m and its
+digipeater is not always active.
 
 APRS TX keeps only its operational settings in ordinary app config: level,
 twist, display view and beacon interval (5 bytes, magic `0xAA`). It migrates the

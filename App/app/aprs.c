@@ -199,6 +199,7 @@ static uint16_t s_rx;                  /* frames logged since power-on */
 static uint16_t s_seen;                /* s_rx at APRS RX's last poll: the frames
                                           after it are unread (status bar) */
 static uint16_t s_message_rx;           /* sequence of the newest direct message */
+static uint8_t  s_message_ack;          /* its ackNN ID, or 0 for the newest frame */
 static bool     s_message_unread;       /* it has not been opened in APRS RX */
 #endif
 static uint16_t s_last_n, s_last_fcs;
@@ -418,6 +419,7 @@ static void accept(const sl_t *m)
     if (!(s_rx && n == s_last_n && fcs == s_last_fcs && t - s_last_ms < DUP_MS)) {
         log_append(m->buf, n, BK4819_GetRSSI_dBm());   /* while the carrier is still up */
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+        s_message_ack = 0u;             /* rx_message sets it for a direct ACK */
         rx_message(m->buf, n, fcs);          /* direct-message alert + optional ACK */
 #endif
         s_last_n   = n;
@@ -1053,6 +1055,15 @@ static void rx_message(const uint8_t *buf, uint16_t n, uint16_t fcs)
     if (!tx_own_addressee(own) || memcmp(buf + info + 1u, own, sizeof(own)) != 0)
         return;
 
+    /* The paged Messages leaf needs only this result, not a second copy and
+     * parser for the complete flash-log frame. Keep 0 for malformed IDs. */
+    if (info + 16u <= end && buf[info + 11u] == 'a' &&
+        buf[info + 12u] == 'c' && buf[info + 13u] == 'k') {
+        const uint8_t tens = (uint8_t)(buf[info + 14u] - '0');
+        const uint8_t units = (uint8_t)(buf[info + 15u] - '0');
+        if (tens < 10u && units < 10u)
+            s_message_ack = (uint8_t)(tens * 10u + units);
+    }
     s_message_rx = (uint16_t)(s_rx + 1u); /* accept() increments s_rx just after us */
     s_message_unread = true;
     BACKLIGHT_TurnOn();
@@ -1146,7 +1157,7 @@ static int32_t log_read(uint32_t back, app_aprs_frame_t *out)
     return (int32_t)n;
 }
 
-/* The aprs_ctl service (API level 5, APP_APRS_* in app_api.h). */
+/* The aprs_ctl service (API levels 5 and 6, APP_APRS_* in app_api.h). */
 int32_t APRS_Ctl(uint8_t op, uint32_t arg, void *out)
 {
     switch (op) {
@@ -1182,6 +1193,7 @@ int32_t APRS_Ctl(uint8_t op, uint32_t arg, void *out)
         PY25Q16_SectorErasePhysical(LOG_BASE + LOG_SECTOR);
         s_log.cur = 0;
         s_log.count = s_log.count_old = 0;
+        s_message_ack = 0u;
         s_message_unread = false;
         return 0;
     case APP_APRS_TX_JOB: {
@@ -1208,6 +1220,8 @@ int32_t APRS_Ctl(uint8_t op, uint32_t arg, void *out)
     case APP_APRS_RX_STOP:
         APRS_RxStop();
         return 0;
+    case APP_APRS_ACK_ID:
+        return s_message_ack;
     default:
         return APP_APRS_ERROR;
     }

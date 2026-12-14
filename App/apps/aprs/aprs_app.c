@@ -60,6 +60,16 @@ void aprs_draw_symbol(uint8_t symbol, uint8_t x, uint8_t page, uint8_t shift)
     }
 }
 
+/* Complete the two low rows of RX's framed overlay badge.  Keeping this tiny
+ * byte loop in the root saves scarce RX-leaf code; the caller has already
+ * copied the top columns and passes its page-5 destination. */
+void aprs_overlay_bottom(const uint8_t *top, uint8_t *bottom)
+{
+    for (uint8_t x = 0u; x < RX_OVERLAY_BADGE_LEN; x++)
+        bottom[x] = (uint8_t)((bottom[x] & 0xF8u) |
+                              ((top[x] | top[x] >> 7) & 3u));
+}
+
 static uint8_t screen_leaf(uint8_t screen)
 {
     return screen == APRS_SCREEN_EDIT ? APRS_LEAF_EDIT : screen;
@@ -115,11 +125,11 @@ static bool send_frame(uint8_t held)
 static bool send_message(uint8_t held)
 {
     if (aprs_ops.leave) aprs_ops.leave();
+    aprs.tx_result = APRS_TX_RESULT_FAILED;
     if (!build_frame(APRS_BUILD_MESSAGE)) {
-        aprs.tx_result = 2u;
         return open_screen(APRS_SCREEN_MSG, held, true);
     }
-    aprs.tx_result = aprs_modem_send() ? 1u : 2u;
+    aprs.tx_result = aprs_modem_send() ? APRS_TX_RESULT_SENT : APRS_TX_RESULT_FAILED;
     return open_screen(APRS_SCREEN_MSG, held, true);
 }
 

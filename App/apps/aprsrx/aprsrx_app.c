@@ -163,7 +163,8 @@ static void tiny(uint8_t y,char *end){ *end='\0'; g.A->print_tiny(str,0,y,false,
 #define SYM_X 108u
 /* The exact (table, code) pair first: E0 and YY have their own bitmap. An
  * overlay (table 0-9 or A-Z) without one then shows the alternate-table symbol
- * it is drawn over; the overlay character itself is in the body text. */
+ * it is drawn over. The RX leaf adds its framed 3x5 qualifier in the corner;
+ * exact pairs keep their dedicated bitmap without a badge. */
 static void drawSymbol(void){
     const app_api_t *A=g.A;
 #ifdef APRS_BIG_APP
@@ -179,6 +180,17 @@ static void drawSymbol(void){
         t='\\';
     }
     aprs_draw_symbol(index,SYM_X,4u,1u);
+    if(t!=g.symTable){
+        /* Asset supplies page 4 of the 7x9 frame. Derive its two low page-5
+         * bits while clearing the bottom/right gutter and preserving the base
+         * symbol below it; the firmware's asset-backed 3x5 service draws the
+         * qualifier in the cleared centre. */
+        uint8_t *top=A->fb[4u]+SYM_X,*bottom=A->fb[5u]+SYM_X;
+        A->asset_read(RX_OVERLAY_BADGE,top,RX_OVERLAY_BADGE_LEN);
+        aprs_overlay_bottom(top,bottom);
+        str[0]=(char)g.symTable; str[1]='\0';
+        A->print_tiny(str,SYM_X+2u,35u,false,true);
+    }
 #else
     uint8_t hit[3];
     uint8_t t=g.symTable;

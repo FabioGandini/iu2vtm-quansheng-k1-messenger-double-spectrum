@@ -54,11 +54,13 @@ updated profile.
   These fields are the persistent fallback used when neither the onboard
   UV-K10 Pro GNSS nor K5Viewer supplies a recent live fix; they are never
   overwritten automatically by GPS reception.
-- `PATH`: `UP`/`DOWN` selects `DIRECT`, `WIDE1-1`, `WIDE1-1,WIDE2-1` or
-  `ARISS` (the ISS digipeater, 145.825 MHz). APRS Edit 1.2 and APRS TX 1.7 share
+- `PATH`: `UP`/`DOWN` selects `DIRECT`, `WIDE1-1`, `WIDE1-1,WIDE2-1`,
+  `ARISS` (the ISS digipeater, 145.825 MHz), `WIDE2-2` or
+  `WIDE1-1,WIDE2-2`. The last path permits up to three terrestrial repeats and
+  is intended for deliberately sparse rural networks. APRS Edit and APRS TX share
   the `APC7` profile marker: paired with an older APRS TX it shows
   `TX/FW MISMATCH` / `UPDATE REQUIRED` instead of saving a path it would reject.
-- `SYMBOL`: `UP`/`DOWN` cycles through the 48 APRS table/code pairs with their
+- `SYMBOL`: `UP`/`DOWN` cycles through the 49 APRS table/code pairs with their
   20 × 20 pixel preview and table position; a number key jumps to symbol
   1, 6, 11 ... 46.
 - `COMMENT`: 64-character T9 editor in the normal font, six rows of 11

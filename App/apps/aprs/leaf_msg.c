@@ -5,18 +5,22 @@
 
 #define SETTLE_TICKS   80u
 #define BUSY_MAX       60u
+#define ACK_WAIT_MS    30000u
+#define SEND_ATTEMPTS  3u
 #define DEST_MAX       9u
 #define TEXT_MAX_LEN   67u
 #define ROW_CHARS      18u
 
 enum { FIELD_DEST = 0u, FIELD_TEXT };
-enum { MSG_IDLE = 0u, MSG_SENT, MSG_ACK, MSG_FAILED, MSG_BAD_DEST, MSG_EMPTY };
+enum { MSG_IDLE = 0u, MSG_SENT, MSG_ACK, MSG_NO_ACK, MSG_FAILED,
+       MSG_NO_CALL, MSG_BAD_DEST, MSG_EMPTY };
 
 typedef struct __attribute__((may_alias)) {
     const app_api_t *A;
     uint8_t previous, field, mode, busy_for;
     uint8_t pending_key, pending_pos, cycle, status;
     uint16_t pending_ticks;
+    uint32_t retry_due;
     bool pending, running, redraw, request_send;
     int32_t rx;
 } msg_state_t;
@@ -110,26 +114,15 @@ static bool destination_ok(void)
 
 static bool newest_is_ack(void)
 {
-    app_aprs_frame_t *frame = &aprs.w->page.rx.frame;
-    if (m.A->aprs_ctl(APP_APRS_READ, 0u, frame) < 0 || frame->len < 20u)
-        return false;
-    const uint8_t *f = frame->buf;
-    const unsigned end = frame->len - 2u;
-    unsigned e = 13u;
-    while (e < end && !(f[e] & 1u)) e += 7u;
-    const unsigned i = e + 3u;
-    const uint8_t id = aprs.w->message.last_id;
-    if (!id || i + 16u > end || f[i] != ':' || f[i + 10u] != ':' ||
-        f[i + 11u] != 'a' || f[i + 12u] != 'c' || f[i + 13u] != 'k')
-        return false;
+    return m.A->aprs_ctl(APP_APRS_ACK_ID, 0u, NULL) == aprs.w->message.id;
+}
 
-    for (uint8_t x = 0u; x < sizeof aprs.w->message.own; x++)
-        if (f[i + 1u + x] != (uint8_t)aprs.w->message.own[x]) return false;
-
-    uint8_t units = id, tens = 0u;
-    while (units >= 10u) { units = (uint8_t)(units - 10u); tens++; }
-    return f[i + 14u] == (uint8_t)('0' + tens) &&
-           f[i + 15u] == (uint8_t)('0' + units);
+/* End one acknowledged, exhausted or user-cancelled retry sequence. */
+static void finish_pending(void)
+{
+    aprs_message_draft_t *draft = &aprs.w->message;
+    draft->attempts = 0u;
+    if (++draft->id > 99u) draft->id = 1u;
 }
 
 static void draw(void)
@@ -174,17 +167,14 @@ static void draw(void)
                      (int16_t)(col * 7u + 5u), y, true);
     }
 
-    const char *bottom = m.status == MSG_SENT ? ui + MSG_T_WAIT :
-                         m.status == MSG_ACK ? ui + MSG_T_ACK :
-                         m.status == MSG_FAILED ? ui + MSG_T_FAILED :
-                         m.status == MSG_BAD_DEST ? ui + MSG_T_BAD_DEST :
-                         m.status == MSG_EMPTY ? ui + MSG_T_EMPTY :
-                         m.field == FIELD_DEST ? ui + MSG_T_DEST_HINT :
-                                                 ui + MSG_T_TEXT_HINT;
-    uint8_t bottom_len = 0u;
-    while (bottom[bottom_len]) bottom_len++;
+    /* States 1..7 map to slots 0..6; idle uses the two field-hint slots. */
+    const uint8_t bottom_index = m.status ? (uint8_t)(m.status - 1u) :
+                                            (uint8_t)(MSG_EMPTY + m.field);
+    const uint8_t *bottom_info = (const uint8_t *)ui + MSG_T_BOTTOM +
+                                 bottom_index * 2u;
+    const char *bottom = ui + bottom_info[0];
     A->print_inverse(bottom, 2u, 6u, false, true,
-                     (uint8_t)(2u + bottom_len * 4u));
+                     (uint8_t)(2u + bottom_info[1] * 4u));
     A->asset_read((uint16_t)(EDIT_UI + EDIT_T_MODE_UP + m.mode * 4u),
                   row, 4u);
     A->print_inverse(row, 115u, 6u, false, true, 127u);
@@ -194,6 +184,7 @@ static void draw(void)
 static void press(uint8_t key)
 {
     if (key == APP_KEY_PTT) return;
+    if (m.status == MSG_SENT) finish_pending();
     m.status = MSG_IDLE;
     if (key == APP_KEY_EXIT) m.running = false;
     else if (key == APP_KEY_K10_VM) {
@@ -218,19 +209,22 @@ static void press(uint8_t key)
 
 static void msg_enter(uint8_t held_key, bool resume)
 {
+    aprs_message_draft_t *draft = &aprs.w->message;
     memset(&m, 0, sizeof m);
     m.A = aprs.A;
     m.previous = held_key;
     m.running = true;
     m.request_send = false;
     m.redraw = true;
+    if (!resume && draft->attempts) finish_pending();
     if (resume) {
-        m.status = aprs.tx_result == 1u ? MSG_SENT : MSG_FAILED;
-        if (aprs.tx_result == 1u) {
-            aprs.w->message.last_id = aprs.w->message.id;
-            if (++aprs.w->message.id > 99u) aprs.w->message.id = 1u;
-        }
-        aprs.tx_result = 0u;
+        m.status = aprs.tx_result == APRS_TX_RESULT_SENT ? MSG_SENT :
+                   aprs.tx_result == APRS_TX_RESULT_NO_CALL ? MSG_NO_CALL : MSG_FAILED;
+        if (aprs.tx_result == APRS_TX_RESULT_SENT) {
+            if (draft->attempts < SEND_ATTEMPTS) draft->attempts++;
+            m.retry_due = m.A->ticks_ms() + ACK_WAIT_MS;
+        } else if (draft->attempts) finish_pending();
+        aprs.tx_result = APRS_TX_RESULT_NONE;
         m.field = FIELD_TEXT;
     }
     /* APRS RX explicitly selects the FM discriminator output before sampling
@@ -250,7 +244,8 @@ static uint8_t msg_step(uint8_t key)
     const int32_t rx = m.A->aprs_ctl(APP_APRS_POLL, 0u, NULL);
     if (rx != m.rx) {
         m.rx = rx;
-        if (newest_is_ack()) {
+        if (m.status == MSG_SENT && newest_is_ack()) {
+            finish_pending();
             m.status = MSG_ACK; m.redraw = true; m.A->backlight_on();
         }
     }
@@ -268,6 +263,12 @@ static uint8_t msg_step(uint8_t key)
     m.A->backlight_update();
     if (!m.running) return APRS_ACT_EXIT;
     if (m.request_send) { m.request_send = false; return APRS_ACT_SEND_MSG; }
+    if (m.status == MSG_SENT &&
+        (int32_t)(m.A->ticks_ms() - m.retry_due) >= 0) {
+        if (aprs.w->message.attempts < SEND_ATTEMPTS) return APRS_ACT_SEND_MSG;
+        finish_pending();
+        m.status = MSG_NO_ACK; m.redraw = true; m.A->backlight_on();
+    }
     return APRS_ACT_NONE;
 }
 

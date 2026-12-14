@@ -56,7 +56,9 @@ normal or compact character view.
 
 The screen decodes Mic-E positions and uncompressed APRS positions. It shows,
 when available, the source, destination and path, position, speed and course,
-the 20×20 symbol, frequency and frame RSSI.
+the 20×20 symbol, frequency and frame RSSI. An overlay without a dedicated
+bitmap uses its alternate-table base glyph with a framed 3×5 qualifier in the
+top-left corner; dedicated combinations such as `E0` and `YY` stay unchanged.
 
 | Key | Function |
 |---|---|
@@ -142,12 +144,16 @@ The destination must contain uppercase letters, digits and at most one dash,
 which cannot be the first or last character. Use `123` mode to enter a literal
 digit.
 
-Each transmitted message receives a two-digit identifier from `01` to `99`.
-After a successful transmission, the capsule displays `WAIT ACK`. An `ackNN`
-frame addressed to our callsign and matching the latest identifier changes it
-to `ACK`. Other possible states are `BAD DEST`, `EMPTY` and `NOT SENT`. The
-draft survives screen changes but is not retained after the application
-closes.
+Each message receives a two-digit identifier from `01` to `99`. It is sent up
+to three times with the same identifier, 30 seconds apart, stopping as soon as
+a matching `ackNN` arrives. After the third transmission, another 30 seconds
+without an acknowledgement changes `WAIT ACK` to `NO ACK`. Editing the draft
+or leaving Messages cancels the pending retries and advances the identifier.
+An `ackNN` frame addressed to our callsign and matching the latest identifier
+changes the capsule to `ACK`. Other possible states are `BAD DEST`, `EMPTY`,
+`NO CALL` when neither the profile nor the boot message supplies a valid source
+callsign, and `NOT SENT` for an emission failure. The draft contents survive
+screen changes but are not retained after the application closes.
 
 ## APRS Edit
 
@@ -181,8 +187,8 @@ Each field behaves as follows:
 | `Call` | Optional six-character callsign. Empty means `AUTO` and uses the boot-message callsign. Uppercase multi-tap input; `*` toggles `ABC`/`123`; holding a number key inserts its digit directly |
 | `SSID` | `0`…`9` sets the value directly; `UP`/`DOWN` covers the full 0…15 range |
 | `Lat` / `Lon` | Number keys replace the current digit and advance; `UP`/`DOWN` moves the cursor; `*` toggles N/S or E/W. An invalid coordinate cannot be confirmed |
-| `Path` | `UP`/`DOWN` cycles through `DIRECT`, `WIDE1-1`, `WIDE1-1,WIDE2-1` and `ARISS` |
-| `Symbol` | `UP`/`DOWN` cycles through the 48 symbols; `0`…`9` jumps to positions 1, 6, 11…46 |
+| `Path` | `UP`/`DOWN` cycles through `DIRECT`, `WIDE1-1`, `WIDE1-1,WIDE2-1`, `ARISS`, `WIDE2-2` and `WIDE1-1,WIDE2-2` |
+| `Symbol` | `UP`/`DOWN` cycles through the 49 symbols; `0`…`9` jumps to positions 1, 6, 11…46 |
 | `Comm.` | 64 editable comment characters; `*` cycles through `ABC`, `abc`, `123`; holding a number key inserts its digit directly |
 
 Each confirmed field is saved independently. `EXIT` inside a field restores
@@ -219,9 +225,13 @@ The paged root owns the single event loop. Five leaves are loaded in turn:
 
 One workspace is shared by all screens. The large RX, TX and Edit objects form
 a union on the stack, while leaf-local states share one 48-byte root slot. The
-48 20×20 symbols are stored as exactly 400 bits each and expanded directly
+resident APRS parser exposes the ID of the newest direct ACK, so the Messages
+leaf does not duplicate its AX.25 address and frame parsing. The
+49 20×20 symbols are stored as exactly 400 bits each and expanded directly
 into the framebuffer. Small icons and fixed AX.25 addresses remain in the
-assets so they do not consume paged code space.
+assets so they do not consume paged code space. The generic overlay frame is
+an APRS asset; its character uses the firmware's existing asset-backed 3×5
+print service.
 
 The persistent profile occupies 117 bytes and the TX settings another five
 bytes. GeoNav and APRS Digi can read the profile through the normal

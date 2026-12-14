@@ -9,6 +9,15 @@
 #define APRS_POS_DIGITS           13u
 #define APRS_CALL_MAX             6u
 
+/* Stored path indices are append-only: existing profiles keep their meaning. */
+#define APRS_PATH_DIRECT          0u
+#define APRS_PATH_WIDE1_1         1u
+#define APRS_PATH_WIDE1_1_WIDE2_1 2u
+#define APRS_PATH_ARISS           3u
+#define APRS_PATH_WIDE2_2         4u
+#define APRS_PATH_WIDE1_1_WIDE2_2 5u
+#define APRS_PATH_MAX             5u
+
 /* Five operational bytes stored immediately after the station profile. */
 #define APRS_TX_CFG_MAGIC          0xAAu
 #define APRS_TX_CFG_LEN            5u

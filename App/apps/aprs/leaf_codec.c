@@ -8,14 +8,12 @@
 #define TW_MIN      (-4)
 #define TW_MAX      8
 #define LAT_DIGITS  6u
-#define PATH_ARISS  3u
-
 static bool profile_ok(const uint8_t *p)
 {
     uint32_t magic;
     memcpy(&magic,p,sizeof magic);
     if(magic!=APRS_PROFILE_MAGIC || p[APRS_PROFILE_COMMENT_LEN]>APRS_COMMENT_MAX ||
-       (p[APRS_PROFILE_ROUTE]>>4)>PATH_ARISS || p[APRS_PROFILE_SYMBOL]>=SYM_COUNT ||
+       (p[APRS_PROFILE_ROUTE]>>4)>APRS_PATH_MAX || p[APRS_PROFILE_SYMBOL]>=SYM_COUNT ||
        p[APRS_PROFILE_HEMI]>3u ||
        p[APRS_PROFILE_CALL_LEN]>APRS_CALL_MAX) return false;
     return true;
@@ -32,16 +30,21 @@ static uint8_t header(const uint8_t *p)
         call=fallback;
         while(n<sizeof fallback && fallback[n]) n++;
     }
-    if(!n || n>APRS_CALL_MAX) return 0u;
+    if(!n || n>APRS_CALL_MAX){ aprs.tx_result=APRS_TX_RESULT_NO_CALL; return 0u; }
     for(uint8_t i=0;i<n;i++)
-        if(!((call[i]>='A'&&call[i]<='Z')||(call[i]>='0'&&call[i]<='9'))) return 0u;
+        if(!((call[i]>='A'&&call[i]<='Z')||(call[i]>='0'&&call[i]<='9'))){
+            aprs.tx_result=APRS_TX_RESULT_NO_CALL; return 0u;
+        }
 
     aprs.A->asset_read(AX25_DESTINATION,f,AX25_DESTINATION_LEN);
     for(uint8_t i=0;i<6u;i++) f[7u+i]=(uint8_t)((i<n?call[i]:' ')<<1);
     const uint8_t route=p[APRS_PROFILE_ROUTE], path=(uint8_t)(route>>4);
     f[13]=(uint8_t)(0x60u|((route&15u)<<1)|(path?0u:1u));
     uint8_t hops=path,at=0u;
-    if(hops==PATH_ARISS){ hops=1u; at=14u; }
+    if(hops>=APRS_PATH_ARISS){
+        at=(uint8_t)((hops-1u)*7u);
+        hops=(uint8_t)(1u+(hops==APRS_PATH_WIDE1_1_WIDE2_2));
+    }
     uint8_t k=(uint8_t)(14u+hops*7u);
     if(hops){
         aprs.A->asset_read((uint16_t)(AX25_PATHS+at),f+14u,(uint16_t)(k-14u));
@@ -174,7 +177,6 @@ static bool build_message(uint8_t k)
         else if(!((c>='A'&&c<='Z')||(c>='0'&&c<='9'))) return false;
     }
     uint8_t *f=aprs.w->page.tx.frame;
-    addressee(m->own,f+7u);
     f[k++]=':';
     const uint8_t end=(uint8_t)(k+9u);
     memcpy(f+k,m->destination,m->destination_len); k=(uint8_t)(k+m->destination_len);

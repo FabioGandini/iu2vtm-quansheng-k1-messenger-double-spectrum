@@ -37,8 +37,7 @@
 #define LOOP_MS       10u
 #define EDIT_CHARS    11u    /* comment: normal-font characters per pane row   */
 #define EDIT_ROWS     6u     /* rows above the bottom capsules: no scrolling   */
-#define PATH_WIDE2    2u     /* "WIDE1-1,WIDE2-1": its second hop on a second line */
-#define PATH_MAX      3u     /* "ARISS", the ISS digipeater alias */
+#define PATH_MAX      APRS_PATH_MAX
 #define LAT_DIGITS    6u
 #define INDEX_SEP_X   48u
 #define PANE_X        50u
@@ -226,12 +225,11 @@ static void draw_menu(const char *assets)
 /* The path name, in bold while it is being edited (as the SSID and symbol). */
 static void draw_path(const char *assets, uint8_t path, bool bold)
 {
-    /* The first hop never moves: "DIRECT", "WIDE1-1" or "ARISS" on line 2.
-     * The two-hop path shows "WIDE1-1" there and adds its second hop on the
-     * line below, read after the comma of its own name "WIDE1-1,WIDE2-1". */
-    const char *paths = assets + T_PATHS;
-    pane(paths + (path == PATH_WIDE2 ? 1u : path) * T_PATHS_STRIDE, 2u, bold);
-    if (path == PATH_WIDE2) pane(paths + PATH_WIDE2 * T_PATHS_STRIDE + 8u, 3u, bold);
+    /* Every preset owns two independent eight-byte rows. Drawing the blank
+     * second row too keeps this smaller than branching for both WIDE pairs. */
+    const char *value = assets + T_PATHS + path * T_PATHS_STRIDE;
+    pane(value, 2u, bold);
+    pane(value + 8u, 3u, bold);
 }
 
 /* The comment in rows of the normal font. */

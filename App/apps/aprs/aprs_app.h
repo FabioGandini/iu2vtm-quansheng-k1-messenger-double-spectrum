@@ -50,6 +50,13 @@ enum {
     APRS_BUILD_ACK
 };
 
+enum {
+    APRS_TX_RESULT_NONE = 0u,
+    APRS_TX_RESULT_SENT,
+    APRS_TX_RESULT_FAILED,
+    APRS_TX_RESULT_NO_CALL
+};
+
 #define APRS_BIG_FRAME_MAX 160u
 #define APRS_LEAF_STATE_MAX 48u
 
@@ -78,11 +85,10 @@ typedef struct {
 typedef struct {
     char destination[9];
     char text[67];
-    char own[9];            /* padded source addressee used to validate ACKs */
     uint8_t destination_len;
     uint8_t text_len;
     uint8_t id;              /* 1..99, rendered as two digits */
-    uint8_t last_id;         /* last message actually transmitted */
+    uint8_t attempts;        /* successful sends of the pending message, 0..3 */
 } aprs_message_draft_t;
 
 /* A single leaf is resident at a time.  Its short-lived state therefore has
@@ -99,11 +105,11 @@ typedef struct {
     aprs_page_workspace_t page;
 } aprs_workspace_t;
 
-_Static_assert(sizeof(aprs_message_draft_t) == 89u &&
+_Static_assert(sizeof(aprs_message_draft_t) == 80u &&
                sizeof(aprs_store_t) == APRS_STORE_LEN &&
                sizeof(aprs_page_workspace_t) == 368u &&
                sizeof(aprs_leaf_state_t) == APRS_LEAF_STATE_MAX &&
-               sizeof(aprs_workspace_t) == 580u,
+               sizeof(aprs_workspace_t) == 572u,
                "APRS big app workspace grew unexpectedly");
 
 extern aprs_leaf_state_t aprs_leaf_state;
@@ -139,7 +145,7 @@ extern struct aprs_root {
     uint8_t tx_level;
     int8_t tx_twist;
     uint8_t tx_interval;
-    uint8_t tx_result;       /* 0 untouched, 1 sent, 2 refused */
+    uint8_t tx_result;       /* APRS_TX_RESULT_* */
     uint8_t tx_view;
     uint8_t tx_symbol;
     uint8_t build_kind;
@@ -151,6 +157,7 @@ void *memset(void *dst, int value, size_t n);
 char *aprs_puts(char *out, const char *text);
 char *aprs_puti(char *out, int32_t value);
 void aprs_draw_symbol(uint8_t symbol, uint8_t x, uint8_t page, uint8_t shift);
+void aprs_overlay_bottom(const uint8_t *top, uint8_t *bottom);
 bool aprs_modem_send(void);
 
 #endif

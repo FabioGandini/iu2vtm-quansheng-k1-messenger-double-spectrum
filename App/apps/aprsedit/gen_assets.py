@@ -38,7 +38,18 @@ UI = [
 ]
 
 MENU = ["Call", "SSID", "Lat", "Lon", "Path", "Symbol", "Comm."]
-PATHS = ["DIRECT", "WIDE1-1", "WIDE1-1,WIDE2-1", "ARISS"]   # APRS TX path order
+# Stored profile order. Each value contains two eight-byte display rows so
+# both WIDE pairs render without special-case editor code.
+PATHS = [
+    ("DIRECT", ""),
+    ("WIDE1-1", ""),
+    ("WIDE1-1", "WIDE2-1"),
+    ("ARISS", ""),
+    ("WIDE2-2", ""),
+    ("WIDE1-1", "WIDE2-2"),
+]
+PATH_ROWS = [first + "\0" * (8 - len(first)) + second
+             for first, second in PATHS]
 PRESETS = [
     ("PORTABLE", "Portable, UV-K5/K1 F4HWN firmware (github.com/armel)"),
     ("MOBILE", "Mobile, UV-K5/K1 F4HWN firmware (github.com/armel)"),
@@ -57,8 +68,8 @@ for name, value in UI:
 menu_stride = 12
 a.table("T_MENU", MENU, stride=menu_stride)
 ui_size += len(MENU) * menu_stride
-path_stride = -(-(max(len(value) for value in PATHS) + 1) // 4) * 4
-a.table("T_PATHS", PATHS, stride=path_stride)
+path_stride = 16
+a.table("T_PATHS", PATH_ROWS, stride=path_stride)
 ui_size += len(PATHS) * path_stride
 preset_name_stride = 12
 a.table("T_PRESET_NAMES", PRESET_NAMES, stride=preset_name_stride)

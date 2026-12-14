@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Shared APRS assets for the paged UI.
 
-One packed copy of the 48 useful 20x20 symbols is shared by RX, TX and Edit.
+One packed copy of the 49 useful 20x20 symbols is shared by RX, TX and Edit.
 The source page format spends 24 bits on each 20-pixel column; pack them as one
 continuous 400-bit stream per icon instead.  The root expands a selected icon
 straight into the framebuffer, with no persistent RAM and no per-icon index.
@@ -23,6 +23,7 @@ COMMENT_MAX = cdefine("aprs_profile.h", "APRS_COMMENT_MAX")
 STORE_OFFSET = cdefine("aprs_profile.h", "APRS_STORE_ASSET_OFFSET")
 STORE_LEN = cdefine("aprs_profile.h", "APRS_STORE_LEN")
 CFG_MAGIC = cdefine("aprs_profile.h", "APRS_TX_CFG_MAGIC")
+PATH_MAX = cdefine("aprs_profile.h", "APRS_PATH_MAX")
 
 # Station defaults. An empty callsign uses boot-message line 1.
 SSID = 7
@@ -31,6 +32,27 @@ LAT, LON = "4850.90N", "00216.25E"
 SYMBOL = "/["
 COMMENT = "Portable, UV-K5/K1 F4HWN firmware (github.com/armel)"
 SYMBOL_HEIGHT = 20
+
+# Profile order is append-only. Each editor label is stored as two independent
+# eight-byte display rows; the second is blank for one-address paths.
+PATHS = (
+    (),
+    ("WIDE1-1",),
+    ("WIDE1-1", "WIDE2-1"),
+    ("ARISS",),
+    ("WIDE2-2",),
+    ("WIDE1-1", "WIDE2-2"),
+)
+PATH_ROWS = (
+    ("DIRECT", ""),
+    ("WIDE1-1", ""),
+    ("WIDE1-1", "WIDE2-1"),
+    ("ARISS", ""),
+    ("WIDE2-2", ""),
+    ("WIDE1-1", "WIDE2-2"),
+)
+if len(PATHS) != PATH_MAX + 1 or len(PATH_ROWS) != len(PATHS):
+    raise ValueError("APRS path assets do not match the profile indices")
 
 
 def pack_symbols(bitmaps):
@@ -62,6 +84,11 @@ def pack_symbols(bitmaps):
 
 PACKED_BITMAPS = pack_symbols(BITMAPS)
 PACKED_BYTES_PER_ICON = WIDTH * SYMBOL_HEIGHT // 8
+
+# Page-4 columns of the 7x9 framed overlay badge at y=33. The RX leaf derives
+# page 5 from these bits, preserving the base glyph below the white gutter, and
+# draws the character with the firmware's asset-backed 3x5 print service.
+OVERLAY_BADGE = bytes((0xFE, 0x02, 0x02, 0x02, 0x02, 0x02, 0xFE, 0x00))
 
 
 def block(items):
@@ -136,15 +163,32 @@ edit["MENU"] = len(edit_ui)
 edit_ui += b"".join(s.encode("ascii").ljust(12, b"\0")
                     for s in ("Call", "SSID", "Lat", "Lon", "Path", "Symbol", "Comm."))
 edit["PATHS"] = len(edit_ui)
-edit_ui += b"".join(s.encode("ascii").ljust(16, b"\0")
-                    for s in ("DIRECT", "WIDE1-1", "WIDE1-1,WIDE2-1", "ARISS"))
-assert len(edit_ui) == 228
+edit_ui += b"".join(first.encode("ascii").ljust(8, b"\0") +
+                    second.encode("ascii").ljust(8, b"\0")
+                    for first, second in PATH_ROWS)
+assert len(edit_ui) == 260
 
-msg_ui, msg = block([
-    ("TITLE", "APRS MSG"), ("WAIT", "WAIT ACK"), ("ACK", "ACK"),
-    ("FAILED", "NOT SENT"), ("BAD_DEST", "BAD DEST"), ("EMPTY", "EMPTY"),
-    ("DEST_HINT", "V/M TEXT M SEND"), ("TEXT_HINT", "V/M TO M SEND"),
-])
+msg_ui, msg = block([("TITLE", "APRS MSG")])
+
+# MSG draws one of seven states, or one of the two field hints.  Keep the
+# strings compact, but precede them with (offset, length) byte pairs.  The leaf
+# can then select and size the capsule with one indexed lookup instead of a
+# chain of string-address comparisons plus a strlen loop.
+MSG_BOTTOM_LABELS = (
+    "WAIT ACK", "ACK", "NO ACK", "NOT SENT", "NO CALL", "BAD DEST", "EMPTY",
+    "V/M TEXT M SEND", "V/M TO M SEND",
+)
+msg["BOTTOM"] = len(msg_ui)
+bottom_info = bytearray()
+bottom_text = bytearray()
+bottom_text_at = len(msg_ui) + len(MSG_BOTTOM_LABELS) * 2
+for value in MSG_BOTTOM_LABELS:
+    raw = value.encode("ascii")
+    bottom_info += bytes((bottom_text_at + len(bottom_text), len(raw)))
+    bottom_text += raw + b"\0"
+msg_ui += bottom_info + bottom_text
+if len(msg_ui) >= 256:
+    raise ValueError("APRS message UI no longer fits byte offsets")
 
 a = Assets("APRS")
 a.prefix("CFG_PROXY", proxy)
@@ -153,6 +197,7 @@ a.raw("RX_UI", rx_ui)
 a.raw("TX_UI", tx_ui)
 a.raw("EDIT_UI", edit_ui)
 a.raw("SYM_CODES", "".join(CODES).encode("ascii"))
+a.raw("RX_OVERLAY_BADGE", OVERLAY_BADGE)
 a.raw("EDIT_KEYMAP", b"".join(s.encode("ascii").ljust(6, b"\0")
                                for s in (" ", ".,?!-", "ABC", "DEF", "GHI",
                                          "JKL", "MNO", "PQRS", "TUV", "WXYZ")))
@@ -170,11 +215,11 @@ a.raw("TX_ICONS", bytes((
     0x14, 0x36, 0x77, 0x36, 0x14,
 )))
 a.raw("AX25_DESTINATION", bytes((0x82, 0xA0, 0xB4, 0x96, 0x6A, 0x40, 0x60)))
-a.raw("AX25_PATHS", bytes((
-    0xAE, 0x92, 0x88, 0x8A, 0x62, 0x40, 0x62,
-    0xAE, 0x92, 0x88, 0x8A, 0x64, 0x40, 0x62,
-    0x82, 0xA4, 0x92, 0xA6, 0xA6, 0x40, 0x60,
-)))
+# Paths 1 and 2 share their leading WIDE entries. Paths 3 onward are complete,
+# consecutive presets so the codec needs only one flash read for every path.
+path_calls = PATHS[1] + PATHS[2][1:] + sum(PATHS[3:], ())
+AX25_PATHS_DATA = b"".join(addr(call) for call in path_calls)
+a.raw("AX25_PATHS", AX25_PATHS_DATA)
 a.raw("SYM_BITMAPS", PACKED_BITMAPS)
 
 for name, value in rx.items(): a.const("RX_T_" + name, value)
