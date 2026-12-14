@@ -3,8 +3,8 @@
 # Build overlay-app blobs (.app), the counterpart of compile-firmware.sh.
 #
 # Usage:
-#   ./compile-app.sh                # build every non-test app
-#   ./compile-app.sh All            # build every non-test app
+#   ./compile-app.sh                # build every default app
+#   ./compile-app.sh All            # build every default app
 #   ./compile-app.sh breakout       # build one app
 #   ./compile-app.sh fm foxhunt     # build several apps
 #
@@ -29,7 +29,11 @@ LEAF_ENTRY_SIZE=8                   # sizeof(app_leaf_t)
 LEAF_MAX=16                         # APP_LEAF_MAX: leaves per paged app
 ASSET_MAX=3840                      # APP_ASSET_MAX: assets per slot, in its header sector
 APP_VMA=${APP_VMA:-0x20000280}      # pinned overlay VMA (Core/py32f071xb.ld)
-ALL_EXCLUDED_APPS=(handoffa handoffb pagedemo) # API test apps remain explicit targets
+# Test helpers remain available as explicit targets, but are not built by the
+# default/All selection. APRS.app supersedes the three former standalone APRS
+# screens: keep their sources, but do not expose them through compile-app.sh.
+ALL_EXCLUDED_APPS=(handoffa handoffb pagedemo)
+HIDDEN_APPS=(aprsrx aprstx aprsedit)
 
 cd "$(dirname "$0")"
 
@@ -39,7 +43,13 @@ export MSYS_NO_PATHCONV=1
 # --- discover apps (any App/apps/<name>/build.sh) ---
 ALL_APPS=()
 for d in "$APPS_DIR"/*/; do
-    [ -f "${d}build.sh" ] && ALL_APPS+=("$(basename "$d")")
+    [ -f "${d}build.sh" ] || continue
+    app=$(basename "$d")
+    hidden=0
+    for hidden_app in "${HIDDEN_APPS[@]}"; do
+        [ "$app" = "$hidden_app" ] && hidden=1
+    done
+    [ "$hidden" -eq 0 ] && ALL_APPS+=("$app")
 done
 if [ "${#ALL_APPS[@]}" -eq 0 ]; then
     echo "❌ No apps found under $APPS_DIR/*/build.sh"; exit 1
