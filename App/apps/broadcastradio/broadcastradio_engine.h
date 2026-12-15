@@ -28,14 +28,19 @@
 /* Si4732 datasheet AM bands: LW 153-279, MW 520-1710, SW 2300-26100 kHz. */
 static const uint16_t amLo[3]   = {153u, 520u, 2300u};
 static const uint16_t amHi[3]   = {279u, 1710u, 26100u};
-static const uint16_t amStep[3] = {9u, 9u, 5u};        /* kHz per tune / scan step */
+/* AM tuning / scan step in kHz, user-cycled with A/B (1 -> 5 -> 9 -> 10). The
+ * selection index (0..3) is persisted in am_band bits 4-5, so the band stays in
+ * the low nibble and the store neither grows nor loses its saved memories. */
+static const uint8_t amStepKHz[4] = {1u, 5u, 9u, 10u};
+#define AM_BAND(b)     ((uint8_t)((b)&0x0Fu))          /* band out of am_band       */
+#define AM_STEPSEL(b)  ((uint8_t)((b)>>4))             /* step index out of am_band */
 
 /* ---- active-page context <-> store ---- */
 static inline void ctx_limits(void)
 {
     if(g.ctx.is_am){
         g.ctx.lo=amLo[g.ctx.band]; g.ctx.hi=amHi[g.ctx.band];
-        g.ctx.step=amStep[g.ctx.band]; g.ctx.nband=3u;
+        g.ctx.step=amStepKHz[AM_STEPSEL(g.store.am_band)]; g.ctx.nband=3u;
     } else {
         g.ctx.lo=A->fm_lo(g.ctx.band); g.ctx.hi=A->fm_hi(g.ctx.band);
         g.ctx.step=1u; g.ctx.nband=4u;
@@ -45,7 +50,7 @@ static inline void ctx_load(uint8_t page)
 {
     if(page==PAGE_AM){
         g.ctx.is_am=true;  g.ctx.ch=g.store.am_ch;
-        g.ctx.band=g.store.am_band; g.ctx.is_mr=g.store.am_is_mr; g.ctx.sel_ch=g.store.am_sel_ch;
+        g.ctx.band=AM_BAND(g.store.am_band); g.ctx.is_mr=g.store.am_is_mr; g.ctx.sel_ch=g.store.am_sel_ch;
         g.ctx.freq=g.store.am_freq_playing; g.ctx.sel_freq=g.store.am_sel_freq;
     } else {
         g.ctx.is_am=false; g.ctx.ch=g.store.fm_ch;
@@ -57,7 +62,8 @@ static inline void ctx_load(uint8_t page)
 static inline void ctx_save(void)
 {
     if(g.ctx.is_am){
-        g.store.am_band=g.ctx.band; g.store.am_is_mr=g.ctx.is_mr; g.store.am_sel_ch=g.ctx.sel_ch;
+        g.store.am_band=(uint8_t)((g.store.am_band&0xF0u)|AM_BAND(g.ctx.band)); /* keep the step nibble */
+        g.store.am_is_mr=g.ctx.is_mr; g.store.am_sel_ch=g.ctx.sel_ch;
         g.store.am_freq_playing=g.ctx.freq; g.store.am_sel_freq=g.ctx.sel_freq;
     } else {
         g.store.fm_band=g.ctx.band; g.store.fm_is_mr=g.ctx.is_mr; g.store.fm_sel_ch=g.ctx.sel_ch;

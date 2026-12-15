@@ -149,7 +149,7 @@ static void store_defaults(void)
     g.store.magic=BR_STORE_MAGIC;
     g.store.page=PAGE_FM; g.store.fm_rx=0;
     g.store.fm_band=0; g.store.fm_is_mr=0; g.store.fm_sel_ch=0;
-    g.store.am_band=1; g.store.am_is_mr=0; g.store.am_sel_ch=0;      /* MW */
+    g.store.am_band=(uint8_t)(1u|(2u<<4)); g.store.am_is_mr=0; g.store.am_sel_ch=0; /* MW, 9 kHz step (bits 4-5) */
     g.store.fm_sel_freq=1000u; g.store.fm_freq_playing=1000u;        /* 100.0 MHz */
     g.store.am_sel_freq=999u;  g.store.am_freq_playing=999u;         /* 999 kHz */
     for(uint8_t i=0;i<BR_CH_MAX;i++){ g.store.fm_ch[i]=0xFFFFu; g.store.am_ch[i]=0xFFFFu; }

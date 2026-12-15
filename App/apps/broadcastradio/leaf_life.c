@@ -52,8 +52,20 @@ void br_enter(void)
     radio_tune();
 }
 
-/* A/B or F+2 on the FM page: switch the demodulator (no-op on AM or in a scan). */
-void br_swap(void){ swapKey(); }
+/* A/B or F+2: the FM page switches the demodulator; the AM page cycles the
+ * tuning / scan step 1 -> 5 -> 9 -> 10 kHz, persisted in am_band bits 4-5. */
+void br_swap(void)
+{
+    if(g.ctx.is_am){
+        if(!g.siOk || g.scanState) return;
+        uint8_t s=(uint8_t)((AM_STEPSEL(g.store.am_band)+1u)&3u);
+        g.store.am_band=(uint8_t)((g.store.am_band&0x0Fu)|(uint8_t)(s<<4));
+        ctx_limits();            /* apply the new step to g.ctx.step at once */
+        br_store_save();
+        return;
+    }
+    swapKey();
+}
 
 void br_leave(void)
 {

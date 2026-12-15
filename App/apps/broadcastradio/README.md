@@ -9,7 +9,7 @@ The app is sovereign: it drives the BK1080 through the resident services and the
 Two pages, switched with **F + BAND**:
 
 - **FM** (`BROADCAST FM`): VFO + 48 memories, manual and auto scan, RDS (station name + RadioText) on the Si4732, BK1080 / Si4732 receiver choice. Frequencies in 0.1 MHz, four FM sub-bands.
-- **AM** (`BROADCAST AM`): the same engine, in LW / MW / SW. Frequencies in kHz. Its own 48 memories, never overlaid on the FM ones.
+- **AM** (`BROADCAST AM`): the same engine, in LW / MW / SW. Frequencies in kHz. Its own 48 memories, never overlaid on the FM ones. The tuning / scan step is cycled with `A/B` between 1, 5, 9 and 10 kHz (shown next to the band, for example `MW 9k`) and is remembered across restarts.
 
 Returning to the app restores the exact page, frequency and mode it was left on.
 
@@ -25,7 +25,7 @@ Returning to the app restores the exact page, frequency and mode it was left on.
 | `BAND` | cycle the FM sub-band | cycle LW / MW / SW |
 | `F + BAND` | switch to the AM page | switch to the FM page |
 | `VM` (or `F + 3`) | VFO <-> MR | VFO <-> MR |
-| `A/B` (or `F + 2`) | BK1080 <-> Si4732 | n/a |
+| `A/B` (or `F + 2`) | BK1080 <-> Si4732 | cycle the step 1 / 5 / 9 / 10 kHz |
 | `F + 1` | cycle the sub-band | cycle the band |
 | `EXIT` / `F + 0` | cancel input, then quit | cancel input, then quit |
 
@@ -77,7 +77,7 @@ From the repository root, inside the `uvk1-uvk5v3` toolchain image:
 
 The build reports the root and per-leaf sizes against the overlay budget. The output `broadcastradio.app` lands in `build/Apps/`.
 
-Current footprint: 7834 B of code (of 12288 in the big slot), 372 B of assets, a 4 KiB `rec_log` area, overlay window `LEAF_WIN_SIZE = 0x680` (1664 B). The root and the keys leaf are close to their limits, so a new feature on those paths may need a further leaf split.
+Current footprint: 7948 B of code (of 12288 in the big slot), 372 B of assets, a 4 KiB `rec_log` area, overlay window `LEAF_WIN_SIZE = 0x680` (1664 B). The root (36 B free) and the keys leaf (20 B free) are close to their limits, so a new feature on those paths may need a further leaf split.
 
 ---
 

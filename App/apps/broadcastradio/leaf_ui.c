@@ -132,6 +132,7 @@ void br_draw(void)
 
     /* band capsule, bottom left */
     o=br_put_t(b, (am?AM_BAND_NAME:BAND_NAME) + g.ctx.band*(am?AM_BAND_NAME_STRIDE:BAND_NAME_STRIDE));
+    if(am){ *o++=' '; o=br_putu(o,g.ctx.step); *o++='k'; *o='\0'; }  /* AM: band + step, e.g. "PO 9k" */
     A->print_inverse(b,2,6,false,true,(uint8_t)(2u+(unsigned)(o-b)*4u));
 
     /* status (line 2) */

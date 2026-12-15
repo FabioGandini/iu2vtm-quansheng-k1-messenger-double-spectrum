@@ -6,7 +6,7 @@ set -euo pipefail
 
 APP="$(basename "$PWD")"
 APP_NAME="FM/AM Radio"              # menu display name (<= 11 chars); slug/dir stays broadcastradio
-APP_VER="0.2"
+APP_VER="0.3"
 APP_API_MIN=5
 APP_VMA=${APP_VMA:-0x20000280}
 LEAF_WIN_SIZE=0x680                 # 1664 B leaf window; root budget = 4096 - this (2432 B)
