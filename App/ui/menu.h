@@ -176,7 +176,9 @@ enum
     MENU_GPS,
     MENU_GPS_TZ,
     MENU_GPS_DST,
-    MENU_GPS_INF,
+    // Former GpsInf menu (the GPS INFO action shows more): id kept unused so
+    // the ids after it keep their values.
+    MENU_GPS_INF_UNUSED,
     // UV-K10 Pro keypad mapping profile. Appended to keep existing ids stable.
     MENU_KEYMAP,
     // Read-only, paginated help for the active K1/K10 keypad profile.

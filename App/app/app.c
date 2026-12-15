@@ -2281,8 +2281,6 @@ void APP_TimeSlice500ms(void)
 
 #ifdef ENABLE_FEAT_K10_GPS
     GPS_Tick500ms();
-    if (gScreenToDisplay == DISPLAY_MENU && UI_MENU_GetCurrentMenuId() == MENU_GPS_INF)
-        gUpdateDisplay = true;   // live time and position
 #endif
 #ifdef ENABLE_FEAT_F4HWN_ACTION_PICKER
     if (gActionPickerKey != 0 && gActionPickerTimeout_500ms > 0 &&

@@ -89,7 +89,6 @@ enum { GPS_ICON_NONE = 0, GPS_ICON_FIX, GPS_ICON_NO_FIX };
 uint8_t GPS_StatusIcon(void);
 
 void GPS_FormatTz(char *s, uint8_t index);  // "UTC+05:45"
-void GPS_FormatInfo(char *s, uint8_t page); // 3-line page for the info menu (<= 64 bytes)
 
 // Full-screen GPS view, opened by the "GPS INFO" side-key action, no timeout.
 void GPS_OpenScreen(void);

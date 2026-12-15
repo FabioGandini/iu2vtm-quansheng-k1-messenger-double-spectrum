@@ -651,46 +651,6 @@ static void GPS_FormatCoord(char *s, int32_t v, uint8_t degDigits, char pos, cha
             (unsigned)(a / 1000000), (unsigned)((a % 1000000) / 10), v < 0 ? neg : pos);
 }
 
-// Menu coordinates use four decimals so longitude fits the 9-character value
-// pane with the regular 8-pixel menu font.
-static void GPS_FormatMenuCoord(char *s, int32_t v, uint8_t degDigits, char pos, char neg)
-{
-    const uint32_t a = (uint32_t)(v < 0 ? -v : v);
-    sprintf(s, degDigits == 2 ? "%02u.%04u%c" : "%03u.%04u%c",
-            (unsigned)(a / 1000000), (unsigned)((a % 1000000) / 100), v < 0 ? neg : pos);
-}
-
-void GPS_FormatInfo(char *s, uint8_t page)
-{
-    if (page == 0) {
-        if (gGps.state != GPS_STATE_FIX) {
-            strcpy(s, "NO FIX\n--\n--");
-            return;
-        }
-
-        char *p = s;
-        GPS_FormatMenuCoord(p, gGps.lat, 2, 'N', 'S');
-        p += strlen(p);
-        *p++ = '\n';
-        GPS_FormatMenuCoord(p, gGps.lon, 3, 'E', 'W');
-        p += strlen(p);
-        *p++ = '\n';
-        sprintf(p, "%d M", gGps.alt);
-        return;
-    }
-
-    char *p = s;
-    p += sprintf(p, "%s\n%u SAT\n", gpsStateName[gGps.state], gGps.sats);
-    if (gGps.timeValid) {
-        uint8_t hh, mm, dd, mo;
-        uint16_t yy;
-        GPS_LocalTime(&hh, &mm, &dd, &mo, &yy);
-        sprintf(p, "%02u:%02u:%02u", hh, mm, gGps.sec);
-    } else {
-        strcpy(p, "--:--:--");
-    }
-}
-
 // ---------------------------------------------------------------------------
 // GPS screen (side-key action "GPS INFO"): no timeout, EXIT to leave.
 

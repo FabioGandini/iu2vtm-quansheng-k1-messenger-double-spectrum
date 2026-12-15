@@ -86,13 +86,6 @@ static const char gRgbLabels[][6] FW_ASSET =
 };
 _Static_assert(ARRAY_SIZE(gRgbLabels) == 3u, "one asset label per RGB channel");
 
-#ifdef ENABLE_FEAT_K10_GPS
-static const char gGpsUnavailableLabel[][7] FW_ASSET =
-{
-    "NO GPS"
-};
-#endif
-
 #ifdef ENABLE_FEAT_F4HWN_SET_FNT
 static const char gSetFntLabels[][19] FW_ASSET =
 {
@@ -655,7 +648,7 @@ static const uint8_t CatRadio[]   = {
 };
 static const uint8_t CatDtmf[]    = { MENU_UPCODE, MENU_DWCODE, MENU_D_ST, MENU_D_PRE, MENU_D_LIVE_DEC };
 #ifdef ENABLE_FEAT_K10_GPS
-static const uint8_t CatGps[]     = { MENU_GPS, MENU_GPS_TZ, MENU_GPS_DST, MENU_GPS_INF };
+static const uint8_t CatGps[]     = { MENU_GPS, MENU_GPS_TZ, MENU_GPS_DST };
 #endif
 static const uint8_t CatService[] = { MENU_F_LOCK, MENU_350EN, MENU_BATCAL, MENU_BATTYP, MENU_RESET };
 
@@ -1070,7 +1063,7 @@ static const char *UI_MENU_Name(uint8_t index, char *buffer)
 static bool UI_MENU_FormatPageIndicator(char *buffer, int menu)
 {
     if (!gIsInSubMenu ||
-        (menu != MENU_GPS_INF && menu != MENU_VOL && menu != MENU_KEYHELP))
+        (menu != MENU_VOL && menu != MENU_KEYHELP))
         return false;
 
     int32_t minimum;
@@ -1885,18 +1878,6 @@ void UI_DisplayMenu(void)
             }
             break;
 
-        case MENU_GPS_INF:
-            if (GPS_IsPresent()) {
-                GPS_FormatInfo(String, gSubMenuSelection);
-            } else {
-                /* Keep the same unavailable-feature presentation as the
-                 * side-key menus.  A three-line GPS page would overlap the
-                 * bottom N/A badge, so use its short label instead. */
-                FW_ASSETS_STRCPY(String, gGpsUnavailableLabel, 0);
-                strcpy(top_right_badge, "N/A");
-                top_right_badge_line = 5;
-            }
-            break;
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT

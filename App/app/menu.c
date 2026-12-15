@@ -561,9 +561,6 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
         case MENU_GPS_TZ:
             *pMax = GPS_TZ_COUNT - 1;
             break;
-        case MENU_GPS_INF:
-            *pMax = 1;   // read-only pages: position, then status/time
-            break;
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_APRS
@@ -1084,8 +1081,6 @@ void MENU_AcceptSetting(void)
             gGps.dst = gSubMenuSelection;
             GPS_SaveSettings();
             break;
-        case MENU_GPS_INF:
-            break;
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_APRS
@@ -1515,13 +1510,6 @@ void MENU_ShowCurrentSetting(void)
             break;
         case MENU_GPS_DST:
             gSubMenuSelection = gGps.dst;
-            break;
-        case MENU_GPS_INF:
-            /* Prefer position with a fix.  Without a fix, status/time is only
-             * more useful when a valid time is actually available; otherwise
-             * start on the NO FIX position page. */
-            gSubMenuSelection = gGps.state != GPS_STATE_FIX && gGps.timeValid
-                              ? 1 : 0;
             break;
 #endif
 
@@ -2103,10 +2091,9 @@ static void MENU_Key_MENU(const bool bKeyPressed, const bool bKeyHeld)
 
 #ifdef ENABLE_FEAT_K10_GPS
         /* UNKNOWN is the non-blocking probe, not proof that the module is
-         * missing. GPS INFO alone needs a receiver that has answered. */
-        if ((GPS_IsAbsent() &&
-             (m == MENU_GPS || m == MENU_GPS_TZ || m == MENU_GPS_DST)) ||
-            (m == MENU_GPS_INF && !GPS_IsPresent()))
+         * missing: only a probe that found nothing locks these entries. */
+        if (GPS_IsAbsent() &&
+            (m == MENU_GPS || m == MENU_GPS_TZ || m == MENU_GPS_DST))
         {
             gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
             return;
