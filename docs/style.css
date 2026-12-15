@@ -585,6 +585,134 @@ footer {
   padding: 20px;
 }
 
+/* Companion iOS App showcase */
+.app-promo-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.app-promo-id {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex: 1 1 320px;
+}
+
+.app-promo-icon {
+  width: 76px;
+  height: 76px;
+  border-radius: 18px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+  flex-shrink: 0;
+}
+
+.app-promo-title {
+  margin: 0 0 4px;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.app-promo-meta {
+  font-size: 13.5px;
+  color: var(--text-muted);
+  margin: 0 0 10px;
+}
+
+.app-promo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.btn-appstore {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 13.5px;
+  padding: 8px 15px;
+  border-radius: 999px;
+  text-decoration: none;
+}
+
+.btn-appstore:hover {
+  opacity: 0.92;
+}
+
+.btn-app-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface-alt);
+  color: var(--text);
+  border: 1px solid var(--border);
+  font-weight: 500;
+  font-size: 13.5px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  text-decoration: none;
+}
+
+.btn-app-link:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.app-qr-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-alt);
+  text-decoration: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.app-qr-box img {
+  width: 112px;
+  height: 112px;
+  background: #ffffff;
+  padding: 4px;
+  border-radius: 8px;
+  display: block;
+}
+
+.app-banner {
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  margin: 12px 0 14px;
+  display: block;
+}
+
+.app-promo-shots {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  margin: 14px 0;
+}
+
+.app-promo-shots img {
+  height: 360px;
+  width: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
 @media (max-width: 960px) {
   .layout {
     grid-template-columns: 1fr;

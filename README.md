@@ -29,6 +29,50 @@ recovery guide, K10 overlay app guides, and a searchable 51-app catalog:
 
 交互式多语言使用说明网页（支持简体中文、English、繁體中文、日本語切换，含 10 张电台点阵截屏配图、完整按键对照、刷机与恢复步骤、K10 核心小程序详解及全部 51 个小程序速查）：直接点击上方 GitHub Pages 链接在线打开网页。
 
+## Companion iOS App / 配套 iOS 蓝牙应用 — BLE Asst Plus for UV-K10 Pro
+
+<table>
+  <tr>
+    <td width="96" align="center">
+      <img src="docs/images/app/icon.png" width="76" alt="BLE Asst Plus for UV-K10 Pro" />
+    </td>
+    <td>
+      <strong>BLE Asst Plus for UV-K10 Pro</strong> (Home Screen: <em>K10 BLE Plus</em>)<br />
+      iPhone · iOS 16.0+ · Free / 免费<br /><br />
+      <a href="https://apps.apple.com/app/ble-asst-plus-for-uv-k10-pro/id6846593900"><strong>Download on the App Store / 前往 App Store 下载 &rarr;</strong></a><br />
+      <a href="https://f0c.github.io/uvk10bleplus/">App Website / 官网</a> ·
+      <a href="https://f0c.github.io/uvk10bleplus/guide.html">User Guide / 使用说明</a> ·
+      <a href="https://github.com/f0c/uvk10bleplus">Support Repo / 支持仓库</a>
+    </td>
+    <td width="150" align="center">
+      <a href="https://apps.apple.com/app/ble-asst-plus-for-uv-k10-pro/id6846593900">
+        <img src="docs/images/app/appstore-qr.png" width="128" alt="App Store QR Code" />
+      </a><br />
+      <sub>Scan for App Store / 扫码下载</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/images/app/app-banner.jpg" alt="BLE Asst Plus for UV-K10 Pro Showcase" width="100%" />
+</p>
+
+Bluetooth companion app built for this custom firmware: stream receive audio to iPhone (including background playback), auto-record every reception, decode SSTV pictures live, view APRS-IS & RF stations on one map (with optional RX iGate), track amateur satellites with AR sky view & live Doppler tuning, and manage 1,024 channels, live radio settings, and calibration backups.
+
+专为本定制固件打造的 iOS 蓝牙配套应用：支持蓝牙实时收听电台音频（支持后台播放）、自动保存每次接收录音、实时解码 SSTV 图片、APRS-IS 与电台接收台站同屏地图显示（可选 RX iGate）、业余卫星 AR 寻星与实时多普勒自动调频，以及 1,024 频道写频、免重启即时改设置与出厂校准备份。
+
+<table>
+  <tr>
+    <td><img src="docs/images/app/promo1-sstv.jpg" alt="Live SSTV decoding" width="150" /></td>
+    <td><img src="docs/images/app/promo2-library.jpg" alt="Recordings & SSTV library" width="150" /></td>
+    <td><img src="docs/images/app/promo3-pass.jpg" alt="Satellite pass tracking" width="150" /></td>
+    <td><img src="docs/images/app/promo4-radio.jpg" alt="Radio control & settings" width="150" /></td>
+    <td><img src="docs/images/app/promo5-passes.jpg" alt="Satellite pass predictions" width="150" /></td>
+  </tr>
+</table>
+
+<sub>Independent app, not affiliated with the radio's manufacturer. Map &amp; satellite predictions also work without a radio.</sub>
+
 ## Branches
 
 `main` is the UV-K10 Pro port, on top of upstream v7.0 (armel's `main`).
