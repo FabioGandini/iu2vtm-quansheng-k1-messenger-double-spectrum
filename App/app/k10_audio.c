@@ -228,12 +228,23 @@ static void capture_start(void)
     au_on = true;
 }
 
+/* TIM3 already stopped: no external trigger either, then let a conversion in
+ * flight finish on its own (single mode, 54 ADC clocks = 4.5 us at PCLK/4;
+ * the loop is some 25 us). This series has no stop command (py32f071_ll_adc.h). */
+static void adc_stop_ext(void)
+{
+    LL_ADC_REG_StopConversionExtTrig(ADC1);
+    for (volatile uint16_t n = 0; n < 150u; n++)
+        ;
+}
+
 static void capture_stop(void)
 {
     if (!au_on)
         return;
     au_on = false;
     LL_TIM_DisableCounter(AU_TIM);
+    adc_stop_ext();
     NVIC_DisableIRQ(DMA1_Channel1_IRQn);
     LL_DMA_DisableChannel(DMA1, AU_DMA_CH);
     /* give the regular group back to the battery (as BOARD_ADC_Init) */
@@ -252,6 +263,7 @@ uint8_t K10_AUDIO_Set(bool on)
     if (on && !K10_BLE_Linked())
         return 2;
     if (on && !sOn) {
+        K10_BLE_ClearScratch();
         sHead = sTail = 0;
         sDropped = sSent = 0;
         sFill = 0;
@@ -325,8 +337,7 @@ uint16_t K10_AUDIO_ReadBattery(void)
     __disable_irq();
     LL_TIM_DisableCounter(AU_TIM);
     __enable_irq();
-    for (volatile uint16_t n = 0; n < 150u; n++)
-        ;
+    adc_stop_ext();
     LL_ADC_REG_SetDMATransfer(ADC1, LL_ADC_REG_DMA_TRANSFER_NONE);
     LL_ADC_REG_SetTriggerSource(ADC1, LL_ADC_REG_TRIG_SOFTWARE);
     LL_ADC_REG_SetSequencerRanks(ADC1, LL_ADC_REG_RANK_1, LL_ADC_CHANNEL_8);

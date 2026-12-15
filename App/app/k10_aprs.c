@@ -130,18 +130,28 @@ static bool log_get(uint16_t i, log_rec_t *r, uint16_t *len)
 /* microdegrees, north / east positive */
 static bool parse_plain(const char *s, int32_t *lat, int32_t *lon)
 {
-    for (int i = 0; i < 8; i++) if (!s[i]) return false;
+    for (int i = 0; i < 18; i++) if (!s[i]) return false;
     if (s[4] != '.' || (s[7] != 'N' && s[7] != 'S')) return false;
     if (s[14] != '.' || (s[17] != 'E' && s[17] != 'W')) return false;
     char t[19];
     memcpy(t, s, 18); t[18] = 0;
     for (int i = 0; i < 18; i++) if (t[i] == ' ') t[i] = '0';
+    static const uint8_t digs[13] = { 0, 1, 2, 3, 5, 6, 9, 10, 11, 12, 13, 15, 16 };
+    for (int i = 0; i < 13; i++) {
+        if (t[digs[i]] < '0' || t[digs[i]] > '9') return false;
+    }
     #define D(c) ((c) - '0')
-    const int32_t la = (D(t[0]) * 10 + D(t[1])) * 1000000 +
-        ((D(t[2]) * 1000 + D(t[3]) * 100 + D(t[5]) * 10 + D(t[6])) * 10000) / 60;
-    const int32_t lo = (D(t[9]) * 100 + D(t[10]) * 10 + D(t[11])) * 1000000 +
-        ((D(t[12]) * 1000 + D(t[13]) * 100 + D(t[15]) * 10 + D(t[16])) * 10000) / 60;
+    const int32_t la_deg = D(t[0]) * 10 + D(t[1]);
+    const int32_t la_min = D(t[2]) * 10 + D(t[3]);
+    const int32_t lo_deg = D(t[9]) * 100 + D(t[10]) * 10 + D(t[11]);
+    const int32_t lo_min = D(t[12]) * 10 + D(t[13]);
+    if (la_deg > 90 || la_min >= 60 || lo_deg > 180 || lo_min >= 60) return false;
+    const int32_t la = la_deg * 1000000 +
+        ((la_min * 100 + D(t[5]) * 10 + D(t[6])) * 10000) / 60;
+    const int32_t lo = lo_deg * 1000000 +
+        ((lo_min * 100 + D(t[15]) * 10 + D(t[16])) * 10000) / 60;
     #undef D
+    if (la > 90000000 || lo > 180000000) return false;
     *lat = t[7] == 'S' ? -la : la;
     *lon = t[17] == 'W' ? -lo : lo;
     return true;
@@ -328,9 +338,12 @@ void K10_APRS_Service10ms(void)
     const uint16_t n = ARX_Pending();       /* bytes with the 2 FCS bytes */
     if (!n)
         return;
-    const uint8_t *f = ARX_Frame();
-    if (n >= 18u) {
-        const uint16_t len = (uint16_t)(n - 2u);
+    uint8_t f[ARX_MAX];
+    const uint16_t copy_n = n <= ARX_MAX ? n : ARX_MAX;
+    memcpy(f, ARX_Frame(), copy_n);
+    ARX_Release();                          /* free RX slot before BLE/Flash I/O */
+    if (copy_n >= 18u) {
+        const uint16_t len = (uint16_t)(copy_n - 2u);
         UART_K10_ForwardAprs(f, len);       /* stock 0x02E1 to the phone */
         K10_APRS_Log('R', f, len);
         int32_t la, lo;
@@ -345,7 +358,6 @@ void K10_APRS_Service10ms(void)
             gViewAge = 1000;
         }
     }
-    ARX_Release();
 }
 
 /* ------------------------------------------------------ the app's services */

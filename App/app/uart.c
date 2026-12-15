@@ -1111,8 +1111,8 @@ static bool K10_StockCommand(uint32_t Port, uint8_t *b)
         const uint16_t n    = rd16(b + 8);
         /* below the stock device info, or the free 0x300000-0x3FFFFF (satellite pass
          * tables, Sat TX picture) */
-        const bool low = addr < 0x1FF000u && addr + n <= 0x1FF000u;
-        const bool high = addr >= 0x300000u && addr + n <= PY25Q16_TOTAL_SIZE;
+        const bool low = addr < 0x1FF000u && n <= 0x1FF000u - addr;
+        const bool high = addr >= 0x300000u && addr <= PY25Q16_TOTAL_SIZE && n <= PY25Q16_TOTAL_SIZE - addr;
         if (rd32(b + 12) != *k10_ts(Port) || !(low || high) || n + 12u > rd16(b + 2))
             return true;
         PY25Q16_WriteBufferPhys(addr, b + 16, n);

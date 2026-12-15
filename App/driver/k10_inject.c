@@ -147,7 +147,11 @@ static uint8_t run(const uint8_t *img, uint16_t len, uint32_t addr)
     uint32_t got = 0;
     for (uint8_t i = 0; i < 8; i++) {
         const char d = h[i];
-        got = (got << 4) | (uint32_t)(d <= '9' ? d - '0' : (d | 0x20) - 'a' + 10);
+        uint32_t nib;
+        if (d >= '0' && d <= '9') nib = (uint32_t)(d - '0');
+        else if ((d | 0x20) >= 'a' && (d | 0x20) <= 'f') nib = (uint32_t)((d | 0x20) - 'a' + 10);
+        else return MI_CHECKSUM;
+        got = (got << 4) | nib;
     }
     if (got != sum)
         return MI_CHECKSUM;

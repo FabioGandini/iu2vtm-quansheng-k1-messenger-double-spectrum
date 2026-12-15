@@ -237,6 +237,10 @@ static void pend_flush(void)
     if (gPendLen < 2u)
         return;
     const uint16_t n = (uint16_t)(gPend[0] | (gPend[1] << 8));
+    if (2u + n > gPendLen) {
+        gPendLen = 0;
+        return;
+    }
     frame_now(gPend + 2, n);
     gTxGap10ms = 0;
     gPendLen = (uint16_t)(gPendLen - 2u - n);
@@ -465,6 +469,10 @@ void K10_BLE_Diag(uint8_t o[32])
  * the last frame, nothing being written by the phone. False = try again. */
 bool K10_BLE_SendAudio(const uint8_t *payload, uint16_t n)
 {
+    if ((uint8_t)K10_BLE_RxPos() != gRd) {
+        gRxQuiet10ms = 0;
+        return false;
+    }
     if (!gOn || !gBleLinked || gPendLen || sTxI < sTxN || gTxGap10ms < AUDIO_GAP_10MS ||
         gRxQuiet10ms < AUDIO_QUIET_10MS || n + 8u > sizeof(sTx))
         return false;
@@ -500,6 +508,7 @@ static uint16_t sRunLen;
 static uint32_t sRunAddr;
 
 bool K10_BLE_Hooked(void) { return gOn && sHooked; }
+void K10_BLE_ClearScratch(void) { sBlobMax = 0; }
 
 static uint32_t crc32(const uint8_t *p, uint16_t n)
 {
@@ -559,20 +568,25 @@ uint8_t K10_BLE_InjectCmd(const uint8_t *d, uint16_t n, uint8_t *out, bool *run)
                 sBlobMax = (uint16_t)(off + k);
         }
     } else if (op == 2) {
-        const uint16_t len = n >= 11 ? (uint16_t)(d[1] | d[2] << 8) : 0;
-        uint32_t addr, crc;
-        memcpy(&addr, d + 3, 4);
-        memcpy(&crc, d + 7, 4);
-        if (n < 11 || len < 4 || len > sBlobMax || addr < MI_ADDR_LO || addr + len > MI_ADDR_HI)
+        if (n < 11) {
             st = 1;
-        else if (crc32(sBlob, len) != crc)
-            st = 2;
-        else if (!gOn)
-            st = 3;
-        else {
-            sRunLen = len;
-            sRunAddr = addr;
-            *run = true;
+        } else {
+            const uint16_t len = (uint16_t)(d[1] | d[2] << 8);
+            uint32_t addr, crc;
+            memcpy(&addr, d + 3, 4);
+            memcpy(&crc, d + 7, 4);
+            if (len < 4 || len > sBlobMax || len > MI_ADDR_HI - MI_ADDR_LO ||
+                addr < MI_ADDR_LO || addr > MI_ADDR_HI - len)
+                st = 1;
+            else if (crc32(sBlob, len) != crc)
+                st = 2;
+            else if (!gOn)
+                st = 3;
+            else {
+                sRunLen = len;
+                sRunAddr = addr;
+                *run = true;
+            }
         }
     } else if (op == 3) {
         sBlobMax = 0;                   /* forget what was staged */
@@ -608,6 +622,7 @@ void K10_BLE_InjectRun(void)
     sInjResult = MI_Run(&io, sBlob, sRunLen, sRunAddr);
     sInjCount++;
     sRunLen = 0;
+    sBlobMax = 0;
     sHooked = sInjResult == MI_OK;
     gBleLinked = false;
     gRd = (uint8_t)K10_BLE_RxPos();     /* what MI_Run read is not for the parsers */
