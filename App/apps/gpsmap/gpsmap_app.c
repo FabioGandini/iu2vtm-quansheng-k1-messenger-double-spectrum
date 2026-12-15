@@ -718,8 +718,6 @@ static void show_error(void)
     A->print_inverse(text, 2u, 0u, true, true, 26u);
     asset(T_NO_MAP, text, T_NO_MAP_LEN);
     A->print_bold(text, 0u, 127u, 2u);
-    asset(T_INSTALL, text, T_INSTALL_LEN);
-    A->print_normal(text, 0u, 127u, 4u);
     A->draw_battery();
 }
 
