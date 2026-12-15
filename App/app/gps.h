@@ -64,6 +64,7 @@ void GPS_SaveSettings(void);
 void GPS_Poll(void);              // every 10 ms: drain the DMA ring, parse NMEA
 void GPS_Tick500ms(void);         // silence watchdog
 bool GPS_IsPresent(void);         // valid NMEA seen since boot (false on K10 Basic)
+bool GPS_IsAbsent(void);          // probe completed without valid NMEA
 /* Poll the receiver and return only a recent onboard fix, in micro-degrees.
  * This remains reliable while an overlay owns the foreground loop and the
  * normal 10 ms / 500 ms application slices are suspended. After a long gap it

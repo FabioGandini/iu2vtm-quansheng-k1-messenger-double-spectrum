@@ -151,6 +151,7 @@ target_link_options(${EXE_NAME} PRIVATE -Wl,--no-warn-rwx-segment)
 # a global toolchain optimization, independent of multiboot. The linker script
 # reads __min_heap_size when defined, else keeps its 0x200 default.
 if(ENABLE_NO_HEAP)
+    target_compile_definitions(App INTERFACE ENABLE_NO_HEAP)
     target_link_options(${EXE_NAME} PRIVATE "-Wl,--defsym=__min_heap_size=0")
 endif()
 

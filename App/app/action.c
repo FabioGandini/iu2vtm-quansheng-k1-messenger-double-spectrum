@@ -179,10 +179,12 @@ bool ACTION_IsAvailable(uint8_t action)
         return false;
 
 #ifdef ENABLE_FEAT_K10_GPS
-    if ((action == ACTION_OPT_GPS || action == ACTION_OPT_GPS_INFO) &&
-        !GPS_IsPresent())
+    /* UNKNOWN means the non-blocking probe is still running. The GPS toggle
+     * remains selectable until the probe actually proves the module absent. */
+    if (action == ACTION_OPT_GPS && GPS_IsAbsent())
         return false;
-    if (action == ACTION_OPT_GPS_INFO && !gGps.enabled)
+    if (action == ACTION_OPT_GPS_INFO &&
+        (!GPS_IsPresent() || !gGps.enabled))
         return false;
 #endif
 

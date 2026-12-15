@@ -541,6 +541,11 @@ bool GPS_IsPresent(void)
     return gpsPresence == GPS_PRESENCE_PRESENT;
 }
 
+bool GPS_IsAbsent(void)
+{
+    return gpsPresence == GPS_PRESENCE_ABSENT;
+}
+
 void GPS_Tick500ms(void)
 {
     // Redraw the status bar only when the marker changes.

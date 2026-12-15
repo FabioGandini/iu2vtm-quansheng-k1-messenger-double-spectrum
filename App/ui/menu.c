@@ -1871,7 +1871,7 @@ void UI_DisplayMenu(void)
         case MENU_GPS:
         case MENU_GPS_DST:
             FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, gSubMenuSelection);
-            if (!GPS_IsPresent()) {
+            if (GPS_IsAbsent()) {
                 strcpy(top_right_badge, "N/A");
                 top_right_badge_line = 5;
             }
@@ -1879,7 +1879,7 @@ void UI_DisplayMenu(void)
 
         case MENU_GPS_TZ:
             GPS_FormatTz(String, gSubMenuSelection);
-            if (!GPS_IsPresent()) {
+            if (GPS_IsAbsent()) {
                 strcpy(top_right_badge, "N/A");
                 top_right_badge_line = 5;
             }
