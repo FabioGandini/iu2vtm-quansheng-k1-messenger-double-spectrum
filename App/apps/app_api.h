@@ -835,9 +835,10 @@ typedef struct app_api {
      * RX for every app (the PA4 capture and the RAM of its buffers become the
      * app's); the first POLL starts it again for this app, on its own: do not
      * open the PA4 capture (af_capture_*) as well. While RX runs, the stack
-     * must stay above the RX buffers: about 2 KiB below app_main's caller,
-     * where an app that leaves RX off has about 4.2 KiB (the launcher already
-     * uses about 1 KiB; sys_debug gives the exact limits).
+     * must stay above the RX buffers: about 2 KiB below app_main's caller
+     * on the UV-K10 Pro and 3 KiB on the UV-K1 / UV-K5 V3, where an app that
+     * leaves RX off has about 4.2 KiB and 5 KiB (the launcher already uses
+     * about 1 KiB; sys_debug gives the exact limits).
      *
      * POLL drains the samples taken since the previous call (53 ms of them
      * at most; older ones are lost) through the demodulator; a frame it
