@@ -25,8 +25,8 @@ Three firmware settings complement the application:
 | Setting | Function |
 |---|---|
 | `AprsRx` | Listen for and log APRS frames in the background, even while the application is closed |
-| `AprsAck` | Automatically acknowledge numbered messages addressed to the station |
-| `AprsBcn` | Continue in the background using the beacon interval saved by APRS TX |
+| `AprsAk` | Automatically acknowledge numbered messages addressed to the station |
+| `AprsBn` | Continue in the background using the beacon interval saved by APRS TX |
 
 Opening APRS RX starts the decoder even when `AprsRx` is disabled. After the
 application closes, however, listening continues only when `AprsRx` is
@@ -109,7 +109,7 @@ The upper capsule shows the selected interval (`1m`, `5m`, etc.) and displays
 number of frames sent since launch.
 
 The interval runs while the TX screen remains open. After the application
-closes, the firmware continues it silently only when `AprsBcn` is enabled. The
+closes, the firmware continues it silently only when `AprsBn` is enabled. The
 level, twist, display mode and interval are persistent and shared by visible
 and silent transmissions.
 
