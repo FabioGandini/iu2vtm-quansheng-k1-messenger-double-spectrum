@@ -173,7 +173,8 @@ The current app collection includes:
 - tools and diagnostics: ChannelBook, AF Scope, AF Spectro, GPS Map, GPS Info
   (the satellites of the UV-K10 Pro GNSS), QR Map, Resistor, System Info and
   Flash Map,
-- games and demos: Breakout, Cube3D, Hell Maze, Minesweeper, Plasma, Rapid Roll,
+- games and demos: Bad Apple (the whole film, 128 x 64 at 15 fps, in one
+  paged app), Breakout, Cube3D, Hell Maze, Minesweeper, Plasma, Rapid Roll,
   Snake, Sokoban, Space Impact and Tetris.
 
 APRS RX receives AX.25 UI frames using Bell 202 AFSK at 1200 baud, displays
