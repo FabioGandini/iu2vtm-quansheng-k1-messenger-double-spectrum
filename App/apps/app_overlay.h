@@ -341,6 +341,9 @@ void APP_BootCallsign(char *buf, uint8_t len);
  * slot's map lists, which the host chose free. The pages an app takes and
  * the App Index order are independent. */
 uint8_t APP_SlotInfo(uint8_t slot, app_header_t *out_header);
+
+/* u in decimal at dst, not NUL-terminated; returns the end (append_u32). */
+char *APP_AppendU32(char *dst, uint32_t u);
 uint8_t APP_SlotOrder(uint8_t slot);
 uint8_t APP_SlotSetOrder(uint8_t slot, uint8_t order);
 uint8_t APP_SlotEnsureOrder(uint8_t slot);
