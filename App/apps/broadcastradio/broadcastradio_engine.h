@@ -35,12 +35,26 @@ static const uint8_t amStepKHz[4] = {1u, 5u, 9u, 10u};
 #define AM_BAND(b)     ((uint8_t)((b)&0x0Fu))          /* band out of am_band       */
 #define AM_STEPSEL(b)  ((uint8_t)((b)>>4))             /* step index out of am_band */
 
+/* v rounded down to the AM raster, a multiple of the step (the 9 kHz channels
+ * are 531, 540 ... and the 10 kHz ones 530, 540 ...), by subtraction: no
+ * divide routine in the root. A few ms at worst (SW, 1 kHz). */
+static __attribute__((noinline, unused)) uint16_t amFloor(uint16_t v, uint16_t s)
+{
+    uint16_t r=v;
+    while(r>=s) r=(uint16_t)(r-s);
+    return (uint16_t)(v-r);
+}
+
 /* ---- active-page context <-> store ---- */
-static inline void ctx_limits(void)
+/* AM limits on the raster of the step, so that tuning, wrapping and scanning
+ * stay on the channels, and an auto scan from lo meets hi and stops. */
+static __attribute__((noinline, unused)) void ctx_limits(void)
 {
     if(g.ctx.is_am){
-        g.ctx.lo=amLo[g.ctx.band]; g.ctx.hi=amHi[g.ctx.band];
-        g.ctx.step=amStepKHz[AM_STEPSEL(g.store.am_band)]; g.ctx.nband=3u;
+        uint16_t s=amStepKHz[AM_STEPSEL(g.store.am_band)];
+        g.ctx.step=s; g.ctx.nband=3u;
+        g.ctx.lo=amFloor((uint16_t)(amLo[g.ctx.band]+s-1u),s);
+        g.ctx.hi=amFloor(amHi[g.ctx.band],s);
     } else {
         g.ctx.lo=A->fm_lo(g.ctx.band); g.ctx.hi=A->fm_hi(g.ctx.band);
         g.ctx.step=1u; g.ctx.nband=4u;
@@ -209,6 +223,19 @@ static inline void startAuto(void)
     g.ctx.freq=g.ctx.lo; radio_mute(true); radio_tune(); settle();
 }
 
+/* ---- AM VFO entry in kHz: tune to it once it is in the band and no further
+ * digit could keep it there (always so on LW and MW; on SW, 2300-2610 could
+ * still become 23000-26100), or on MENU (force). Returns the value typed. ---- */
+static __attribute__((noinline, unused)) uint32_t amEntry(bool force)
+{
+    uint32_t v=0;
+    for(uint8_t i=0;i<g.inIdx;i++) v=v*10u+g.inBox[i];
+    if(v>=g.ctx.lo && v<=g.ctx.hi && (force || g.inIdx>=5u || v*10u>g.ctx.hi)){
+        g.ctx.sel_freq=(uint16_t)v; g.ctx.freq=(uint16_t)v; radio_tune(); g.inIdx=0;
+    }
+    return v;
+}
+
 /* ---- digit entry: 2-digit channel (MR / save), MHz (FM VFO), kHz (AM VFO) ---- */
 static inline void digit(uint8_t d)
 {
@@ -222,12 +249,9 @@ static inline void digit(uint8_t d)
         }
         return;
     }
-    if(g.ctx.is_am){                                            /* AM VFO: kHz, commit in-band */
+    if(g.ctx.is_am){                                            /* AM VFO: kHz */
         if(g.inIdx<5) g.inBox[g.inIdx++]=d;
-        uint32_t v=0;
-        for(uint8_t i=0;i<g.inIdx;i++) v=v*10u+g.inBox[i];
-        if(v>=g.ctx.lo && v<=g.ctx.hi){ g.ctx.sel_freq=(uint16_t)v; g.ctx.freq=(uint16_t)v; radio_tune(); g.inIdx=0; }
-        else if(v>g.ctx.hi){ g.inBox[0]=d; g.inIdx=1; }
+        if(amEntry(false)>g.ctx.hi || g.inIdx>=5u){ g.inBox[0]=d; g.inIdx=1; }  /* past it: restart */
         return;
     }
     /* FM VFO: 4 digits, with the leading-digit>1 zero-pad trick */
@@ -239,9 +263,11 @@ static inline void digit(uint8_t d)
     }
 }
 
-/* ---- MENU: save (VFO) / delete (MR), persisted at once to the store ---- */
+/* ---- MENU: save (VFO) / delete (MR), persisted at once to the store. With
+ * an AM frequency being typed, MENU tunes to it (in band) or drops it. ---- */
 static inline void menu(void)
 {
+    if(g.ctx.is_am && g.inIdx && !g.ctx.is_mr && !g.askSave){ amEntry(true); g.inIdx=0; return; }
     g.inIdx=0;
     if(!g.ctx.is_mr){
         if(g.askSave){ g.ctx.ch[g.savePos]=g.ctx.freq; ctx_save(); br_store_save(); }
@@ -282,14 +308,14 @@ static inline void cycleBand(void)
     if(g.ctx.freq<g.ctx.lo||g.ctx.freq>g.ctx.hi){ g.ctx.freq=g.ctx.lo; g.ctx.sel_freq=g.ctx.lo; }
     radio_tune();
 }
-/* F+key / long-press. F+2 (swap) and F+STAR (auto-scan) are routed by the root
- * to the life and scan leaves, so they are not handled here (that keeps the
- * keys leaf from pulling in swapRx and the scan machine). */
+/* F+key / long-press. F+1 / BAND (band), F+2 / A/B (swap or AM step) and
+ * F+STAR (auto-scan) are routed by the root to the life and scan leaves, so
+ * they are not handled here (that keeps the keys leaf from pulling in the band
+ * limits, swapRx and the scan machine). */
 static inline void func(uint8_t key)
 {
     switch(key){
         case APP_KEY_0: g.running=false; break;
-        case APP_KEY_1: cycleBand(); break;
         case APP_KEY_3: toggleMr(); break;
         default: break;
     }

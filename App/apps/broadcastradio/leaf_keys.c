@@ -22,13 +22,12 @@ void br_key(uint8_t key, uint8_t kind)
     }
     if(kind==BR_FKEY || kind==BR_LONG){ func(key); return; }
     if(key<=APP_KEY_9){ digit(key); return; }
-    switch(key){                                     /* STAR, A/B and scan-direction
+    switch(key){                                     /* STAR, BAND, A/B and scan-direction
                                                         UP/DOWN are routed by the root
                                                         to the scan / life leaves */
         case APP_KEY_UP:
         case APP_KEY_DOWN:     upDown(A->nav_dir(key)); break;
         case APP_KEY_MENU:     menu(); break;
-        case APP_KEY_K10_BAND: cycleBand(); break;   /* plain BAND cycles the sub-band */
         case APP_KEY_K10_VM:   toggleMr(); break;
         case APP_KEY_EXIT:
             if(g.inIdx) g.inIdx--;

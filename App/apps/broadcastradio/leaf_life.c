@@ -52,15 +52,24 @@ void br_enter(void)
     radio_tune();
 }
 
-/* A/B or F+2: the FM page switches the demodulator; the AM page cycles the
- * tuning / scan step 1 -> 5 -> 9 -> 10 kHz, persisted in am_band bits 4-5. */
-void br_swap(void)
+/* BAND or F+1 (long 1): the next sub-band. A/B or F+2 (long 2): the FM page
+ * switches the demodulator; the AM page cycles the tuning / scan step
+ * 1 -> 5 -> 9 -> 10 kHz, persisted in am_band bits 4-5, and puts the VFO on
+ * the new step's raster. On the AM page without a Si4732, nothing. */
+void br_life_key(uint8_t key)
 {
+    if(g.ctx.is_am && !g.siOk) return;
+    if(key==APP_KEY_1 || key==APP_KEY_K10_BAND){ cycleBand(); return; }
     if(g.ctx.is_am){
-        if(!g.siOk || g.scanState) return;
+        if(g.scanState) return;
         uint8_t s=(uint8_t)((AM_STEPSEL(g.store.am_band)+1u)&3u);
         g.store.am_band=(uint8_t)((g.store.am_band&0x0Fu)|(uint8_t)(s<<4));
-        ctx_limits();            /* apply the new step to g.ctx.step at once */
+        ctx_limits();            /* the new step and its band limits at once */
+        if(!g.ctx.is_mr){
+            uint16_t f=amFloor(g.ctx.freq,g.ctx.step);
+            if(f<g.ctx.lo) f=g.ctx.lo;
+            g.ctx.freq=g.ctx.sel_freq=f; radio_tune();
+        }
         br_store_save();
         return;
     }

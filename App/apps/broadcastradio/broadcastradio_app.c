@@ -7,7 +7,7 @@
  * you may not use this file except in compliance with the License. (Apache-2.0)
  *
  * Broadcast Radio root (resident): the Si4732 bit-bang I2C driver, the unified
- * FM+AM memory store (one rec_log record in the app's big slot), the shared
+ * FM+AM memory store (one rec_log record in the app's own log sectors), the shared
  * display primitives and the key loop that pages the ui / keys / scan / life
  * leaves into the overlay window. F + BAND switches the FM and AM pages.
  */
@@ -139,31 +139,13 @@ void br_status(uint16_t title_off, uint8_t title_chars)
 /* ======================================================================
  * unified store: one rec_log record holding both memory banks and the
  * last page / frequency / mode, so the app resumes exactly where it was.
+ * The queue stays here (rec_log keeps it until app_main returns); loading
+ * the store at launch is the scan leaf's br_boot().
  * ====================================================================== */
 static void *const br_qrec[1] = { &g.store };
 static uint8_t      br_qcount;
-static app_log_queue_t br_queue = { br_qrec, &br_qcount };
+app_log_queue_t     br_queue = { br_qrec, &br_qcount };
 
-static void store_defaults(void)
-{
-    g.store.magic=BR_STORE_MAGIC;
-    g.store.page=PAGE_FM; g.store.fm_rx=0;
-    g.store.fm_band=0; g.store.fm_is_mr=0; g.store.fm_sel_ch=0;
-    g.store.am_band=(uint8_t)(1u|(2u<<4)); g.store.am_is_mr=0; g.store.am_sel_ch=0; /* MW, 9 kHz step (bits 4-5) */
-    g.store.fm_sel_freq=1000u; g.store.fm_freq_playing=1000u;        /* 100.0 MHz */
-    g.store.am_sel_freq=999u;  g.store.am_freq_playing=999u;         /* 999 kHz */
-    for(uint8_t i=0;i<BR_CH_MAX;i++){ g.store.fm_ch[i]=0xFFFFu; g.store.am_ch[i]=0xFFFFu; }
-}
-static void store_load(void)
-{
-    int32_t n=A->rec_log(APP_LOG_OPEN, sizeof(br_store_t), &br_queue);
-    if(n>0){
-        A->rec_log(APP_LOG_READ, 0, &g.store);
-        if(g.store.magic!=BR_STORE_MAGIC) store_defaults();
-    } else {
-        store_defaults();
-    }
-}
 void br_store_save(void)
 {
     br_qcount=1;                            /* the queue's one record is &g.store */
@@ -179,10 +161,11 @@ static void onKey(uint8_t key, uint8_t longPress)
     bool armed=g.fArm; g.fArm=false;
     if(armed && key==APP_KEY_K10_BAND){ g.switchReq=true; return; }   /* F + BAND = page switch */
 
-    /* scan and receiver swap run in the scan / life leaves, so the keys leaf
-     * stays small enough to fit the overlay window beside the root. */
-    if((armed && key==APP_KEY_2) || (!armed && key==APP_KEY_K10_AB)){
-        A->leaf_load(LEAF_LIFE); br_swap(); return;                   /* BK1080 <-> Si4732 */
+    /* scan, band and receiver swap run in the scan / life leaves, so the keys
+     * leaf stays small enough to fit the overlay window beside the root. */
+    if(key==APP_KEY_K10_AB || key==APP_KEY_K10_BAND ||
+       ((armed||longPress) && (key==APP_KEY_1||key==APP_KEY_2))){
+        A->leaf_load(LEAF_LIFE); br_life_key(key); return;            /* band, receiver, AM step */
     }
     if(key==APP_KEY_STAR){
         A->leaf_load(LEAF_SCAN); br_scan(armed||longPress); return;   /* STAR manual, F+STAR auto */
@@ -208,8 +191,7 @@ void app_main(const app_api_t *api)
     A=api; g.api=api;
     A->backlight_on();
 
-    store_load();
-    g.page = (g.store.page==PAGE_AM) ? PAGE_AM : PAGE_FM;
+    A->leaf_load(LEAF_SCAN); br_boot();                       /* the store, the page */
 
     A->fm_enter(g.store.fm_freq_playing, g.store.fm_band);   /* BK1080 + audio + VHF preamp */
     si_detect();

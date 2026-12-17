@@ -64,19 +64,39 @@ bool br_rds(void)
 static char *num2(char *o, uint8_t n){ if(n<10)*o++='0'; return br_putu(o,n); }
 static void numParen(char *o, uint8_t n, bool pad){ o=pad?num2(o,n):br_putu(o,n); *o++=')'; *o='\0'; }
 
-/* the big frequency: FM "ddd.d" MHz in the 7-seg font, AM the integer kHz */
+/* A frequency in the big digits (13 px each, the point 3 px) at x, then its
+ * unit ("MHz" / "kHz") in the small font on their bottom line, at ux. s needs
+ * room for TEXT_MAX (br_put_t reads that much). Placed so that digits + unit
+ * are centred on the screen:
+ *   FM  "ddd.d" 25..80, MHz 82..103; " dd.d" (center) 32..74, MHz 76..97
+ *   AM  n digits from 55 - 7n to 55 + 6n, kHz from 57 + 6n */
+static void bigUnit(char *s, uint8_t x, uint8_t ux, uint16_t unit, bool center)
+{
+    A->display_freq(s,x,0,center);
+    br_put_t(s,unit);
+    A->print_normal(s,ux,0,1);
+}
+static void amBig(char *s, uint8_t n)
+{
+    s[n]='\0';
+    bigUnit(s,(uint8_t)(55u-7u*n),(uint8_t)(57u+6u*n),T_KHZ,false);
+}
+
+/* the big frequency: FM "ddd.d" MHz, AM the integer kHz, both in the big
+ * digits with their unit. */
 static void freqBig(void)
 {
-    char s[10], *o;
+    char s[6u+TEXT_MAX], *o;
     if(g.ctx.is_am){
-        o=br_putu(s,g.ctx.freq); *o++=' '; o=br_put_t(o,T_KHZ);
-        A->print_bold(s,0,127,1);
+        o=br_putu(s,g.ctx.freq);
+        amBig(s,(uint8_t)(o-s));
     } else {
+        bool low=g.ctx.freq<1000u;                   /* below 100 MHz: one digit less */
         o=s;
-        if(g.ctx.freq<1000u)*o++=' ';
+        if(low)*o++=' ';
         o=br_putu(o,g.ctx.freq);
         o[0]=o[-1]; o[-1]='.'; o[1]='\0';
-        A->display_freq(s,36,0,true);
+        bigUnit(s,25,low?76u:82u,T_MHZ,true);
     }
 }
 
@@ -95,7 +115,7 @@ _Static_assert(RX_X-2u>TITLE_END_FM+1u && RX_END<BATT_X,
 
 void br_draw(void)
 {
-    char b[16], *o;
+    char b[6u+TEXT_MAX], *o;         /* br_put_t() at b + 6 at most (AM entry) */
     bool am=g.ctx.is_am;
 
     A->display_clear();
@@ -155,14 +175,12 @@ void br_draw(void)
             *o='\0';
             A->print_string(b,0,127,0,10);
         } else if(am){                                   /* AM kHz entry, left to right */
-            o=br_put_t(b,T_CH);
-            for(uint8_t k=0;k<g.inIdx;k++) *o++=(char)('0'+g.inBox[k]);
-            *o='\0';
-            A->print_string(b,0,127,0,10);
+            for(uint8_t k=0;k<g.inIdx;k++) b[k]=(char)('0'+g.inBox[k]);
+            amBig(b,g.inIdx);
         } else {                                         /* FM "ddd.d" */
             for(uint8_t k=0;k<4u;k++) b[k+(k==3u)]=(k<g.inIdx)?(char)('0'+g.inBox[k]):'-';
             b[3]='.'; b[5]='\0';
-            A->display_freq(b,36,0,false);
+            bigUnit(b,25,82,T_MHZ,false);
         }
     } else if(g.askSave||g.askDelete){
         o=br_put_t(b,T_CH); o=num2(o,(uint8_t)((g.askSave?g.savePos:g.ctx.sel_ch)+1)); *o='\0';

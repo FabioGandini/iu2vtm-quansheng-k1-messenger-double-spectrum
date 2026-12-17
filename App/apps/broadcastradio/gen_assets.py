@@ -32,6 +32,7 @@ a.text("T_VFO", "VFO")
 a.text("T_VFO_CH", "VFO(CH")
 a.text("T_CH", "CH-")
 a.text("T_KHZ", "kHz")
+a.text("T_MHZ", "MHz")
 a.text("T_NOSI", "SI4732 ABSENT")
 a.text("T_NOSI2", "AM UNAVAIL")
 a.table("BAND_NAME", ["87.5-108M", "76-108M", "76-90M", "64-76M"])  # FM band 0..3

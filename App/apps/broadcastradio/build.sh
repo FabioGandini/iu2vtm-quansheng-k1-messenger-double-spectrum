@@ -6,7 +6,7 @@ set -euo pipefail
 
 APP="$(basename "$PWD")"
 APP_NAME="FM/AM Radio"              # menu display name (<= 11 chars); slug/dir stays broadcastradio
-APP_VER="0.3"
+APP_VER="0.4"
 APP_API_MIN=5
 APP_VMA=${APP_VMA:-0x20000280}
 LEAF_WIN_SIZE=0x680                 # 1664 B leaf window; root budget = 4096 - this (2432 B)
@@ -53,16 +53,12 @@ done
 step 5 pack
 python3 ../pack_app.py "${APP}.bin" "${OUT}.app" --name "$APP_NAME" --ver "$APP_VER" \
     --api-min "$APP_API_MIN" --vma "$APP_VMA" --win-size "$LEAF_WIN_SIZE" \
-    --assets "${APP}_assets.bin" --shortcut fm --big-slot --require fm \
+    --assets "${APP}_assets.bin" --shortcut fm --log-sectors 2 --require fm \
     "${leaves[@]}" >/dev/null
 trap - ERR
 
-ROOT=$(wc -c < "${APP}.bin")
-CODE=$(od -An -tu4 -j8 -N4 "${OUT}.app" | tr -d ' ')   # app_header_t.code_size
-WIN=$((LEAF_WIN_SIZE)); BIG=0
-for ((i = 0; i < NLEAF; i++)); do
-    size=$(wc -c < "leaf$i.bin"); [ "$size" -gt "$BIG" ] && BIG=$size
-done
-printf '\r  ✅ %-12s %5d B  (%3d%% of 12 KiB)  ->  %s.app   (big slot · paged · root %d/%d B · %d leaves, largest %d/%d B)\n' \
-       "$APP_NAME" "$CODE" "$(( CODE * 100 / 12288 ))" "$OUT" \
-       "$ROOT" "$((4096 - WIN))" "$NLEAF" "$BIG" "$WIN"
+# --log-sectors 2: the record log (the FM/AM store) takes two sectors of its
+# own, past the code. Two, so that the ring erase never drops the only copy.
+# Its size class, root and largest leaf (app_report.sh).
+. ../app_report.sh
+app_report "$APP_NAME" "${OUT}.app" "${APP}.bin"

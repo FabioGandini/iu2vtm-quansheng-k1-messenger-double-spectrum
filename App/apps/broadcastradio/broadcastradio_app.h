@@ -21,7 +21,7 @@
  * Pages: LEAF_FM (BK1080 or Si4732, A/B swaps) and LEAF_AM (Si4732 only; without
  * a Si4732 the page shows SI4732 ABSENT and no tuning is possible). F + BAND
  * switches page; BAND alone cycles the sub-band. The two 48-channel memory banks
- * and all state live together in ONE rec_log record (the app's own flash), so
+ * and all state live together in ONE rec_log record (the app's own log sectors), so
  * returning to the app restores the exact page and frequency it was left on,
  * and the FM and AM memories are never dispersed nor overlaid.
  */
@@ -46,7 +46,7 @@
 
 #define BR_CH_MAX 48u                /* memories per band set, as the resident FM */
 
-/* ---- unified persistent store (one rec_log record in the app's big slot) ---- */
+/* ---- unified persistent store (one rec_log record in the app's log sectors) ---- */
 #define BR_STORE_MAGIC 0x32415242u   /* 'B','R','A','2' little-endian */
 
 typedef struct {
@@ -109,6 +109,7 @@ extern br_globals_t g;
 extern const app_api_t *A;
 
 /* ---- root services the leaves and engine call ---- */
+extern app_log_queue_t br_queue;     /* the store's rec_log queue (one record)  */
 char *br_put_t(char *o, uint16_t off);
 char *br_putu(char *o, uint16_t v);
 void  br_status(uint16_t title_off, uint8_t title_chars);
@@ -126,9 +127,11 @@ void br_key(uint8_t key, uint8_t kind); /* keys */
 bool br_tick(void);                  /* scan: one scan step, true = redraw       */
 void br_scan(bool autoscan);         /* scan: start/stop manual or auto scan     */
 void br_scan_dir(int8_t dir);        /* scan: change direction while scanning    */
+void br_boot(void);                  /* scan: load the store at launch, the page */
 void br_enter(void);                 /* life */
 void br_leave(void);                 /* life */
-void br_swap(void);                  /* life: BK1080 <-> Si4732 (FM page)         */
+void br_life_key(uint8_t key);       /* life: BAND / F+1 band, A/B / F+2 receiver
+                                        (FM page) or AM step                     */
 
 /* key kinds */
 #define BR_SHORT  0u
