@@ -173,13 +173,17 @@ msg_ui, msg = block([("TITLE", "APRS MSG")])
 # MSG draws one of seven states, or one of the two field hints.  Keep the
 # strings compact, but precede them with (offset, length) byte pairs.  The leaf
 # can then select and size the capsule with one indexed lookup instead of a
-# chain of string-address comparisons plus a strlen loop. The hints name UP
-# and DOWN, which select the fields: V/M opens the digipeater.
+# chain of string-address comparisons plus a strlen loop. The hints name the
+# K10 Pro's RIGHT and LEFT keys (APP_KEY_DOWN and APP_KEY_UP), which select the
+# fields: V/M opens the digipeater. The last label is the capsule the leaf
+# draws in front of either field hint.
 MSG_BOTTOM_LABELS = (
     "WAIT ACK", "ACK", "NO ACK", "NOT SENT", "NO CALL", "BAD DEST", "EMPTY",
-    "DOWN TEXT M SEND", "UP TO M SEND",
+    "RIGHT TEXT", "LEFT TO", "M SEND",
 )
+MSG_BOTTOM_SEND = 9
 msg["BOTTOM"] = len(msg_ui)
+msg["BOTTOM_SEND"] = MSG_BOTTOM_SEND
 bottom_info = bytearray()
 bottom_text = bytearray()
 bottom_text_at = len(msg_ui) + len(MSG_BOTTOM_LABELS) * 2

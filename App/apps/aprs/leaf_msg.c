@@ -169,9 +169,16 @@ static void draw(void)
                                             (uint8_t)(MSG_EMPTY + m.field);
     const uint8_t *bottom_info = (const uint8_t *)ui + MSG_T_BOTTOM +
                                  bottom_index * 2u;
-    const char *bottom = ui + bottom_info[0];
-    A->print_inverse(bottom, 2u, 6u, false, true,
-                     (uint8_t)(2u + bottom_info[1] * 4u));
+    uint8_t x = 2u;
+    if (!m.status) {   /* idle: MENU's own capsule, then the field hint */
+        const uint8_t *send = (const uint8_t *)ui + MSG_T_BOTTOM +
+                              MSG_T_BOTTOM_SEND * 2u;
+        x = (uint8_t)(2u + send[1] * 4u);
+        A->print_inverse(ui + send[0], 2u, 6u, false, true, x);
+        x = (uint8_t)(x + 4u);
+    }
+    A->print_inverse(ui + bottom_info[0], x, 6u, false, true,
+                     (uint8_t)(x + bottom_info[1] * 4u));
     A->asset_read((uint16_t)(EDIT_UI + EDIT_T_MODE_UP + m.mode * 4u),
                   row, 4u);
     A->print_inverse(row, 115u, 6u, false, true, 127u);
