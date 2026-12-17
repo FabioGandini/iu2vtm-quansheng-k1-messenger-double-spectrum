@@ -329,6 +329,16 @@ class Emu:
         u.hook_add(UC_HOOK_CODE, self.on_stub, begin=STUB, end=STUB + 4 * len(fields))
         for a in self.patched:
             u.hook_add(UC_HOOK_CODE, self.on_patched, begin=a, end=a + 1)
+        # The scenario's models of the app's own functions (app_hooks: symbol
+        # -> handler(emu)), for a chip the emulator does not have: the function
+        # becomes "bx lr" and the handler sets its result. Root functions only:
+        # a leaf's code is copied over the patch at each leaf_load.
+        self.app_hooks = {}
+        for name, fn in scenario.get("app_hooks", {}).items():
+            a = self.app[name] & ~1
+            u.mem_write(a, b"\x70\x47")
+            self.app_hooks[a] = fn
+            u.hook_add(UC_HOOK_CODE, self.on_app_hook, begin=a, end=a + 1)
         self.t_end = self.shots[-1][1] + 50
 
     # ---- helpers ----
@@ -407,6 +417,9 @@ class Emu:
         if name == "FW_ASSETS_ReadStr" and n:
             d = d[:n - 1] + b"\0"
         u.mem_write(dst, d)
+
+    def on_app_hook(self, u, addr, size, data):
+        self.app_hooks[addr](self)
 
     def on_stub(self, u, addr, size, data):
         name = self.stubs.get(addr)
@@ -934,6 +947,26 @@ def band_rssi(t, rng, f):
     return level + rng.gauss(0, 1.5)
 
 
+def si4732_cmd(e):
+    """Broadcast Radio's si_cmd(c, n, r, rn): a Si4732 that answers every
+    command at once (CTS), is a Si4732 (GET_REV), has its tune done (STCINT)
+    on a valid station (TUNE_STATUS) and holds no RDS group."""
+    c, r, rn = e.r(0), e.r(2), e.r(3)
+    cmd = e.u.mem_read(c, 1)[0]
+    out = bytearray(rn)
+    if rn:
+        out[0] = 0x80                                     # CTS
+        if cmd == 0x10 and rn > 1:                        # GET_REV: part number 0x20
+            out[1] = 0x20
+        elif cmd == 0x14:                                 # GET_INT_STATUS: STCINT
+            out[0] |= 0x01
+        elif cmd in (0x22, 0x42) and rn > 1:              # FM / AM_TUNE_STATUS: VALID
+            out[1] = 0x01
+        e.u.mem_write(r, bytes(out))
+    e.tick(0.5)
+    e.ret(1)
+
+
 def presses(start_ms, *keys, step=250, hold=120):
     """Key presses one after the other from start_ms: (time, code, duration)."""
     return [(start_ms + i * step, KEYS[k], hold) for i, k in enumerate(keys)]
@@ -1021,6 +1054,12 @@ SCENARIOS = {
     "kisstnc": dict(shots=[("main", 5500)], audio=aprs_audio, freq=14480000, rssi=steady_rssi(-88),
                     usb_host=True),
     "sigfind": dict(shots=[("main", 3000)], audio=lambda: tones_audio((1000, 200)), rssi=steady_rssi(-82)),
+    # Broadcast Radio's AM page on the Si4732 (F, then BAND = 22, the UV-K10
+    # BAND key), RNE Madrid typed in (585 kHz on MW, 9 kHz step). The emulated
+    # GPIO reads zeros, so the probe sees an ACK; si_cmd is the chip's model.
+    "broadcastradio": dict(shots=[("main", 3500)],
+                           keys=presses(800, "F") + [(1100, 22, 120)] + presses(2200, "5", "8", "5"),
+                           app_hooks={"si_cmd": si4732_cmd}),
     # A few memory channels in three scan lists, for the mr service.
     "channelbook": dict(shots=[("main", 1500)], lists=["2M", "70CM", "PMR"],
                         channels=[(14550000, "CALL 2M", 1), (14565000, "R2 RELAIS", 1),
