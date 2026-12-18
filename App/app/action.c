@@ -819,6 +819,14 @@ void ACTION_SetRxMode(uint8_t mode)
 }
 #endif
 
+static void rx_mode_keep(void)
+{
+    gDW = gEeprom.DUAL_WATCH;
+    gCB = gEeprom.CROSS_BAND_RX_TX;
+    gSaveRxMode = true;
+    gRequestSaveSettings = true;
+}
+
 void ACTION_RxMode(void)
 {
 #ifdef ENABLE_FEAT_F4HWN_FULL_WATCH
@@ -837,16 +845,13 @@ void ACTION_RxMode(void)
 #endif
 
     ACTION_Update();
-    gDW = gEeprom.DUAL_WATCH;
-    gCB = gEeprom.CROSS_BAND_RX_TX;
-    gSaveRxMode = true;
-    gRequestSaveSettings = true;
+    rx_mode_keep();
 }
 
 void ACTION_MainOnly(void)
 {
-    static bool cycle = 0;
-    static uint8_t dw = 0;
+    const bool cycle = !(gEeprom.DUAL_WATCH | gEeprom.CROSS_BAND_RX_TX);
+    static uint8_t dw = DUAL_WATCH_CHAN_A;
     static uint8_t cb = 0;
 
     if (cycle) {
@@ -860,8 +865,8 @@ void ACTION_MainOnly(void)
         gEeprom.CROSS_BAND_RX_TX = 0;
     }
 
-    cycle = !cycle;
     ACTION_Update();
+    rx_mode_keep();
 }
 
 #ifdef ENABLE_FEAT_F4HWN_AUDIO
