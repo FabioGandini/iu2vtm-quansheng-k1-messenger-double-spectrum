@@ -837,6 +837,10 @@ void ACTION_RxMode(void)
 #endif
 
     ACTION_Update();
+    gDW = gEeprom.DUAL_WATCH;
+    gCB = gEeprom.CROSS_BAND_RX_TX;
+    gSaveRxMode = true;
+    gRequestSaveSettings = true;
 }
 
 void ACTION_MainOnly(void)

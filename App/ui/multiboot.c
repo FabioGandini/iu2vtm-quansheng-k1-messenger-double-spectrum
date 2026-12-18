@@ -430,11 +430,6 @@ void UI_MultibootSelector(void)
     {
         mb_render_slots(selected, headers, status);
         KEY_Code_t key = mb_get_key();
-#ifdef ENABLE_K10
-        /* K10: left (KEY_DOWN) = previous slot, right (KEY_UP) = next slot */
-        if (key == KEY_UP)        key = KEY_DOWN;
-        else if (key == KEY_DOWN) key = KEY_UP;
-#endif
 
         if (key == KEY_EXIT)
         {

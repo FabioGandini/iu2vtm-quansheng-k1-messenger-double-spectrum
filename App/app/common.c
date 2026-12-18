@@ -35,14 +35,22 @@ void COMMON_SwitchVFOs()
         gHasVfoBackup = false;
     }
 
-    if (gEeprom.CROSS_BAND_RX_TX != CROSS_BAND_OFF)
+    if (gEeprom.CROSS_BAND_RX_TX != CROSS_BAND_OFF) {
         gEeprom.CROSS_BAND_RX_TX = gEeprom.TX_VFO + 1;
+        #ifdef ENABLE_FEAT_F4HWN
+            gCB = gEeprom.CROSS_BAND_RX_TX;
+        #endif
+    }
     if (gEeprom.DUAL_WATCH != DUAL_WATCH_OFF
 #ifdef ENABLE_FEAT_F4HWN_FULL_WATCH
         && gEeprom.DUAL_WATCH != DUAL_WATCH_FULL
 #endif
-    )
+    ) {
         gEeprom.DUAL_WATCH = gEeprom.TX_VFO + 1;
+        #ifdef ENABLE_FEAT_F4HWN
+            gDW = gEeprom.DUAL_WATCH;
+        #endif
+    }
 
     gRequestSaveSettings  = 1;
     gFlagReconfigureVfos  = true;

@@ -1118,6 +1118,7 @@ static void k10_digit(KEY_Code_t Key, bool longPress)
     case KEY_1:
         if (!longPress) {                          /* squelch 0..9 */
             gEeprom.SQUELCH_LEVEL = (gEeprom.SQUELCH_LEVEL + 1) % 10;
+            gSquelchLevelOriginal = 10;
             gRequestSaveSettings = 1;
             gVfoConfigureMode = VFO_CONFIGURE;
         } else {                                   /* frequency step */
@@ -1137,8 +1138,12 @@ static void k10_digit(KEY_Code_t Key, bool longPress)
             return;
 #endif
         } else {                                   /* dual watch on/off */
-            gEeprom.DUAL_WATCH = gEeprom.DUAL_WATCH == DUAL_WATCH_OFF ? DUAL_WATCH_CHAN_A : DUAL_WATCH_OFF;
+            gEeprom.DUAL_WATCH = gEeprom.DUAL_WATCH == DUAL_WATCH_OFF ? (gEeprom.TX_VFO + 1) : DUAL_WATCH_OFF;
             ACTION_Update();
+            gDW = gEeprom.DUAL_WATCH;
+            gCB = gEeprom.CROSS_BAND_RX_TX;
+            gSaveRxMode = true;
+            gRequestSaveSettings = true;
         }
         gUpdateDisplay = true;
         return;

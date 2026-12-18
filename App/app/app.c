@@ -1836,12 +1836,6 @@ void CheckKeys(void)
         if (Key != KEY_INVALID)
             gK10ExtraF = KEYBOARD_K10ExtraKey();
     }
-    /* K10 left/right: left lowers values and frequency (KEY_DOWN), but in a
-     * menu list left must go to the previous entry, i.e. KEY_UP (user M10) */
-    if (gScreenToDisplay == DISPLAY_MENU && !gIsInSubMenu) {
-        if (Key == KEY_UP)        Key = KEY_DOWN;
-        else if (Key == KEY_DOWN) Key = KEY_UP;
-    }
 #endif
 
     if (Key != KEY_INVALID) // any key pressed
@@ -1912,6 +1906,32 @@ void APP_TimeSlice10ms(void)
     gNextTimeslice = false;
 
 #ifdef ENABLE_K10
+    if (BOARD_K10_PowerOffPending()) {
+        if (flagSaveVfo || gRequestSaveVFO || gVfoStateChanged) {
+            flagSaveVfo = false;
+            gRequestSaveVFO = false;
+            gVfoStateChanged = true;
+            gScheduleVfoSave = true;
+            SETTINGS_SaveVfoIndicesFlush();
+        }
+        if (flagSaveSettings || gRequestSaveSettings) {
+            flagSaveSettings = false;
+            gRequestSaveSettings = false;
+            SETTINGS_SaveSettings();
+        }
+        if (flagSaveChannel || gRequestSaveChannel) {
+            const uint8_t mode = flagSaveChannel ? flagSaveChannel : gRequestSaveChannel;
+            flagSaveChannel = 0;
+            gRequestSaveChannel = 0;
+            SETTINGS_SaveChannel(gTxVfo->CHANNEL_SAVE, gEeprom.TX_VFO, gTxVfo, mode);
+        }
+#ifdef ENABLE_FMRADIO_EMBEDDED
+        if (gFlagSaveFM) {
+            gFlagSaveFM = false;
+            SETTINGS_SaveFM();
+        }
+#endif
+    }
     BOARD_K10_PowerPoll10ms();
     K10_GPS_Service10ms();
 

@@ -294,11 +294,11 @@ static struct { bool seeded; uint8_t n; char call[2][12]; int32_t la[2], lo[2]; 
 
 static void last_take(const char *call, int32_t la, int32_t lo)
 {
-    if (!gLast.n || strcmp(call, gLast.call[0]) != 0) {   /* a new station moves the newest down */
+    if (gLast.n) {                          /* shift newest down without callsign dedup */
         memcpy(gLast.call[1], gLast.call[0], 12);
         gLast.la[1] = gLast.la[0]; gLast.lo[1] = gLast.lo[0];
-        if (gLast.n < 2) gLast.n++;
     }
+    if (gLast.n < 2) gLast.n++;
     strcpy(gLast.call[0], call);
     gLast.la[0] = la; gLast.lo[0] = lo;
 }
@@ -306,7 +306,7 @@ static void last_take(const char *call, int32_t la, int32_t lo)
 bool K10_APRS_LastRow(uint8_t k, char *call, char *dist)
 {
     if (!gLast.seeded) {                    /* after power-on: the two newest received */
-        log_rec_t *const rp = &gRec;        /* stations with a position, from the log */
+        log_rec_t *const rp = &gRec;        /* packets with a position, from the log */
         #define r (*rp)
         gLast.seeded = true;
         uint16_t n;
@@ -314,8 +314,7 @@ bool K10_APRS_LastRow(uint8_t k, char *call, char *dist)
             int32_t la, lo;
             if (!log_get(i, &r, &n))
                 break;
-            if (r.dir == 'T' || !decode_pos(r.frame, n, &la, &lo) ||
-                (gLast.n && strcmp(r.call, gLast.call[0]) == 0))
+            if (r.dir == 'T' || !decode_pos(r.frame, n, &la, &lo))
                 continue;
             memcpy(gLast.call[gLast.n], r.call, 11); gLast.call[gLast.n][11] = 0;
             gLast.la[gLast.n] = la; gLast.lo[gLast.n] = lo;

@@ -388,6 +388,11 @@ void BOARD_K10_PowerOff(void)
     }
 }
 
+bool BOARD_K10_PowerOffPending(void)
+{
+    return gK10OffTicks >= 7;
+}
+
 /* Main loop, every 10 ms: the normal place to power off. */
 void BOARD_K10_PowerPoll10ms(void)
 {

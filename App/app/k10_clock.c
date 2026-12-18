@@ -240,9 +240,9 @@ bool K10_Clock_EditKey(KEY_Code_t key, bool pressed, bool held)
         if (gPos < 11) gPos++;
         gBeepToPlay = BEEP_1KHZ_60MS_OPTIONAL;
     } else if (key == KEY_UP) {
-        if (gPos < 11) gPos++;
-    } else if (key == KEY_DOWN) {
         if (gPos > 0) gPos--;
+    } else if (key == KEY_DOWN) {
+        if (gPos < 11) gPos++;
     } else if (key == KEY_MENU) {
         if (edit_commit()) {
             gEdit = false;

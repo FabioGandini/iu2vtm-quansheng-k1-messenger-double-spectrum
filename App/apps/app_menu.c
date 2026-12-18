@@ -399,11 +399,6 @@ run_app:
         if (key == KEY_EXIT)
             return;
 
-#ifdef ENABLE_K10
-        /* K10: left (KEY_DOWN) = previous entry, as in the resident menus */
-        if (key == KEY_UP)        key = KEY_DOWN;
-        else if (key == KEY_DOWN) key = KEY_UP;
-#endif
         switch (key)
         {
             case KEY_0 ... KEY_9:

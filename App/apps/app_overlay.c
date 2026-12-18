@@ -244,11 +244,6 @@ static uint8_t app_get_key(void)
         if (key == KEY_INVALID && GPIO_IsPttPressed())
             key = KEY_PTT;
     }
-    /* K10 left/right: apps treat UP/DOWN as list up/down (previous/next), and
-     * left must be the previous entry, as in the resident menus (app.c). The
-     * value direction is kept by app_nav_dir below. */
-    if (key == KEY_UP)        key = KEY_DOWN;
-    else if (key == KEY_DOWN) key = KEY_UP;
 #else
     const KEY_Code_t key = KEYBOARD_GetKey();
 #endif
@@ -425,9 +420,6 @@ static int8_t  app_nav_dir(uint8_t key)
     else
         return 0;
 
-#ifdef ENABLE_K10
-    direction = -direction;          /* undo the app_get_key swap for values */
-#endif
     return gEeprom.SET_NAV ? direction : -direction;
 }
 
