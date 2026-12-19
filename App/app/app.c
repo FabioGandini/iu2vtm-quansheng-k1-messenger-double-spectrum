@@ -1946,7 +1946,7 @@ void APP_TimeSlice10ms(void)
                 const uint16_t raw = BK4819_GetRSSI();
                 if (raw > 20) {
                     const uint8_t v = (gRxVfo == &gEeprom.VfoInfo[1]) ? 1 : 0;
-                    const int16_t d = (int16_t)(BK4819_GetRSSI_dBm() + dBmCorrTable[gRxVfo->Band]);
+                    const int16_t d = BK4819_RssiToDbm(raw, gRxVfo->Band);
                     gK10VfoRssi[v] = (gK10VfoRssi[v] < -199) ? d : (int16_t)((gK10VfoRssi[v] * 3 + d) / 4);
                 }
             }

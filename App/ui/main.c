@@ -1064,6 +1064,25 @@ void DisplayRSSIBar(const bool now)
         )
         return;     // display is in use
 
+#ifdef ENABLE_K10
+    /* Single-watch idle redraws also run during Power Save sleep (gRxIdleMode),
+     * when BK4829 is powered down and REG_67 reads 0 (which would display
+     * -gK10RssiOffset, e.g. -175 dBm). Reuse the last valid awake sample from
+     * gK10VfoRssi[v] whenever the receiver is asleep or raw <= 20. */
+    int16_t rssi_dBm;
+    {
+        const uint8_t v = (gRxVfo == &gEeprom.VfoInfo[1]) ? 1u : 0u;
+        const uint16_t raw = gRxIdleMode ? 0u : BK4819_GetRSSI();
+        if (raw > 20u) {
+            rssi_dBm = BK4819_RssiToDbm(raw, gRxVfo ? gRxVfo->Band : 5u);
+        } else if (gK10VfoRssi[v] > -200) {
+            rssi_dBm = gK10VfoRssi[v];
+        } else {
+            return;
+        }
+    }
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN
     if (now) {
         memcpy(oldLine, p_line, LCD_WIDTH);
@@ -1075,9 +1094,11 @@ void DisplayRSSIBar(const bool now)
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN
+#ifndef ENABLE_K10
     int16_t rssi_dBm =
         BK4819_GetRSSI_dBm()
         + dBmCorrTable[gRxVfo->Band];
+#endif
 
     // IARU VHF/UHF S-meter: S9 = -93 dBm, 1 S-unit = 6 dB
     // S(n) threshold = -93 + (n - 9) * 6
@@ -1111,9 +1132,11 @@ void DisplayRSSIBar(const bool now)
     const int16_t display_rssi_dBm = (rssi_dBm > -53) ? -53 : rssi_dBm;
 #else
     const int16_t s0_dBm   = -gEeprom.S0_LEVEL;                  // S0 .. base level
+#ifndef ENABLE_K10
     const int16_t rssi_dBm =
         BK4819_GetRSSI_dBm()
         + dBmCorrTable[gRxVfo->Band];
+#endif
 
     int s0_9 = gEeprom.S0_LEVEL - gEeprom.S9_LEVEL;
     const uint8_t s_level = MIN(MAX((int32_t)(rssi_dBm - s0_dBm)*100 / (s0_9*100/9), 0), 9); // S0 - S9

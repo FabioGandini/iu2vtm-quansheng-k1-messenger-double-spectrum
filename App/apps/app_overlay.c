@@ -727,7 +727,14 @@ static void app_mr_commit(void)
 }
 
 /* ---- radio wrappers ---- */
-static int16_t  app_rssi_dbm(void)     { return BK4819_GetRSSI_dBm() + dBmCorrTable[gRxVfo->Band]; }
+static int16_t  app_rssi_dbm(void)
+{
+#ifdef ENABLE_K10
+    return BK4819_GetRSSI_dBm();
+#else
+    return BK4819_GetRSSI_dBm() + dBmCorrTable[gRxVfo->Band];
+#endif
+}
 static uint16_t app_bk_read(uint8_t r) { return BK4819_ReadRegister((BK4819_REGISTER_t)r); }
 static void     app_bk_write(uint8_t r, uint16_t v) { BK4819_WriteRegister((BK4819_REGISTER_t)r, v); }
 static void     app_set_af(uint8_t m)  { BK4819_SetAF((BK4819_AF_Type_t)m); }

@@ -563,11 +563,6 @@ void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
     /* K10: per-band (base, slope) squelch records at stock 0x20000 + band*24 */
     uint8_t k10_sq[12];
     PY25Q16_ReadBuffer(0x020000u + (uint32_t)Band * 24u, k10_sq, sizeof(k10_sq));
-    {   /* factory RSSI offset of all 7 bands (stock: dBm = raw/2 - offset, 0x20010 + band*24) */
-        int16_t off;
-        PY25Q16_ReadBuffer(0x020010u + (uint32_t)(Band < 7 ? Band : 6) * 24u, &off, sizeof(off));
-        gK10RssiOffset = (off >= 140 && off <= 200) ? off : 160;
-    }
 #else
     // 0x1E60 : 0x1E00
     uint32_t Base = (Band < BAND4_174MHz) ? 0x010060 : 0x010000;

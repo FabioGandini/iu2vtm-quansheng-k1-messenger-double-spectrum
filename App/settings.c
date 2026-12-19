@@ -686,6 +686,11 @@ void SETTINGS_LoadCalibration(void)
 
 #ifdef ENABLE_K10
     SETTINGS_K10_InitCalibration();
+    for (uint8_t b = 0; b < 7; b++) {
+        int16_t off;
+        PY25Q16_ReadBuffer(K10_CAL_STOCK + 0x10u + (uint32_t)b * 24u, &off, sizeof(off));
+        gK10RssiOffset[b] = (off >= 140 && off <= 200) ? off : 160;
+    }
 #endif
 
     // 0x1EC0

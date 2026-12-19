@@ -20,6 +20,9 @@
 
 #include "settings.h"
 #include "misc.h"
+#ifdef ENABLE_K10
+#include "radio.h"
+#endif
 
 #include "audio.h"
 
@@ -449,13 +452,18 @@ int8_t BK4819_GetRxGain_dB(void)
 }
 
 #ifdef ENABLE_K10
-int16_t gK10RssiOffset = 160;      /* per band, from the stock calibration (radio.c) */
+int16_t gK10RssiOffset[7] = { 160, 160, 160, 160, 160, 160, 160 };
+
+int16_t BK4819_RssiToDbm(uint16_t rssi, uint8_t band)
+{
+    return (int16_t)((int16_t)(rssi / 2) - gK10RssiOffset[band < 7 ? band : 6]);
+}
 #endif
 int16_t BK4819_GetRSSI_dBm(void)
 {
     uint16_t rssi = BK4819_GetRSSI();
 #ifdef ENABLE_K10
-    return (int16_t)((rssi / 2) - gK10RssiOffset);
+    return BK4819_RssiToDbm(rssi, gRxVfo ? gRxVfo->Band : 5u);
 #else
     return (rssi / 2) - 160;// - BK4819_GetRxGain_dB();
 #endif

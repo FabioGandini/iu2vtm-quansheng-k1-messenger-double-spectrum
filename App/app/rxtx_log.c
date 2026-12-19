@@ -288,7 +288,10 @@ static void RXTX_LOG_UpdateSessionMeters(void)
 
     const int16_t rssiDbm =
         BK4819_GetRSSI_dBm()
-        + dBmCorrTable[gRxVfo->Band];
+#ifndef ENABLE_K10
+        + dBmCorrTable[gRxVfo->Band]
+#endif
+        ;
     const uint8_t sMeter = rssiDbm >= -93
         ? (uint8_t)(9u + MIN((uint8_t)(rssiDbm + 93), 40u))
         : (rssiDbm < -141 ? 0 : (uint8_t)((rssiDbm + 147) / 6));

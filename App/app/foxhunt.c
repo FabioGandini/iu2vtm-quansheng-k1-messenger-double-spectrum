@@ -231,7 +231,11 @@ static void FOXHUNT_SaveConfig(void);
 // Read the calibrated signal level of the current RX VFO, in dBm.
 static int16_t FOXHUNT_ReadDbm(void)
 {
+#ifdef ENABLE_K10
+    return BK4819_GetRSSI_dBm();
+#else
     return BK4819_GetRSSI_dBm() + dBmCorrTable[gRxVfo->Band];
+#endif
 }
 
 // Apply the selected step's BK4829 gain preset to REG_13: the PGA for the ATT steps,

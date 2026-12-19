@@ -285,7 +285,8 @@ static uint8_t DBm2S(int dbm)
 static int Rssi2DBm(uint16_t rssi)
 {
 #ifdef ENABLE_K10
-    return (rssi / 2) - gK10RssiOffset + dBmCorrTable[gRxVfo->Band];
+    const uint32_t f = fMeasure ? fMeasure : currentFreq;
+    return BK4819_RssiToDbm(rssi, FREQUENCY_GetBand(f));
 #else
     return (rssi / 2) - 160 + dBmCorrTable[gRxVfo->Band];
 #endif
@@ -970,7 +971,9 @@ static void ResetSpectrumToDefaults()
 static uint16_t dbm2rssi(int dBm)
 {
 #ifdef ENABLE_K10
-    return (dBm + gK10RssiOffset - dBmCorrTable[gRxVfo->Band]) * 2;
+    const uint32_t f = fMeasure ? fMeasure : currentFreq;
+    const uint8_t band = FREQUENCY_GetBand(f);
+    return (uint16_t)((dBm + gK10RssiOffset[band < 7 ? band : 6]) * 2);
 #else
     return (dBm + 160 - dBmCorrTable[gRxVfo->Band]) * 2;
 #endif
