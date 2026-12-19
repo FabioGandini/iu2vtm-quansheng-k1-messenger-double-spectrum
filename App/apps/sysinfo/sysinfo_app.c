@@ -278,8 +278,13 @@ static void load_system_info(void)
     const uint32_t reset_flags =
         *(const volatile uint32_t *)RCC_CSR_ADDRESS;
 
+#ifdef APP_K10
+    g.core.flash_used = (uint32_t)(uintptr_t)A->sys_flash_end - 0x08002000u;
+    g.core.flash_total = 120u * 1024u;
+#else
     g.core.flash_used = (uint32_t)(uintptr_t)A->sys_flash_end - 0x08002800u;
     g.core.flash_total = 118u * 1024u;
+#endif
     g.core.ram_used = (uint32_t)(uintptr_t)A->sys_ram_end - 0x20000000u;
     g.core.ram_total = 16u * 1024u;
     refresh_memory();

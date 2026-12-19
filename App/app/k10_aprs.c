@@ -279,7 +279,7 @@ static void dist_text(int32_t la, int32_t lo, char *dist)
     static const char *const cp[8] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
     int32_t ola, olo;
     dist[0] = 0;
-    if (!K10_GPS_Pos(&ola, &olo) && !K10_GPS_PhonePos(&ola, &olo))
+    if (!K10_GPS_BestPos(&ola, &olo))
         return;                             /* no own position: no distance */
     uint32_t m; uint16_t deg;
     dist_bear(ola, olo, la, lo, &m, &deg);
@@ -365,14 +365,11 @@ void K10_APRS_SetOneshot(bool on) { gOneshot = on; }
 int K10_APRS_AppService(uint8_t op, void *p, uint16_t n)
 {
     switch (op) {
-    case APP_K10_APRS_POSITION: {           /* the position to send, per menu APRSPs */
+    case APP_K10_APRS_POSITION: {           /* unified priority: 1) GNSS fix, 2) BLE/phone, 3) stored fixed */
         int32_t la, lo;
         app_gps_position_t *o = (app_gps_position_t *)p;
-        const bool ok = gSetting_k10_aprs_pos == K10_APRS_POS_GNSS ? K10_GPS_Pos(&la, &lo)
-                      : gSetting_k10_aprs_pos == K10_APRS_POS_BT   ? K10_GPS_PhonePos(&la, &lo)
-                      : false;              /* FIX: the app keeps its stored position */
-        if (!ok)
-            return 0;
+        if (!K10_GPS_BestPos(&la, &lo))
+            return 0;                       /* fallback: APRS TX keeps its stored fixed position */
         o->lat_cas = la / 25 * 9 + (la % 25) * 9 / 25;      /* x 0.36 without overflow */
         o->lon_cas = lo / 25 * 9 + (lo % 25) * 9 / 25;
         return 1;

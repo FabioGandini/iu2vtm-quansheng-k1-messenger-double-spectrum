@@ -19,8 +19,10 @@ bool K10_GPS_Utc(uint8_t hms[3]);
 /* position from the phone (BLE handshake 0x02BC): lat/lon ddmm.mmmm x 10000 */
 void K10_GPS_SetPhonePos(uint32_t lat, char ns, uint32_t lon, char ew);
 bool K10_GPS_PhonePos(int32_t *lat_ude, int32_t *lon_ude);   /* the phone's, microdegrees */
-/* for overlay apps (API gps_position): the GNSS fix, else the phone's
- * position; centi-arcseconds (360000 per degree) */
+/* unified best own position: 1) GNSS fix, 2) BLE phone, 3) APRS TX stored fixed */
+bool K10_GPS_BestPos(int32_t *lat_ude, int32_t *lon_ude);
+/* for overlay apps (API gps_position): unified best position;
+ * centi-arcseconds (360000 per degree) */
 bool K10_GPS_AppPos(int32_t *lat_cas, int32_t *lon_cas);
 
 #endif

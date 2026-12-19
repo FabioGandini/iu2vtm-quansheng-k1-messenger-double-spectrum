@@ -29,6 +29,41 @@
 #define NAV_REPEAT_MS       120u
 #define DESC_MAX            32u
 
+#ifdef APP_K10
+#define K10_FW0_ENTRY       2u
+#define K10_CFG1_ENTRY      5u
+#define K10_CFG0_ENTRY      6u
+#define K10_CFG2_ENTRY      9u
+#define STATE_FIRST         10u
+#define K10_FW1_ENTRY       12u
+#define K10_CFG3_ENTRY      16u
+#define K10_CFG4_ENTRY      17u
+#define APP_SLOT_FIRST      20u
+#define APP_SLOT_COUNT      64u
+#define K10_TAIL_FIRST      (APP_SLOT_FIRST + APP_SLOT_COUNT)
+#define BREAK_ENTRY         (K10_TAIL_FIRST + 4u)
+#define SEC_FIRST           (BREAK_ENTRY + 1u)
+#define SEC_COUNT           3u
+#define ENTRY_COUNT         (SEC_FIRST + SEC_COUNT)
+#define ROW_COUNT           (ENTRY_COUNT * CARD_ROWS)
+#define NO_ENTRY            0xFFu
+
+#define FW_SLOT0_BASE       0x00030000u
+#define FW_SLOT1_BASE       0x00102000u
+#define FW_SLOT_STRIDE      0x00020000u
+#define FW_MAGIC            0x31424D46u
+#define FW_HEADER_VERSION   1u
+#define FW_FLAG_COMMITTED   0x0001u
+#define FW_IMAGE_MAX        0x0001E000u
+
+#define APP_REGION_BASE     0x00200000u
+#define APP_SLOT_STRIDE     0x00002000u
+#define APP_MAGIC           0x31504146u
+#define APP_HEADER_VERSION  1u
+#define APP_FLAG_COMMITTED  0x0001u
+#define APP_CODE_MAX        0x00001000u
+#define EXT_FLASH_END       0x003FFFFFu
+#else
 #define FW_SLOT_FIRST       6u
 #define FW_SLOT_COUNT       5u
 #define CONFIG_FIRST        (FW_SLOT_FIRST + FW_SLOT_COUNT)
@@ -66,6 +101,7 @@
 #define FW_ASSET_SLOT_SIZE   0x00004000u
 #define SONIC_REGION_BASE    0x001DE000u
 #define EXT_FLASH_END        0x001FFFFFu
+#endif
 
 #define STATE_BASE          0x00100000u
 #define STATE_SECTOR        0x00001000u
@@ -150,12 +186,14 @@ _Static_assert(sizeof(app_header_t) == 64u && offsetof(app_header_t, name) == 20
 _Static_assert(sizeof(state_record_t) == 24u &&
                offsetof(state_record_t, state_crc32) == 20u,
                "multiboot state layout changed");
+#ifndef APP_K10
 _Static_assert(APP_REGION_BASE + APP_SLOT_CEILING * APP_SLOT_STRIDE ==
                FW_ASSET_REGION_BASE,
                "app reserve must end where firmware assets start");
 _Static_assert(FW_ASSET_REGION_BASE + FW_ASSET_COUNT * FW_ASSET_SLOT_SIZE ==
                SONIC_REGION_BASE,
                "firmware assets must end where Sonic 4K starts");
+#endif
 
 /* State sector verdicts, ordered by preference (also T_STATE indices). */
 enum { MARK_MISSING = 0, MARK_CORRUPT, MARK_LEGACY, MARK_VALID };
@@ -184,6 +222,46 @@ struct globals {
 static struct globals g;
 #define A (g.api)
 
+#ifdef APP_K10
+static const uint32_t k10_low_starts[20] = {
+    0x000000u, 0x020000u, 0x030000u, 0x050000u, 0x0A0000u,
+    0x0B0000u, 0x0C0000u, 0x0D0000u, 0x0E0000u, 0x0F0000u,
+    0x100000u, 0x101000u, 0x102000u, 0x122000u, 0x142000u,
+    0x162000u, 0x182000u, 0x192000u, 0x1A2000u, 0x1FF000u,
+};
+
+static const uint32_t k10_tail_starts[4] = {
+    0x280000u, 0x300000u, 0x320000u, 0x330000u,
+};
+
+static const uint8_t k10_low_zone[20] = {
+    0u, 1u, 0xFFu, 2u, 3u, 4u, 5u, 6u, 7u, 8u,
+    9u, 10u, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 11u, 12u, 13u, 14u,
+};
+
+static const uint8_t k10_low_desc[20] = {
+    0u, 1u, 0xFFu, 2u, 3u, 7u, 4u, 5u, 9u, 7u,
+    0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 7u, 7u, 10u, 11u,
+};
+
+static const uint8_t k10_low_type[20] = {
+    8u, 1u, 5u, 8u, 9u, 0u, 0u, 9u, 9u, 0u,
+    6u, 6u, 5u, 5u, 5u, 5u, 0u, 0u, 3u, 8u,
+};
+
+static const uint8_t k10_tail_desc[4] = { 10u, 13u, 14u, 10u };
+static const uint8_t k10_tail_type[4] = { 3u, 9u, 9u, 3u };
+
+static const uint8_t k10_cfg_entries[5] = {
+    K10_CFG0_ENTRY, K10_CFG1_ENTRY, K10_CFG2_ENTRY, K10_CFG3_ENTRY, K10_CFG4_ENTRY,
+};
+
+static const uint8_t section_entries[10] = {
+    BREAK_ENTRY,
+    0u, K10_FW0_ENTRY, K10_CFG0_ENTRY, 8u,
+    STATE_FIRST, K10_FW1_ENTRY, K10_CFG3_ENTRY, APP_SLOT_FIRST, K10_TAIL_FIRST + 1u,
+};
+#else
 static const uint32_t first_starts[] = {
     0x000000u, 0x010000u, 0x010200u, 0x011000u, 0x012000u, 0x018000u,
 };
@@ -198,6 +276,7 @@ static const uint8_t section_entries[10] = {
     0u, 1u, 3u, 5u,                     /* CONFIG 0, CALIBRATION, LOGO, LOG */
     FW_SLOT_FIRST, CONFIG_FIRST, STATE_FIRST, APP_SLOT_FIRST, APP_RESERVE_FIRST,
 };
+#endif
 
 static char hex_digit(uint8_t value)
 {
@@ -298,6 +377,22 @@ static void load_security(void)
 
 static void entry_range(uint16_t entry, uint32_t *start, uint32_t *end)
 {
+#ifdef APP_K10
+    if (entry < APP_SLOT_FIRST) {
+        *start = k10_low_starts[entry];
+        *end = (entry + 1u < APP_SLOT_FIRST ? k10_low_starts[entry + 1u] : APP_REGION_BASE) - 1u;
+    } else if (entry < K10_TAIL_FIRST) {
+        *start = APP_REGION_BASE + (uint32_t)(entry - APP_SLOT_FIRST) * APP_SLOT_STRIDE;
+        *end = *start + APP_SLOT_STRIDE - 1u;
+    } else if (entry < BREAK_ENTRY) {
+        const uint16_t idx = entry - K10_TAIL_FIRST;
+        *start = k10_tail_starts[idx];
+        *end = (idx + 1u < 4u ? k10_tail_starts[idx + 1u] - 1u : EXT_FLASH_END);
+    } else {
+        *start = SEC_BASE + (uint32_t)(entry - SEC_FIRST) * SEC_STRIDE;
+        *end = *start + SEC_SIZE - 1u;
+    }
+#else
     if (entry < FW_SLOT_FIRST) {
         *start = first_starts[entry];
         *end = first_ends[entry];
@@ -327,6 +422,7 @@ static void entry_range(uint16_t entry, uint32_t *start, uint32_t *end)
         *start = SEC_BASE + (uint32_t)(entry - SEC_FIRST) * SEC_STRIDE;
         *end = *start + SEC_SIZE - 1u;
     }
+#endif
 }
 
 static void format_range(char *out, uint32_t start, uint32_t end)
@@ -398,8 +494,13 @@ static bool header_is_empty(uint32_t magic)
 
 static bool read_fw_header(uint8_t slot, fw_header_t *header)
 {
-    A->sys_storage_read(FW_SLOT_BASE + (uint32_t)slot * FW_SLOT_STRIDE,
-                        header, sizeof(*header));
+#ifdef APP_K10
+    const uint32_t base = slot == 0u ? FW_SLOT0_BASE
+                                     : FW_SLOT1_BASE + (uint32_t)(slot - 1u) * FW_SLOT_STRIDE;
+#else
+    const uint32_t base = FW_SLOT_BASE + (uint32_t)slot * FW_SLOT_STRIDE;
+#endif
+    A->sys_storage_read(base, header, sizeof(*header));
     return header->magic == FW_MAGIC &&
            header->hdr_version == FW_HEADER_VERSION &&
            (header->flags & FW_FLAG_COMMITTED) != 0u &&
@@ -564,10 +665,16 @@ static void load_live(void)
     if (marks[chosen] < MARK_LEGACY)
         return;
     g.live_state = (uint8_t)(STATE_FIRST + chosen);
+#ifdef APP_K10
+    g.live_fw = live->firmware_slot == 0u
+        ? K10_FW0_ENTRY : (uint8_t)(K10_FW1_ENTRY + live->firmware_slot - 1u);
+    g.live_cfg = k10_cfg_entries[live->config_bank];
+#else
     g.live_fw = (uint8_t)(FW_SLOT_FIRST + live->firmware_slot);
     g.live_asset = (uint8_t)(FW_ASSET_FIRST + live->firmware_slot);
     g.live_cfg = live->config_bank == 0u
         ? 0u : (uint8_t)(CONFIG_FIRST + live->config_bank - 1u);
+#endif
 }
 
 static bool entry_is_live(uint16_t entry)
@@ -578,6 +685,20 @@ static bool entry_is_live(uint16_t entry)
 
 static void format_label(uint16_t entry, char *out)
 {
+#ifdef APP_K10
+    if (entry == K10_FW0_ENTRY) {
+        format_slot(0u, true, out);
+    } else if (entry >= K10_FW1_ENTRY && entry < K10_FW1_ENTRY + 4u) {
+        format_slot((uint8_t)(1u + entry - K10_FW1_ENTRY), true, out);
+    } else if (entry < APP_SLOT_FIRST) {
+        asset_text(T_ZONE + k10_low_zone[entry] * T_ZONE_STRIDE, out, T_ZONE_STRIDE);
+    } else if (entry < K10_TAIL_FIRST) {
+        format_slot((uint8_t)(entry - APP_SLOT_FIRST), false, out);
+    } else {
+        const uint16_t zone = 15u + entry - K10_TAIL_FIRST - (entry > BREAK_ENTRY);
+        asset_text(T_ZONE + zone * T_ZONE_STRIDE, out, T_ZONE_STRIDE);
+    }
+#else
     if (entry < FW_SLOT_FIRST) {
         asset_text(T_ZONE + entry * T_ZONE_STRIDE, out, T_ZONE_STRIDE);
     } else if (entry < CONFIG_FIRST) {
@@ -595,11 +716,38 @@ static void format_label(uint16_t entry, char *out)
         const uint16_t zone = 12u + entry - APP_RESERVE_FIRST - (entry > BREAK_ENTRY);
         asset_text(T_ZONE + zone * T_ZONE_STRIDE, out, T_ZONE_STRIDE);
     }
+#endif
 }
 
 static void format_description(uint16_t entry, char *out)
 {
     uint16_t description;
+#ifdef APP_K10
+    if (entry == K10_FW0_ENTRY) {
+        format_fw_description(0u, out);
+        return;
+    } else if (entry >= K10_FW1_ENTRY && entry < K10_FW1_ENTRY + 4u) {
+        format_fw_description((uint8_t)(1u + entry - K10_FW1_ENTRY), out);
+        return;
+    } else if (entry == STATE_FIRST || entry == STATE_FIRST + 1u) {
+        format_state_description((uint8_t)(entry - STATE_FIRST), out);
+        return;
+    } else if (entry < APP_SLOT_FIRST) {
+        description = k10_low_desc[entry];
+    } else if (entry < K10_TAIL_FIRST) {
+        format_app_description((uint8_t)(entry - APP_SLOT_FIRST), out);
+        return;
+    } else if (entry < BREAK_ENTRY) {
+        description = k10_tail_desc[entry - K10_TAIL_FIRST];
+    } else {
+        const uint16_t used = g.sec_used[entry - SEC_FIRST];
+        if (used != 0u) {
+            asset_text(T_SEC_USED, put_u32(out, used), T_SEC_USED_LEN);
+            return;
+        }
+        description = 12u;
+    }
+#else
     if (entry < FW_SLOT_FIRST) {
         description = entry;
     } else if (entry < CONFIG_FIRST) {
@@ -628,6 +776,7 @@ static void format_description(uint16_t entry, char *out)
         }
         description = 12u;
     }
+#endif
     asset_text(T_DESC + description * T_DESC_STRIDE, out, T_DESC_STRIDE);
 }
 
@@ -635,6 +784,13 @@ static uint8_t entry_type(uint16_t entry)
 {
     if (entry >= SEC_FIRST)                         /* SEC, or LOCK */
         return (uint8_t)(11u + ((g.sec_locks >> (entry - SEC_FIRST)) & 1u));
+#ifdef APP_K10
+    if (entry < APP_SLOT_FIRST)
+        return k10_low_type[entry];
+    if (entry < K10_TAIL_FIRST)
+        return 7u;
+    return k10_tail_type[entry - K10_TAIL_FIRST];
+#else
     if (entry == 0u || (entry >= CONFIG_FIRST && entry < STATE_FIRST))
         return 0u;
     if (entry == 1u)
@@ -654,6 +810,7 @@ static uint8_t entry_type(uint16_t entry)
     if (entry >= FW_ASSET_FIRST && entry < SONIC_FIRST)
         return 9u;
     return 8u;
+#endif
 }
 
 static void draw_type_capsule(uint16_t entry, uint8_t line)
@@ -667,7 +824,11 @@ static void draw_type_capsule(uint16_t entry, uint8_t line)
 
 static bool entry_is_unused(uint16_t entry)
 {
+#ifdef APP_K10
+    return entry == 18u || entry == K10_TAIL_FIRST || entry == K10_TAIL_FIRST + 3u;
+#else
     return entry == 2u || entry == 4u || entry == APP_RESERVE_FIRST;
+#endif
 }
 
 static void draw_ribbon(bool separator, uint8_t line)

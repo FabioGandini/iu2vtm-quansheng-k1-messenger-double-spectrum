@@ -61,7 +61,11 @@
 #define AIRCOPY_ALL_INDEX            AIRCOPY_NUM_MAPS          // selection sentinel: send/receive everything
 #ifdef ENABLE_AIRCOPY_FLASH
 #define AIRCOPY_FLASH_INDEX          (AIRCOPY_ALL_INDEX + 1u)   // full external-flash clone
+#ifdef ENABLE_K10
+#define AIRCOPY_FLASH_SECTORS        1024u                       // 4 MiB / 4 KiB
+#else
 #define AIRCOPY_FLASH_SECTORS        512u                        // 2 MiB / 4 KiB
+#endif
 #endif
 #define AIRCOPY_BANK_BLOCKS          68u
 #define AIRCOPY_SETTINGS_BLOCKS      12u

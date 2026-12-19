@@ -571,7 +571,7 @@ static const uint8_t CatAudio[]   = {
 static const uint8_t CatRadio[]   = { MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR };
 static const uint8_t CatDtmf[]    = { MENU_UPCODE, MENU_DWCODE, MENU_D_ST, MENU_D_PRE, MENU_D_LIVE_DEC };
 #ifdef ENABLE_K10
-static const uint8_t CatK10[]     = { MENU_K10_GPS, MENU_K10_APOS, MENU_K10_BLE, MENU_K10_CLOCK, MENU_K10_TZ };
+static const uint8_t CatK10[]     = { MENU_K10_GPS, MENU_K10_BLE, MENU_K10_CLOCK, MENU_K10_TZ };
 static const uint8_t CatService[] = { MENU_F_LOCK, MENU_BATCAL, MENU_RESET };
 #else
 static const uint8_t CatService[] = { MENU_F_LOCK, MENU_350EN, MENU_BATCAL, MENU_BATTYP, MENU_SET_NAV, MENU_RESET };

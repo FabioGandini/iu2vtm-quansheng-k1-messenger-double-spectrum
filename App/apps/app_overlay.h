@@ -224,5 +224,13 @@ uint8_t APP_SlotWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32
 uint8_t APP_SlotRevision(void);
 void APP_NotifySlotChanged(void);
 
+#ifdef ENABLE_K10
+/* Schedule / flush an automatic write-back of GNSS or BLE-synced coordinates
+ * into APRS TX's mutable profile (stored fixed position), and read back that
+ * stored fixed position as the unified fallback for both TX and distance. */
+void APP_ScheduleAprsPosUpdate(int32_t lat_ude, int32_t lon_ude, bool immediate);
+void APP_FlushAprsPosUpdate(bool force);
+bool APP_GetAprsFixedPos(int32_t *lat_ude, int32_t *lon_ude);
+#endif
 
 #endif /* APPS_APP_OVERLAY_H */

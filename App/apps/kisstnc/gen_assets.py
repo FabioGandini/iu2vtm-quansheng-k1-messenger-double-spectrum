@@ -32,11 +32,11 @@ a.text("T_KEYS", "1 spk 2 test 3 RX")
 a.u32("DEMOD_INIT", [2048 << 4] + [0] * 8 + [64, 64] + [0] * 18)
 a.i8("COS1200", cos_table(1200))            # 8 entries
 a.i8("COS2200", cos_table(2200))            # 48 entries
-# The key-2 test frame: APZK1 <- (boot-message callsign, written by the app
+# The key-2 test frame: APZK10 <- (boot-message callsign, written by the app
 # over the blanks), UI frame, status text. NOCALL when no callsign is set.
 def ax25(call, last):
     return bytes(ord(c) << 1 for c in call.ljust(6)) + bytes([0x60 | last])
-a.raw("TESTF", ax25("APZK1", 0) + ax25("NOCALL", 1) + b"\x03\xf0>UV-K1 KISS TNC test")
+a.raw("TESTF", ax25("APZK10", 0) + ax25("NOCALL", 1) + b"\x03\xf0>UV-K10 KISS TNC test")
 # Powers of ten, 10^8 down to 1: numbers (the frequency too) are printed by
 # subtraction, so the app links no division.
 a.u32("PLACE", [10 ** k for k in range(8, -1, -1)])

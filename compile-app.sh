@@ -92,7 +92,7 @@ for app in "${TARGETS[@]}"; do
     # .gitattributes is updated, so normalize the script before Bash reads it.
     if docker run --rm ${TTY_ARG:+"$TTY_ARG"} -u "$(id -u):$(id -g)" \
             -v "$PWD":/work -w "/work/$APPS_DIR/$app" \
-            -e PATH="/opt/toolchain/bin:/usr/bin:/bin" -e APP_VMA="$APP_VMA" -e APP_EXTRA_CFLAGS="$APP_EXTRA_CFLAGS" \
+            -e PATH="/opt/toolchain/bin:/usr/bin:/bin" -e APP_VMA="$APP_VMA" -e APP_TARGET="${APP_TARGET:-}" -e APP_EXTRA_CFLAGS="$APP_EXTRA_CFLAGS" \
             "$IMAGE" bash -c "set -eo pipefail; rm -f -- \"\$1\"; sed 's/\r$//' ./build.sh | bash" \
             bash "$app.map"; then
         appfile=$(ls -1 "$APPS_DIR/$app"/*.app 2>/dev/null | head -1)

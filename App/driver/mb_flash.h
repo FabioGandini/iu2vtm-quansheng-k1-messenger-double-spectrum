@@ -43,14 +43,8 @@
 #define MB_INT_APP_BASE     0x08002000u
 #define MB_INT_APP_SIZE     0x0001E000u   /* 120 KiB */
 #else
-#ifdef ENABLE_K10
-/* UV-K10 Pro: the bootloader is 8 KiB, the application 120 KiB. */
-#define MB_INT_APP_BASE     0x08002000u
-#define MB_INT_APP_SIZE     0x0001E000u   /* 120 KiB */
-#else
 #define MB_INT_APP_BASE     0x08002800u
 #define MB_INT_APP_SIZE     0x0001D800u   /* 118 KiB */
-#endif
 #endif
 
 /* External SPI flash slot layout.

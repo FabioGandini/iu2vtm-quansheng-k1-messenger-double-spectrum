@@ -15,6 +15,7 @@
 
 #include <string.h>
 #include "app/k10_gps.h"
+#include "apps/app_overlay.h"
 #include "driver/bk4819.h"
 #include "driver/keyboard.h"
 #include "driver/st7565.h"
@@ -267,7 +268,15 @@ void K10_GPS_Service10ms(void)
             UART_Send(pcas, sizeof(pcas) - 1);
         }
         drain();
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+        int32_t la, lo;
+        if (K10_GPS_Pos(&la, &lo))
+            APP_ScheduleAprsPosUpdate(la, lo, false);
+#endif
     }
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    APP_FlushAprsPosUpdate(false);
+#endif
     {   /* status-bar "G" icon: redraw when NMEA starts or the fix changes */
         static uint8_t shown = 0xFF;
         const uint8_t now = (uint8_t)(K10_GPS_Active() | (K10_GPS_HasFix() << 1));
@@ -319,6 +328,13 @@ void K10_GPS_Page(void)
         }
     }
 
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    {
+        int32_t la, lo;
+        if (K10_GPS_Pos(&la, &lo))
+            APP_ScheduleAprsPosUpdate(la, lo, true);
+    }
+#endif
     apply(gSetting_k10_gps);         /* back to the saved setting */
 }
 
@@ -340,6 +356,10 @@ void K10_GPS_SetPhonePos(uint32_t lat, char ns, uint32_t lon, char ew)
     if (ns == 'S') gPhoneLat = -gPhoneLat;
     if (ew == 'W') gPhoneLon = -gPhoneLon;
     gPhoneValid = true;
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    if (!K10_GPS_HasFix())
+        APP_ScheduleAprsPosUpdate(gPhoneLat, gPhoneLon, true);
+#endif
 }
 
 bool K10_GPS_PhonePos(int32_t *lat_ude, int32_t *lon_ude)
@@ -351,15 +371,24 @@ bool K10_GPS_PhonePos(int32_t *lat_ude, int32_t *lon_ude)
     return true;
 }
 
+bool K10_GPS_BestPos(int32_t *lat_ude, int32_t *lon_ude)
+{
+    if (K10_GPS_Pos(lat_ude, lon_ude))
+        return true;
+    if (K10_GPS_PhonePos(lat_ude, lon_ude))
+        return true;
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    if (APP_GetAprsFixedPos(lat_ude, lon_ude))
+        return true;
+#endif
+    return false;
+}
+
 bool K10_GPS_AppPos(int32_t *lat_cas, int32_t *lon_cas)
 {
     int32_t la, lo;
-    if (!K10_GPS_Pos(&la, &lo)) {
-        if (!gPhoneValid)
-            return false;
-        la = gPhoneLat;
-        lo = gPhoneLon;
-    }
+    if (!K10_GPS_BestPos(&la, &lo))
+        return false;
     *lat_cas = la / 25 * 9 + (la % 25) * 9 / 25;   /* x 0.36 without overflow */
     *lon_cas = lo / 25 * 9 + (lo % 25) * 9 / 25;
     return true;

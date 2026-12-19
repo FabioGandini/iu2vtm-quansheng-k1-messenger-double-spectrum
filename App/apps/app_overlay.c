@@ -21,6 +21,7 @@
 #include "app/k10_gps.h"
 #include "app/k10_aprs.h"
 #include "app/k10_audio.h"
+#include "apps/aprs_profile.h"
 #endif
 #include "apps/app_config_proxy.h"
 
@@ -157,6 +158,7 @@ static struct {
     uint8_t cfg_target_slot;
     uint8_t cfg_proxy_len;
     bool cfg_proxy;
+    bool running;
     bool allow_screen_saver;
     bool screen_saver_wake;
 #ifdef ENABLE_FMRADIO
@@ -1376,9 +1378,88 @@ uint8_t APP_SlotRevision(void)
     return app_state.slot_revision;
 }
 
+#ifdef ENABLE_K10
+#define APP_APRS_POS_MIN_GAP_10MS 3000u   /* 30 s between GNSS flash writes */
+static struct {
+    uint8_t  pending_hemi;
+    uint8_t  pending_digits[APRS_POS_DIGITS];
+    uint8_t  saved_hemi;
+    uint8_t  saved_digits[APRS_POS_DIGITS];
+    bool     pending;
+    bool     immediate;
+    bool     saved_valid;
+    uint32_t last_write_tick;
+} app_aprs_pos;
+
+static void app_aprs_ude_to_profile(int32_t lat_ude, int32_t lon_ude,
+                                    uint8_t *hemi, uint8_t digits[APRS_POS_DIGITS])
+{
+    uint8_t h = 0;
+    if (lat_ude < 0) { h |= 1u; lat_ude = -lat_ude; }
+    if (lon_ude < 0) { h |= 2u; lon_ude = -lon_ude; }
+    if (lat_ude > 90000000)  lat_ude = 90000000;
+    if (lon_ude > 180000000) lon_ude = 180000000;
+
+    uint32_t lat_deg  = (uint32_t)lat_ude / 1000000u;
+    uint32_t lat_cmin = ((uint32_t)lat_ude % 1000000u * 6u + 500u) / 1000u;
+    if (lat_cmin >= 6000u) { lat_cmin -= 6000u; if (lat_deg < 90u) lat_deg++; }
+    uint32_t lat_min  = lat_cmin / 100u;
+    uint32_t lat_hun  = lat_cmin % 100u;
+
+    uint32_t lon_deg  = (uint32_t)lon_ude / 1000000u;
+    uint32_t lon_cmin = ((uint32_t)lon_ude % 1000000u * 6u + 500u) / 1000u;
+    if (lon_cmin >= 6000u) { lon_cmin -= 6000u; if (lon_deg < 180u) lon_deg++; }
+    uint32_t lon_min  = lon_cmin / 100u;
+    uint32_t lon_hun  = lon_cmin % 100u;
+
+    digits[0]  = (uint8_t)(lat_deg / 10u);
+    digits[1]  = (uint8_t)(lat_deg % 10u);
+    digits[2]  = (uint8_t)(lat_min / 10u);
+    digits[3]  = (uint8_t)(lat_min % 10u);
+    digits[4]  = (uint8_t)(lat_hun / 10u);
+    digits[5]  = (uint8_t)(lat_hun % 10u);
+    digits[6]  = (uint8_t)(lon_deg / 100u);
+    digits[7]  = (uint8_t)((lon_deg / 10u) % 10u);
+    digits[8]  = (uint8_t)(lon_deg % 10u);
+    digits[9]  = (uint8_t)(lon_min / 10u);
+    digits[10] = (uint8_t)(lon_min % 10u);
+    digits[11] = (uint8_t)(lon_hun / 10u);
+    digits[12] = (uint8_t)(lon_hun % 10u);
+    *hemi = h;
+}
+
+static bool app_aprs_profile_to_ude(uint8_t hemi, const uint8_t d[APRS_POS_DIGITS],
+                                    int32_t *lat_ude, int32_t *lon_ude)
+{
+    if (hemi > 3u)
+        return false;
+    for (uint8_t i = 0; i < APRS_POS_DIGITS; i++)
+        if (d[i] > 9u)
+            return false;
+    const uint32_t la_deg = (uint32_t)d[0] * 10u + d[1];
+    const uint32_t la_min = (uint32_t)d[2] * 10u + d[3];
+    const uint32_t lo_deg = (uint32_t)d[6] * 100u + (uint32_t)d[7] * 10u + d[8];
+    const uint32_t lo_min = (uint32_t)d[9] * 10u + d[10];
+    if (la_deg > 90u || la_min >= 60u || lo_deg > 180u || lo_min >= 60u)
+        return false;
+    const int32_t la = (int32_t)(la_deg * 1000000u +
+        ((la_min * 100u + (uint32_t)d[4] * 10u + d[5]) * 10000u) / 60u);
+    const int32_t lo = (int32_t)(lo_deg * 1000000u +
+        ((lo_min * 100u + (uint32_t)d[11] * 10u + d[12]) * 10000u) / 60u);
+    if (la > 90000000 || lo > 180000000)
+        return false;
+    *lat_ude = (hemi & 1u) ? -la : la;
+    *lon_ude = (hemi & 2u) ? -lo : lo;
+    return true;
+}
+#endif
+
 void APP_NotifySlotChanged(void)
 {
     app_state.shortcuts_cached = false;
+#ifdef ENABLE_K10
+    app_aprs_pos.saved_valid = false;
+#endif
     app_state.slot_revision++;
 }
 
@@ -1446,6 +1527,114 @@ uint8_t APP_LaunchOverlayShortcut(uint8_t shortcut)
     const uint8_t slot = app_shortcut_slot(shortcut);
     return slot != 0xFFu ? APP_LaunchOverlay(slot) : APP_ERR_MAGIC;
 }
+
+#ifdef ENABLE_K10
+void APP_FlushAprsPosUpdate(bool force)
+{
+    if (!app_aprs_pos.pending || app_state.running)
+        return;
+    if (!force && !app_aprs_pos.immediate) {
+        const uint32_t now = SCHEDULER_GetTick10ms();
+        if (app_aprs_pos.last_write_tick != 0u &&
+            now - app_aprs_pos.last_write_tick < APP_APRS_POS_MIN_GAP_10MS)
+            return;
+    }
+
+    const uint8_t slot = app_shortcut_slot(APP_SHORTCUT_APRS);
+    app_header_t target;
+    if (slot >= APP_SLOT_COUNT ||
+        app_read_validated_header(slot, &target) != APP_OK ||
+        target.asset_size < APRS_PROFILE_LEN) {
+        app_aprs_pos.pending = false;
+        app_aprs_pos.immediate = false;
+        return;
+    }
+
+    const uint32_t base = APP_SLOT_BASE(slot);
+    uint32_t magic;
+    PY25Q16_ReadBuffer(base + APP_ASSET_OFFSET, &magic, sizeof(magic));
+    if (magic != APRS_PROFILE_MAGIC) {
+        app_aprs_pos.pending = false;
+        app_aprs_pos.immediate = false;
+        return;
+    }
+
+    uint8_t cur[1u + APRS_POS_DIGITS];
+    PY25Q16_ReadBuffer(base + APP_ASSET_OFFSET + APRS_PROFILE_HEMI, cur, sizeof(cur));
+    if (cur[0] != app_aprs_pos.pending_hemi ||
+        memcmp(cur + 1u, app_aprs_pos.pending_digits, APRS_POS_DIGITS) != 0) {
+        uint8_t *const ws = PY25Q16_OverlayBuffer();
+        PY25Q16_InvalidateCache();
+        PY25Q16_ReadBuffer(base + APP_ASSET_OFFSET, ws, target.asset_size);
+        ws[APRS_PROFILE_HEMI] = app_aprs_pos.pending_hemi;
+        memcpy(ws + APRS_PROFILE_POS, app_aprs_pos.pending_digits, APRS_POS_DIGITS);
+        const uint16_t crc = (uint16_t)MB_Crc32Bytes(ws, target.asset_size);
+        PY25Q16_WriteBuffer(base + APP_ASSET_OFFSET + APRS_PROFILE_HEMI,
+                            ws + APRS_PROFILE_HEMI, 1u + APRS_POS_DIGITS, false);
+        PY25Q16_WriteBuffer(base + offsetof(app_header_t, asset_crc),
+                            &crc, sizeof(crc), false);
+        PY25Q16_InvalidateCache();
+    }
+
+    app_aprs_pos.saved_hemi = app_aprs_pos.pending_hemi;
+    memcpy(app_aprs_pos.saved_digits, app_aprs_pos.pending_digits, APRS_POS_DIGITS);
+    app_aprs_pos.saved_valid = true;
+    app_aprs_pos.pending = false;
+    app_aprs_pos.immediate = false;
+    app_aprs_pos.last_write_tick = SCHEDULER_GetTick10ms();
+}
+
+void APP_ScheduleAprsPosUpdate(int32_t lat_ude, int32_t lon_ude, bool immediate)
+{
+    uint8_t hemi;
+    uint8_t digits[APRS_POS_DIGITS];
+    app_aprs_ude_to_profile(lat_ude, lon_ude, &hemi, digits);
+    if (app_aprs_pos.saved_valid && app_aprs_pos.saved_hemi == hemi &&
+        memcmp(app_aprs_pos.saved_digits, digits, APRS_POS_DIGITS) == 0) {
+        app_aprs_pos.pending = false;
+        app_aprs_pos.immediate = false;
+        return;
+    }
+    app_aprs_pos.pending_hemi = hemi;
+    memcpy(app_aprs_pos.pending_digits, digits, APRS_POS_DIGITS);
+    app_aprs_pos.pending = true;
+    if (immediate) {
+        app_aprs_pos.immediate = true;
+        if (!app_state.running)
+            APP_FlushAprsPosUpdate(true);
+    }
+}
+
+bool APP_GetAprsFixedPos(int32_t *lat_ude, int32_t *lon_ude)
+{
+    if (app_aprs_pos.pending)
+        return app_aprs_profile_to_ude(app_aprs_pos.pending_hemi,
+                                       app_aprs_pos.pending_digits, lat_ude, lon_ude);
+    if (!app_aprs_pos.saved_valid) {
+        const uint8_t slot = app_shortcut_slot(APP_SHORTCUT_APRS);
+        app_header_t target;
+        if (slot >= APP_SLOT_COUNT ||
+            app_read_validated_header(slot, &target) != APP_OK ||
+            target.asset_size < APRS_PROFILE_LEN)
+            return false;
+        const uint32_t base = APP_SLOT_BASE(slot);
+        uint32_t magic;
+        PY25Q16_ReadBuffer(base + APP_ASSET_OFFSET, &magic, sizeof(magic));
+        if (magic != APRS_PROFILE_MAGIC)
+            return false;
+        uint8_t cur[1u + APRS_POS_DIGITS];
+        PY25Q16_ReadBuffer(base + APP_ASSET_OFFSET + APRS_PROFILE_HEMI, cur, sizeof(cur));
+        int32_t la, lo;
+        if (!app_aprs_profile_to_ude(cur[0], cur + 1u, &la, &lo))
+            return false;
+        app_aprs_pos.saved_hemi = cur[0];
+        memcpy(app_aprs_pos.saved_digits, cur + 1u, APRS_POS_DIGITS);
+        app_aprs_pos.saved_valid = true;
+    }
+    return app_aprs_profile_to_ude(app_aprs_pos.saved_hemi,
+                                   app_aprs_pos.saved_digits, lat_ude, lon_ude);
+}
+#endif
 
 uint8_t APP_SlotInfo(uint8_t slot, app_header_t *out_header)
 {
@@ -1652,6 +1841,9 @@ static void app_cfg_commit(uint8_t slot, const char *name)
                                    app_state.cfg_buf, app_state.cfg_len, false);
                 PY25Q16_WriteBuffer(base + offsetof(app_header_t, asset_crc),
                                    &crc, sizeof(crc), false);
+#ifdef ENABLE_K10
+                app_aprs_pos.saved_valid = false;
+#endif
             }
         }
     } else if (!app_state.cfg_proxy) {
@@ -1693,6 +1885,7 @@ static uint8_t app_launch(uint8_t slot)
      * verified first through the same buffer: a slot written by a host that
      * does not know the asset area (older UV Studio) is refused here instead of
      * handing the app unprogrammed flash. */
+    app_state.running = true;
     PY25Q16_InvalidateCache();
     bool assets_ok = true;
     if (h.asset_size) {
@@ -1703,6 +1896,7 @@ static uint8_t app_launch(uint8_t slot)
     PY25Q16_ReadBuffer(APP_SLOT_BASE(slot) + APP_CODE_OFFSET, ws, h.code_size);
 
     if (!assets_ok || MB_Crc32Bytes(ws, h.code_size) != h.code_crc32) {
+        app_state.running = false;
         PY25Q16_InvalidateCache();
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
         RXTX_LOG_Resume();
@@ -1813,6 +2007,7 @@ static uint8_t app_launch(uint8_t slot)
 #endif
     /* Everything is committed: nothing left to resume. */
     app_journal_write(APP_JOURNAL_IDLE, app_state.cfg_buf, 0u, 0u);
+    app_state.running = false;
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     RXTX_LOG_Resume();
 #endif
@@ -1845,6 +2040,9 @@ uint8_t gAppLastSlot;
  * that failed to launch.  A runaway-chain guard returns APP_CHAIN_ABORTED. */
 uint8_t APP_LaunchOverlay(uint8_t slot)
 {
+#ifdef ENABLE_K10
+    APP_FlushAprsPosUpdate(true);
+#endif
     gAppVfoExit = false;   /* result belongs only to this top-level launch */
     uint8_t fast_hops = 0;
     /* A menu or shortcut launch carries no message; a power-on resume gives

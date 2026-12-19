@@ -26,14 +26,14 @@ APRS_CALL_MAX = cdefine("aprs_profile.h", "APRS_CALL_MAX")
 
 # ---- station settings ----
 SSID = 7                                   # F4HWN-7 (0-15, 0 = no SSID)
-DEST = "APZK5"                             # APZ = experimental software
+DEST = "APZK10"                            # APZ = experimental software (UV-K10 Pro)
 PATH = 1                                   # index in PATHS below
 WIDE = ["WIDE1-1", "WIDE2-1"]              # path n = the first n entries
 ARISS = "ARISS"                            # last path: the ISS digipeater alias
 PATHS = ["DIRECT", "WIDE1-1", "WIDE1-1,2-1", ARISS]   # shown on the radio, per path
 LAT, LON = "4850.90N", "00216.25E"         # default position: DDMM.hhN, DDDMM.hhE
 SYMBOL = "/["                              # table, code: '[' = person
-COMMENT = "Portable, UV-K5/K1 F4HWN firmware (github.com/armel)"
+COMMENT = "Portable, UV-K10 Pro firmware (https://github.com/f0c)"
 # info field: "!" + LAT + SYMBOL[0] + LON + SYMBOL[1] + COMMENT
 
 TITLE = "APRS TX"

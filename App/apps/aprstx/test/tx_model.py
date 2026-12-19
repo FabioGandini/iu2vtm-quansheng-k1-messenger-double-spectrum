@@ -136,9 +136,9 @@ def main():
     default_ssid, default_path, default_sym = route & 15, route >> 4, profile[6]
     good = (D["F_PROFILE"] == 0 and D["F_PROFILE_LEN"] == 117 and
             int.from_bytes(profile[:4], "little") == 0x37435041 and
-            profile[4] == len("Portable, UV-K5/K1 F4HWN firmware (github.com/armel)") and
+            profile[4] == len("Portable, UV-K10 Pro firmware (https://github.com/f0c)") and
             list(profile[8:21]) == [4,8,5,0,9,0,0,0,2,1,6,2,5] and
-            profile[21:21 + profile[4]].decode() == "Portable, UV-K5/K1 F4HWN firmware (github.com/armel)" and
+            profile[21:21 + profile[4]].decode() == "Portable, UV-K10 Pro firmware (https://github.com/f0c)" and
             profile[110:117] == b"\x00      ")
     ok &= good
     print("mutable APRS profile:", good, "(%d/%d comment chars)" % (profile[4], D["COMMENT_MAX"]))
@@ -146,8 +146,8 @@ def main():
     ssid = default_ssid
     WIDE = ["WIDE1-1", "WIDE2-1"]                                # gen_assets.py WIDE
     HOPS = [[], WIDE[:1], WIDE, ["ARISS"]]                       # gen_assets.py PATHS
-    info = "!4850.90N/00216.25E[Portable, UV-K5/K1 F4HWN firmware (github.com/armel)"          # gen_assets.py defaults
-    ref = build("%s-%d" % (CALL, ssid) if ssid else CALL, dst="APZK5",
+    info = "!4850.90N/00216.25E[Portable, UV-K10 Pro firmware (https://github.com/f0c)"          # gen_assets.py defaults
+    ref = build("%s-%d" % (CALL, ssid) if ssid else CALL, dst="APZK10",
                 path=WIDE[:default_path], info=info)
     print("frame  ", decode(f), "(%d bytes)" % len(f))
     ok &= f == ref
@@ -158,7 +158,7 @@ def main():
     full_blob[D["F_PROFILE"] + 21:D["F_PROFILE"] + 21 + len(full_comment)] = \
         full_comment.encode()
     full_frame = build_c(full_blob, D)
-    full_ref = build("%s-%d" % (CALL, ssid) if ssid else CALL, dst="APZK5",
+    full_ref = build("%s-%d" % (CALL, ssid) if ssid else CALL, dst="APZK10",
                      path=WIDE[:default_path],
                      info="!4850.90N/00216.25E[" + full_comment)
     ok &= full_frame == full_ref
@@ -173,26 +173,26 @@ def main():
     stored_blob = bytearray(blob)
     stored_blob[D["F_PROFILE"] + 110:D["F_PROFILE"] + 117] = b"\x06F1TEST"
     stored = build_c(stored_blob, D, call="IGNORED")
-    stored_ref = build("F1TEST-7", dst="APZK5", path=["WIDE1-1"], info=info)
+    stored_ref = build("F1TEST-7", dst="APZK10", path=["WIDE1-1"], info=info)
     ok &= stored == stored_ref
     print("profile callsign overrides boot:", stored == stored_ref)
 
     # position editor: another position, south/west, the frame and the config
     pos = [3, 3, 5, 2, 1, 3, 1, 5, 1, 1, 2, 5, 6]           # 33 52.13S 151 12.56W
     f2 = build_c(blob, D, pos=pos, hemi=3)
-    want = build("F4HWN-7", dst="APZK5", path=["WIDE1-1"],
-                 info="!3352.13S/15112.56W[Portable, UV-K5/K1 F4HWN firmware (github.com/armel)")
+    want = build("F4HWN-7", dst="APZK10", path=["WIDE1-1"],
+                 info="!3352.13S/15112.56W[Portable, UV-K10 Pro firmware (https://github.com/f0c)")
     ok &= f2 == want
     print("edited position frame:", f2 == want, decode(f2))
     # SSID and path edited: every path, SSID 0 (no suffix) and 15
     for sid, path in ((0, 0), (15, 1), (9, 2), (7, 3)):
         f3 = build_c(blob, D, ssid=sid, path=path)
-        want = build("F4HWN-%d" % sid if sid else "F4HWN", dst="APZK5", path=HOPS[path], info=info)
+        want = build("F4HWN-%d" % sid if sid else "F4HWN", dst="APZK10", path=HOPS[path], info=info)
         ok &= f3 == want
         print("SSID %2d, path %d frame:" % (sid, path), f3 == want, decode(f3))
     f3 = build_c(blob, D, sym=0)
-    want = build("F4HWN-7", dst="APZK5", path=["WIDE1-1"],
-                 info="!4850.90N/00216.25E#Portable, UV-K5/K1 F4HWN firmware (github.com/armel)")
+    want = build("F4HWN-7", dst="APZK10", path=["WIDE1-1"],
+                 info="!4850.90N/00216.25E#Portable, UV-K10 Pro firmware (https://github.com/f0c)")
     ok &= f3 == want
     print("selected /# symbol frame:", f3 == want, decode(f3))
     good = default_ssid == 7 and default_path == 1 and default_sym < 48

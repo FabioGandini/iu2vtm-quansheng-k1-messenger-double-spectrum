@@ -189,7 +189,7 @@ def addr7(call, last):
     return bytes(ord(c) << 1 for c in call.ljust(6)[:6]) + bytes([0x60 | last])
 for call, shown in (('N0CAL', 'N0CAL'), ('', 'NOCALL'), ('N0CALLX', 'N0CALL')):
     got, _, _ = run_tnc([2048] * 9600, key2_call=call)
-    want = addr7('APZK1', 0) + addr7(shown, 1) + b'\x03\xf0>UV-K1 KISS TNC test'
+    want = addr7('APZK10', 0) + addr7(shown, 1) + b'\x03\xf0>UV-K10 KISS TNC test'
     check('key 2 test frame, callsign %-8r -> %s' % (call, shown), got == [want],
           'got %s' % [g.hex() for g in got])
 
