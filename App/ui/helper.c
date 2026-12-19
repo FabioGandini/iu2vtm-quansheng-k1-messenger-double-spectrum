@@ -103,10 +103,8 @@ void UI_PrintStringBuffer(const char *pString, uint8_t *buffer, const uint8_t *f
     const size_t Length = strlen(pString);
     const unsigned int char_spacing = FONT_SMALL_PITCH;
 #ifdef ENABLE_K10
-#ifdef ENABLE_SMALL_BOLD
-    if (font != gFontSmallBoldPacked)   /* bold keeps the F4HWN bold font (7 px pitch) */
-#endif
-    {                                   /* normal: the stock K10 font, 6 px pitch */
+    if (font == NULL)                   /* NULL: stock K10 font (6 px pitch); non-NULL: F4HWN 7 px packed font */
+    {
     for (size_t i = 0; i < Length; i++) {
         const uint8_t c = (uint8_t)pString[i];
         if (c > ' ' && c <= 127)
@@ -189,8 +187,8 @@ void UI_PrintStringSmall(const char *pString, uint8_t Start, uint8_t End, uint8_
 {
     const size_t Length = strlen(pString);
     unsigned int char_spacing = FONT_SMALL_PITCH;
-#if defined(ENABLE_K10) && defined(ENABLE_SMALL_BOLD)
-    if (font == gFontSmallBoldPacked)
+#ifdef ENABLE_K10
+    if (font != NULL)
         char_spacing = FONT_SMALL_WIDTH + 1u;
 #endif
 
@@ -204,7 +202,11 @@ void UI_PrintStringSmall(const char *pString, uint8_t Start, uint8_t End, uint8_
 
 void UI_PrintStringSmallNormal(const char *pString, uint8_t Start, uint8_t End, uint8_t Line)
 {
+#ifdef ENABLE_K10
+    UI_PrintStringSmall(pString, Start, End, Line, NULL);
+#else
     UI_PrintStringSmall(pString, Start, End, Line, FONT_GetSmallFont(UI_FONT_SETTING, false));
+#endif
 }
 
 void UI_PrintStringSmallNormalInverse(const char *pString, uint8_t Start, uint8_t End, uint8_t Line)
@@ -243,7 +245,11 @@ void UI_PrintStringSmallBold(const char *pString, uint8_t Start, uint8_t End, ui
 
 void UI_PrintStringSmallBufferNormal(const char *pString, uint8_t * buffer)
 {
+#ifdef ENABLE_K10
+    UI_PrintStringBuffer(pString, buffer, NULL);
+#else
     UI_PrintStringBuffer(pString, buffer, FONT_GetSmallFont(UI_FONT_SETTING, false));
+#endif
 }
 
 void UI_PrintStringSmallBufferBold(const char *pString, uint8_t * buffer)

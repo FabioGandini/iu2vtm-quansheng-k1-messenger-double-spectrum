@@ -1276,7 +1276,7 @@ static void UI_MAIN_DrawAprsLines(bool now)
     for (uint8_t k = 0; k < 2; k++) {            /* last stations heard with a position */
         if (!K10_APRS_LastRow(k, call, dist))
             break;
-        (k ? UI_PrintStringSmallNormal : UI_PrintStringSmallBold)(call, 2, 0, (uint8_t)(4 + k));
+        UI_PrintStringSmall(call, 2, 0, (uint8_t)(4 + k), k ? gFontSmallPacked : gFontSmallBoldPacked);
         const uint8_t n = (uint8_t)strlen(dist);
         if (n)
             UI_PrintStringSmallNormal(dist, (uint8_t)(LCD_WIDTH - n * FONT_SMALL_PITCH), 0, (uint8_t)(4 + k));
