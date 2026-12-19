@@ -236,6 +236,7 @@ static uint32_t clkCyc(void){
 }
 static void waitCyc(uint32_t t){ while((int32_t)(clkCyc()-t)<0){} }
 
+#ifndef APP_K10
 /* ---- PA4 bias and ADC (APRS RX) ---- */
 static void biasOn(uint32_t moder,uint32_t rcc){
     GPIOA_MODER=moder|(3u<<8);
@@ -244,6 +245,7 @@ static void biasOn(uint32_t moder,uint32_t rcc){
     DAC_DHR12R1=BIAS_CODE;
     DAC_SWTRIGR=1u;
 }
+#endif
 static void adcSelPA4(void){
     ADC_SMPR3=(g.savedSmpr3&~(7u<<SMP4_POS))|(((g.savedSmpr3>>SMP8_POS)&7u)<<SMP4_POS);
     ADC_SQR3=(g.savedSqr3&~0x1Fu)|ADC_CH_PA4;
@@ -642,9 +644,11 @@ void app_main(const app_api_t *api){
     g.kIn=true;                 /* a first frame without its leading FEND still parses */
 
     g.savedSqr3=ADC_SQR3; g.savedSmpr3=ADC_SMPR3;
+#ifndef APP_K10
     const uint32_t savedModer=GPIOA_MODER, savedDac=DAC_CR;
     const uint32_t savedRcc=RCC_APBENR1, savedDhr=DAC_DHR12R1;
     biasOn(savedModer,savedRcc);
+#endif
     api->backlight_on();
     api->cfg_load(&g.spk,1);
     g.spk=(uint8_t)(g.spk==1u);
@@ -656,7 +660,9 @@ void app_main(const app_api_t *api){
 
     listen();
 
+#ifndef APP_K10
     DAC_CR=savedDac; DAC_DHR12R1=savedDhr; RCC_APBENR1=savedRcc; GPIOA_MODER=savedModer;
+#endif
     api->set_af(APP_AF_MUTE);
     api->audio_path(false);
 }

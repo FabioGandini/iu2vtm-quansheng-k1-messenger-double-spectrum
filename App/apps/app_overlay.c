@@ -1000,7 +1000,7 @@ static void app_draw_frequency(uint32_t f_10hz, uint8_t x, uint8_t line)
  * runs at a time, so the snapshot lives here instead of in each overlay. */
 #ifdef ENABLE_K10
 /* UV-K10 Pro: RX audio is on PB1 = ADC channel 9 (analog from board init);
- * the PA4 DAC bias below stays harmless (PA4 is unconnected on the K10). */
+ * PA4 is unconnected on the K10, so the PA4 DAC1 bias is skipped. */
 #define APP_AFC_ADC_CH_PA4  9u
 #define APP_AFC_SMP4_POS    27u
 #else
@@ -1012,7 +1012,10 @@ static void app_draw_frequency(uint32_t f_10hz, uint8_t x, uint8_t line)
 #define APP_AFC_BIAS_CODE   2048u
 
 static struct {
-    uint32_t moder, rcc, dac, dhr, sqr3, smpr3;
+#ifndef ENABLE_K10
+    uint32_t moder, rcc, dac, dhr;
+#endif
+    uint32_t sqr3, smpr3;
     bool     open;
 } app_afc;
 
@@ -1033,18 +1036,22 @@ static void app_af_capture_open(void)
 {
     if (app_afc.open)
         return;
+#ifndef ENABLE_K10
     app_afc.moder = GPIOA->MODER;
     app_afc.rcc   = RCC->APBENR1;
     app_afc.dac   = DAC1->CR;
     app_afc.dhr   = DAC1->DHR12R1;
+#endif
     app_afc.sqr3  = ADC1->SQR3;
     app_afc.smpr3 = ADC1->SMPR3;
     app_afc.open  = true;
+#ifndef ENABLE_K10
     GPIOA->MODER  = app_afc.moder | (3u << 8);      /* PA4 analog */
     RCC->APBENR1  = app_afc.rcc | RCC_APBENR1_DACEN;
     DAC1->CR      = APP_AFC_DAC_BIAS;
     DAC1->DHR12R1 = APP_AFC_BIAS_CODE;
     DAC1->SWTRIGR = 1u;                             /* DHR -> DOR */
+#endif
     app_afc_select_pa4();
 }
 
@@ -1061,10 +1068,12 @@ static void app_af_capture_close(void)
         return;
     app_afc.open = false;
     app_afc_select_battery();
+#ifndef ENABLE_K10
     DAC1->CR      = app_afc.dac;
     DAC1->DHR12R1 = app_afc.dhr;
     RCC->APBENR1  = app_afc.rcc;
     GPIOA->MODER  = app_afc.moder;
+#endif
 }
 
 /* ---- API level 3: 48 MHz cycle clock ----
@@ -1564,15 +1573,14 @@ void APP_FlushAprsPosUpdate(bool force)
     if (cur[0] != app_aprs_pos.pending_hemi ||
         memcmp(cur + 1u, app_aprs_pos.pending_digits, APRS_POS_DIGITS) != 0) {
         uint8_t *const ws = PY25Q16_OverlayBuffer();
+        uint8_t *const assets = ws + APP_ASSET_OFFSET;
         PY25Q16_InvalidateCache();
-        PY25Q16_ReadBuffer(base + APP_ASSET_OFFSET, ws, target.asset_size);
-        ws[APRS_PROFILE_HEMI] = app_aprs_pos.pending_hemi;
-        memcpy(ws + APRS_PROFILE_POS, app_aprs_pos.pending_digits, APRS_POS_DIGITS);
-        const uint16_t crc = (uint16_t)MB_Crc32Bytes(ws, target.asset_size);
-        PY25Q16_WriteBuffer(base + APP_ASSET_OFFSET + APRS_PROFILE_HEMI,
-                            ws + APRS_PROFILE_HEMI, 1u + APRS_POS_DIGITS, false);
-        PY25Q16_WriteBuffer(base + offsetof(app_header_t, asset_crc),
-                            &crc, sizeof(crc), false);
+        PY25Q16_ReadBuffer(base, ws, APP_SECTOR_SIZE);
+        assets[APRS_PROFILE_HEMI] = app_aprs_pos.pending_hemi;
+        memcpy(assets + APRS_PROFILE_POS, app_aprs_pos.pending_digits, APRS_POS_DIGITS);
+        const uint16_t crc = (uint16_t)MB_Crc32Bytes(assets, target.asset_size);
+        memcpy(ws + offsetof(app_header_t, asset_crc), &crc, sizeof(crc));
+        PY25Q16_OverlayWriteSector(base);
         PY25Q16_InvalidateCache();
     }
 

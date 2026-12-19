@@ -159,9 +159,14 @@ _Static_assert(1200u / WPM_MAX > 2u * RAMP_MS,
 #define REG_AFC            0x73u
 #define REG_TONE           0x70u
 #define REG_TONE_FREQ      0x71u
+#ifdef APP_K10
+#define GPIOB_BSRR         (*(volatile uint32_t *)0x50000418u)
+#define K10_RED_PIN        (1u << 6)   /* UV-K10 Pro: red TX LED on PB6, active high */
+#else
 #define REG_GPIO_OUT       0x33u
 #define GPIO_SHADOW        0x90u /* fixed high byte of the shadow */
 #define GPIO_RED         0x0001u
+#endif
 #define AF_ALAM              2u
 #define AF_USB               5u
 #define TX_LINK_OFF      0x0000u
@@ -735,6 +740,11 @@ static void rampUp(void)
     const app_api_t *const a = A;   /* one load: calls may change g */
     a->bk_write(REG_TX_LINK, TX_LINK_NO_MIC);
     a->tx_carrier(true);
+#ifdef APP_K10
+    /* UV-K10 Pro: red TX LED is on MCU PB6 (active high); BK4829 REG_33 bit 0
+     * controls GPS power on K10, so never touch REG_33 here. */
+    GPIOB_BSRR = K10_RED_PIN;
+#else
     /* Red LED on each mark. The resident drives REG_33 (LEDs, PA, RX and LNA
      * switches) from a RAM shadow that is always 0x90xx, and the API only has
      * the green LED, so REG_33 is read back, and left alone unless it reads
@@ -742,6 +752,7 @@ static void rampUp(void)
     const uint16_t gpio = a->bk_read(REG_GPIO_OUT);
     if (gpio >> 8 == GPIO_SHADOW)
         a->bk_write(REG_GPIO_OUT, gpio | GPIO_RED);
+#endif
     rampBias(true);
 }
 
@@ -749,6 +760,9 @@ static void rampDown(void)
 {
     rampBias(false);
     A->tx_carrier(false);
+#ifdef APP_K10
+    GPIOB_BSRR = K10_RED_PIN << 16;
+#endif
     A->bk_write(REG_TX_LINK, TX_LINK_NO_PA);
 }
 

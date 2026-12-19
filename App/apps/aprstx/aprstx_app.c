@@ -256,8 +256,8 @@ static void applyLivePosition(void){
     const app_api_t *A=g.A;
     app_gps_position_t p;
 #ifdef APP_K10
-    /* K10: the menu APRSPs picks GNSS / FIX / BT; FIX, nothing, or an older
-     * firmware without the service: the profile's position */
+    /* K10: firmware resolves GNSS -> BLE -> stored fixed profile automatically;
+     * if no live fix is available or firmware lacks the service, keep the profile's position */
     if(!g.k10 || !A->k10_aprs(APP_K10_APRS_POSITION,&p,0)) return;
 #else
     if(A->api_level<APP_API_GPS || !A->gps_position || !A->gps_position(&p)) return;
