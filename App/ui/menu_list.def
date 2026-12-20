@@ -157,6 +157,7 @@
     MENU_ITEM("GpsTZ",       MENU_GPS_TZ        ) // timezone (UTC offset)
     MENU_ITEM("GpsDST",      MENU_GPS_DST       ) // manual summer time, +1 h
 #endif
+    MENU_ITEM("MyCall",      MENU_MY_CALL       ) // station callsign for the apps
 #ifdef ENABLE_FEAT_F4HWN_APRS
     MENU_ITEM("AprsRx",      MENU_APRS          ) // background APRS RX at power-on
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS

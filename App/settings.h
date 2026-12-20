@@ -400,4 +400,18 @@ void SETTINGS_K10SaveKeypadMap(void);
 #define K10_APRS_MAGIC_LEGACY 0xA7u
 #define K10_APRS_MAGIC        0xA8u
 
+// Station callsign (MyCall menu): up to 10 characters at 0xA190..0xA199,
+// A-Z, 0-9 and '/', NUL-padded. Erased or empty means no callsign. Overlay
+// apps read it through my_call, and every editor (this menu, APRS Edit, CW
+// Mem Edit through my_call_set) writes it here. The EEPROM view maps it with
+// the APRS record, so CHIRP and AirCopy carry it. "Set MyCall" is
+// what the radio and the apps show when it is empty.
+#define SETTINGS_MY_CALL_ADDR 0x00A190u
+#define SETTINGS_MY_CALL_LEN  10u
+void SETTINGS_FetchMyCall(char *call);      // call[SETTINGS_MY_CALL_LEN + 1]
+void SETTINGS_SaveMyCall(const char *call); // SETTINGS_MY_CALL_LEN characters
+// Keeps A-Z (lowercase upper-cased), 0-9 and '/' of call[0..LEN), packed,
+// then NUL-pads call[] through call[LEN]: call[SETTINGS_MY_CALL_LEN + 1].
+void SETTINGS_CleanMyCall(char *call);
+
 #endif

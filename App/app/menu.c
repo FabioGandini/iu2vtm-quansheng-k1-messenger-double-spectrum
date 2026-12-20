@@ -802,6 +802,10 @@ void MENU_AcceptSetting(void)
             SETTINGS_SaveChannelName(gSubMenuSelection, edit);
             return;
 
+        case MENU_MY_CALL:
+            SETTINGS_SaveMyCall(edit);
+            return;
+
         case MENU_S_PRI_CH_1:
             gEeprom.SCANLIST_PRIORITY_CH[0] = gSubMenuSelection;
 #ifdef ENABLE_FEAT_F4HWN_FULL_WATCH
@@ -1601,11 +1605,43 @@ static char MENU_GetEditChar(uint8_t key, uint8_t index)
 #endif
 }
 
+/* ChName and MyCall share the 10-character text editor. */
+static bool MENU_IsTextMenu(void)
+{
+    const uint8_t m = UI_MENU_GetCurrentMenuId();
+    return m == MENU_MEM_NAME || m == MENU_MY_CALL;
+}
+
 static bool MENU_IsEditingName() {
     return !gCssBackgroundScan
-        && UI_MENU_GetCurrentMenuId() == MENU_MEM_NAME
+        && MENU_IsTextMenu()
         && gIsInSubMenu
         && edit_index >= 0;
+}
+
+/* Load the edit box with the channel name, or the callsign in upper case,
+ * padded with spaces; the copy tells on the way out whether it changed. */
+static void MENU_StartNameEdit(void)
+{
+    edit_is_uppercase = UI_MENU_GetCurrentMenuId() == MENU_MY_CALL;
+    if (edit_is_uppercase)
+        SETTINGS_FetchMyCall(edit);
+    else
+        SETTINGS_FetchChannelName(edit, gSubMenuSelection);
+
+    size_t len = strlen(edit);
+    if (len < 10)
+    {
+        memset(edit + len, ' ', 10 - len);
+        edit[10] = '\0';
+    }
+
+    edit_index = 0;  // 'edit_index' is going to be used as the cursor position
+    edit_last_key = 255;
+    edit_char_index = 0;
+
+    // make a copy so we can test for change when exiting the menu item
+    memcpy(edit_original, edit, sizeof(edit_original));
 }
 
 static void MENU_Key_0_to_9(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
@@ -1640,8 +1676,8 @@ static void MENU_Key_0_to_9(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         return;
     }
 
-    if (UI_MENU_GetCurrentMenuId() == MENU_MEM_NAME && edit_index >= 0)
-    {   // currently editing the channel name
+    if (MENU_IsTextMenu() && edit_index >= 0)
+    {   // currently editing the channel name or the callsign
         if (edit_index >= 10)
             return;
 
@@ -2129,6 +2165,9 @@ static void MENU_Key_MENU(const bool bKeyPressed, const bool bKeyHeld)
             edit_index          = -1;
         }
 
+        if (m == MENU_MY_CALL)
+            MENU_StartNameEdit();   // no channel to pick first
+
         return;
     }
 
@@ -2149,31 +2188,14 @@ static void MENU_Key_MENU(const bool bKeyPressed, const bool bKeyHeld)
         return;
     }
 
-    if (UI_MENU_GetCurrentMenuId() == MENU_MEM_NAME)
+    if (MENU_IsTextMenu())
     {
         if (edit_index < 0)
         {   // enter channel name edit mode
             if (!RADIO_CheckValidChannel(gSubMenuSelection, false, 0))
                 return;
 
-            SETTINGS_FetchChannelName(edit, gSubMenuSelection);
-
-            // pad the channel name out with ' '
-            size_t len = strlen(edit);
-            if (len < 10)
-            {
-                memset(edit + len, ' ', 10 - len);
-                edit[10] = '\0';
-            }
-
-            edit_index = 0;  // 'edit_index' is going to be used as the cursor position
-            edit_last_key = 255;
-            edit_char_index = 0;
-            edit_is_uppercase = false;
-
-            // make a copy so we can test for change when exiting the menu item
-            memcpy(edit_original, edit, sizeof(edit_original));
-
+            MENU_StartNameEdit();
             return;
         }
         else
@@ -2217,7 +2239,8 @@ static void MENU_Key_MENU(const bool bKeyPressed, const bool bKeyHeld)
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
             m == MENU_SET_CFG ||
 #endif
-            m == MENU_MEM_NAME)
+            m == MENU_MEM_NAME ||
+            m == MENU_MY_CALL)
         {
             switch (gAskForConfirmation)
             {
@@ -2319,12 +2342,13 @@ static void MENU_Key_STAR(const bool bKeyPressed, const bool bKeyHeld)
 
     gBeepToPlay = BEEP_1KHZ_60MS_OPTIONAL;
 
-    if (UI_MENU_GetCurrentMenuId() == MENU_MEM_NAME && edit_index >= 0)
-    {   // currently editing the channel name
+    if (MENU_IsTextMenu() && edit_index >= 0)
+    {   // currently editing the channel name or the callsign
 
         if (edit_index < 10)
-        {
-            edit[edit_index] = !bKeyHeld ? '-' : '*';
+        {   // a callsign takes '/' (F4XXX/P), a name '-' or '*'
+            edit[edit_index] = UI_MENU_GetCurrentMenuId() == MENU_MY_CALL ? '/' :
+                               !bKeyHeld ? '-' : '*';
             edit_last_key = 255;
 
             gRequestDisplayScreen = DISPLAY_MENU;
@@ -2422,7 +2446,7 @@ static void MENU_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
         Direction = -Direction;
     }
 
-    if (UI_MENU_GetCurrentMenuId() == MENU_MEM_NAME && gIsInSubMenu && edit_index >= 0)
+    if (MENU_IsTextMenu() && gIsInSubMenu && edit_index >= 0)
     {   // change the character
         if (edit_index < 10 && Direction != 0)
         {
@@ -2573,8 +2597,8 @@ void MENU_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             MENU_Key_STAR(bKeyPressed, bKeyHeld);
             break;
         case KEY_F:
-            if (UI_MENU_GetCurrentMenuId() == MENU_MEM_NAME && edit_index >= 0)
-            {   // currently editing the channel name
+            if (MENU_IsTextMenu() && edit_index >= 0)
+            {   // currently editing the channel name or the callsign
                 if (!bKeyPressed)
                     break;
 

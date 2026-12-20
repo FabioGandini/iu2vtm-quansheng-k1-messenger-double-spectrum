@@ -330,8 +330,8 @@ uint8_t APP_LaunchOverlayShortcut(uint8_t shortcut);
 /* Cached availability of apps exposed as resident quick actions. */
 bool    APP_OverlayShortcutInstalled(uint8_t shortcut);  /* an app holds this shortcut ID */
 
-/* Same sanitised boot-message callsign exposed to overlay apps. */
-void APP_BootCallsign(char *buf, uint8_t len);
+/* The MyCall station callsign exposed to overlay apps (my_call). */
+void APP_MyCall(char *buf, uint8_t len);
 
 /* Host-tool slot management (external flash only, never brick-critical).
  * Offsets are logical (see the pool above): a read or a write past the header

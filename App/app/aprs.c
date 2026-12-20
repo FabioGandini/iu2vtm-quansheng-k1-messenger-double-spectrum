@@ -1026,36 +1026,22 @@ static bool tx_own_addressee(char out[9])
     uint8_t n = 0, ssid = 0;
     const uint8_t slot = tx_app_slot();
     if (slot < APP_SLOT_COUNT) {
+        /* The SSID is the APRS profile's; the callsign is MyCall. */
         uint8_t prefix[APRS_PROFILE_ROUTE + 1u];
-        uint8_t raw[1u + APRS_CALL_MAX];
-        const uint32_t base = APP_SLOT_BASE(slot) + APP_ASSET_OFFSET +
-                              APRS_STORE_ASSET_OFFSET;
         uint32_t magic;
-        PY25Q16_ReadBuffer(base, prefix, sizeof(prefix));
-        PY25Q16_ReadBuffer(base + APRS_PROFILE_CALL_LEN, raw, sizeof(raw));
+        PY25Q16_ReadBuffer(APP_SLOT_BASE(slot) + APP_ASSET_OFFSET +
+                           APRS_STORE_ASSET_OFFSET, prefix, sizeof(prefix));
         memcpy(&magic, prefix, sizeof(magic));
-        if (magic == APRS_PROFILE_MAGIC && raw[0] <= APRS_CALL_MAX) {
+        if (magic == APRS_PROFILE_MAGIC)
             ssid = prefix[APRS_PROFILE_ROUTE] & 15u;
-            for (; n < raw[0]; n++) {
-                const char c = (char)raw[n + 1u];
-                if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) {
-                    n = 0u;
-                    ssid = 0u;
-                    break;
-                }
-                out[n] = c;
-            }
-        }
     }
-    if (!n) {
-        char call[APRS_CALL_MAX + 1u];
-        APP_BootCallsign(call, sizeof(call));
-        while (n < APRS_CALL_MAX && call[n]) {
-            const char c = call[n];
-            if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')))
-                return false;
-            out[n++] = c;
-        }
+    char call[SETTINGS_MY_CALL_LEN + 1u];
+    APP_MyCall(call, sizeof(call));   /* with a MyCall an app staged */
+    for (; call[n]; n++) {
+        /* An AX.25 source: six characters, no '/' (see APRS_CALL_MAX). */
+        if (n >= APRS_CALL_MAX || call[n] == '/')
+            return false;
+        out[n] = call[n];
     }
     if (!n)
         return false;
