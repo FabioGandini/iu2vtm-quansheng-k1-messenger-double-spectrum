@@ -207,6 +207,7 @@ typedef struct {
 #define APP_SHORTCUT_SPECTRUM 0x05u
 #define APP_SHORTCUT_APRS     0x06u
 #define APP_SHORTCUT_GPSINFO  0x07u
+#define APP_SHORTCUT_RFLOG    0x09u
 
 /* Optional resident facilities an app may require.  Requirements live in the
  * previously reserved header bytes, so app_header_t remains 64 bytes. */

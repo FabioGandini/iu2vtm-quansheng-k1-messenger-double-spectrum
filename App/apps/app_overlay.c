@@ -155,7 +155,7 @@ enum {
 
 /* Keep the small zero-initialized state together so callbacks can address it
  * from one base. The nonzero RNG seed stays separate to keep this in .bss. */
-#define APP_SHORTCUT_COUNT 8u   /* positions used by app_shortcut_index() */
+#define APP_SHORTCUT_COUNT 9u   /* positions used by app_shortcut_index() */
 
 static struct {
     uint16_t asset_size;
@@ -1734,6 +1734,7 @@ static int8_t app_shortcut_index(uint8_t shortcut)
     if (shortcut == APP_SHORTCUT_SPECTRUM) return SHORTCUT_POS(5);
     if (shortcut == APP_SHORTCUT_APRS)     return SHORTCUT_POS(6);
     if (shortcut == APP_SHORTCUT_GPSINFO)  return SHORTCUT_POS(7);
+    if (shortcut == APP_SHORTCUT_RFLOG)    return SHORTCUT_POS(8);
     return -1;
 }
 _Static_assert(APP_SLOT_COUNT < 0xFFu, "0xFF marks a shortcut no app holds");
@@ -2327,6 +2328,9 @@ static const app_api_t app_api = {
 #endif
     .sys_debug           = &app_debug,
     .my_call_set         = APP_SetMyCall,
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+    .rflog_ctl           = RXTX_LOG_AppCtl,
+#endif
 };
 
 /* Hand-off guards: a chain of apps that hand off to each other for ever (a

@@ -64,6 +64,9 @@
 #ifdef ENABLE_FEAT_F4HWN_APRS
     #include "app/aprs.h"
 #endif
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+    #include "app/rxtx_log.h"
+#endif
 
 
 uint8_t gUnlockAllTxConfCnt;
@@ -172,6 +175,9 @@ static void MENU_ApplyConfigBank(uint8_t bank)
 
     MB_ApplyBankMapping(bank);
     SETTINGS_InitEEPROM(true);
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+    RXTX_LOG_ReloadSetting();
+#endif
 
     /* These shadows preserve the configured RX mode while scan and Full Watch
      * temporarily alter the live values. They must follow the new bank. */
@@ -616,6 +622,9 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
         case MENU_APRS:
         case MENU_APRS_ACK:
         case MENU_APRS_BCN:
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+        case MENU_RF_LOG:
+#endif
             *pMax = 1;
             break;
 
@@ -1131,6 +1140,12 @@ void MENU_AcceptSetting(void)
             break;
 #endif
 
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+        case MENU_RF_LOG:
+            RXTX_LOG_SetEnabled(gSubMenuSelection != 0);
+            break;
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN_APRS
         case MENU_APRS:
             APRS_SetAutoListen(gSubMenuSelection != 0);
@@ -1574,6 +1589,12 @@ void MENU_ShowCurrentSetting(void)
                                 menu_id == MENU_GPS_TZ ? s.tz : s.dst;
             break;
         }
+#endif
+
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+        case MENU_RF_LOG:
+            gSubMenuSelection = RXTX_LOG_IsEnabled();
+            break;
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_APRS

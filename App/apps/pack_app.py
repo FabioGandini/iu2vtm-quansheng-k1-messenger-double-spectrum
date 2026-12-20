@@ -77,6 +77,7 @@ SHORTCUTS = {
     "spectrum": cdefine("app_overlay.h", "APP_SHORTCUT_SPECTRUM"),
     "aprs": cdefine("app_overlay.h", "APP_SHORTCUT_APRS"),
     "gpsinfo": cdefine("app_overlay.h", "APP_SHORTCUT_GPSINFO"),
+    "rflog": cdefine("app_overlay.h", "APP_SHORTCUT_RFLOG"),
 }
 CAPABILITIES = {
     "fm": cdefine("app_overlay.h", "APP_CAP_FM"),

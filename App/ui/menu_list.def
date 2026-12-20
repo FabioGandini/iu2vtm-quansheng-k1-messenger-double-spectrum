@@ -162,6 +162,9 @@
     MENU_ITEM("AprsRx",      MENU_APRS          ) // background APRS RX at power-on
     MENU_ITEM("AprsAk",      MENU_APRS_ACK      ) // auto-ACK numbered direct messages
     MENU_ITEM("AprsBn",      MENU_APRS_BCN      ) // beacon with APRS's saved interval
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+    MENU_ITEM("RfLog",       MENU_RF_LOG        ) // RX/TX logging (the RF Log app shows it)
+#endif
     MENU_ITEM("KeyMap",      MENU_KEYMAP        )
     MENU_ITEM("KeyInf",      MENU_KEYHELP       )
 
