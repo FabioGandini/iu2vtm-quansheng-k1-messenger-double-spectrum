@@ -5,7 +5,7 @@ set -euo pipefail
 APP="$(basename "$PWD")"
 APP_NAME="APRS"
 APP_VER="0.3"
-APP_API_MIN=5
+APP_API_MIN=6
 APP_VMA=${APP_VMA:-0x20000280}
 LEAF_WIN_SIZE=0xB04
 NLEAF=7

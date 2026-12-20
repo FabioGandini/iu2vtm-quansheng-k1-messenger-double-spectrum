@@ -9,7 +9,7 @@ It can:
 - receive and browse the frames recorded by the resident decoder;
 - transmit a position beacon;
 - compose an APRS message and wait for its `ackNN`;
-- edit the station callsign, SSID, fallback position, path, symbol and comment;
+- edit the station callsign (`MyCall`), SSID, fallback position, path, symbol and comment;
 - repeat `WIDE1-1` (and optionally `WIDE2-1`) frames as a fill-in digipeater;
 - silently provide the periodic beacons and automatic ACKs requested by the
   firmware in the background.
@@ -20,10 +20,11 @@ remains optional; APRS RX uses it only to open a received position on a map.
 
 ## Resident settings
 
-Three firmware settings complement the application:
+Four firmware settings, in the Radio menu, complement the application:
 
 | Setting | Function |
 |---|---|
+| `MyCall` | The station callsign, up to 10 characters (`A`-`Z`, `0`-`9`, `/`), shared by the apps. The APRS EDIT `Call` line edits the same setting |
 | `AprsRx` | Listen for and log APRS frames in the background, even while the application is closed |
 | `AprsAk` | Automatically acknowledge numbered messages addressed to the station |
 | `AprsBn` | Continue in the background using the beacon interval saved by APRS TX |
@@ -157,8 +158,8 @@ without an acknowledgement changes `WAIT ACK` to `NO ACK`. Editing the draft
 or leaving Messages cancels the pending retries and advances the identifier.
 An `ackNN` frame addressed to our callsign and matching the latest identifier
 changes the capsule to `ACK`. Other possible states are `BAD DEST`, `EMPTY`,
-`NO CALL` when neither the profile nor the boot message supplies a valid source
-callsign, and `NOT SENT` for an emission failure. The draft contents survive
+`Set MyCall` when the radio's `MyCall` is empty or not a valid AX.25 source
+callsign (1-6 letters or digits, no `/`), and `NOT SENT` for an emission failure. The draft contents survive
 screen changes but are not retained after the application closes.
 
 ## APRS DIGI
@@ -186,8 +187,8 @@ mode:
   dropped after 3 seconds, or cancelled when another digipeater is heard
   repeating it meanwhile.
 
-The digipeater identifies as the profile callsign with SSID `-3`, or the
-boot-message callsign when the profile says `AUTO`; the profile SSID is
+The digipeater identifies as the radio's `MyCall` callsign with SSID `-3`; the
+profile SSID is
 ignored, so it never shares the beacon's address. Repeats use the APRS TX
 level and twist, and do not count in its `sent` figure. Frames heard while
 the digipeater runs stay unread for APRS RX.
@@ -196,7 +197,7 @@ The screen shows the digipeater callsign, the accepted UI frames (`RX`) and
 transmitted repeats (`DIGI`), then logical duplicates (`DUP`) and every other
 drop (`DROP`), the receive frequency and the RSSI of the last decoded frame.
 The state capsule reads `WAIT`, `HOLD` (a frame waits for a clear channel),
-`TX`, `DENIED` (transmission refused) or `NO CALL` (no usable callsign: the
+`TX`, `DENIED` (transmission refused) or `Set MyCall` (no usable callsign: the
 page then only waits for `V/M` or `EXIT`).
 
 | Key | Function |
@@ -236,7 +237,7 @@ Each field behaves as follows:
 
 | Field | Controls and use |
 |---|---|
-| `Call` | Optional six-character callsign. Empty means `AUTO` and uses the boot-message callsign. Uppercase multi-tap input; `*` toggles `ABC`/`123`; holding a number key inserts its digit directly |
+| `Call` | The radio's `MyCall` callsign (also in the Radio menu), up to 10 characters; `Set MyCall` when empty. MENU writes it for every app. APRS can send only 1-6 letters or digits (the AX.25 limit), so `F4XXX/P` gives `Set MyCall`: use the SSID instead. Uppercase multi-tap input; `*` toggles `ABC`/`123`; holding a number key inserts its digit directly |
 | `SSID` | `0`…`9` sets the value directly; `UP`/`DOWN` covers the full 0…15 range |
 | `Lat` / `Lon` | Number keys replace the current digit and advance; `UP`/`DOWN` moves the cursor; `*` toggles N/S or E/W. An invalid coordinate cannot be confirmed |
 | `Path` | `UP`/`DOWN` cycles through `DIRECT`, `WIDE1-1`, `WIDE1-1,WIDE2-1`, `ARISS`, `WIDE2-2` and `WIDE1-1,WIDE2-2` |
@@ -293,8 +294,8 @@ assets so they do not consume paged code space. The generic overlay frame is
 an APRS asset; its character uses the firmware's existing asset-backed 3×5
 print service.
 
-The persistent profile occupies 117 bytes and the TX settings another five
-bytes. GeoNav can read the profile through the normal configuration proxy
+The persistent profile occupies 110 bytes and the TX settings another five
+bytes; the callsign is not in it (`MyCall`). GeoNav can read the profile through the normal configuration proxy
 without owning a second copy of the station settings.
 
 The digipeater's state, its queued frame first, takes the page union as is:

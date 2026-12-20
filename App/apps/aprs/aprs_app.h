@@ -96,6 +96,7 @@ typedef union {
     struct {
         uint8_t backup[APRS_PROFILE_LEN];
         char custom[APRS_COMMENT_MAX];
+        char call[APP_MY_CALL_MAX + 1u];   /* MyCall while EDIT shows it */
     } edit;
     aprs_digi_t digi;
 } aprs_page_workspace_t;
@@ -132,7 +133,7 @@ _Static_assert(sizeof(aprs_message_draft_t) == 80u &&
                sizeof(aprs_store_t) == APRS_STORE_LEN &&
                sizeof(aprs_page_workspace_t) == 368u &&
                sizeof(aprs_leaf_state_t) == APRS_LEAF_STATE_MAX &&
-               sizeof(aprs_workspace_t) == 572u,
+               sizeof(aprs_workspace_t) == 564u,
                "APRS big app workspace grew unexpectedly");
 _Static_assert(offsetof(aprs_page_workspace_t, tx.frame) == 0u &&
                offsetof(aprs_page_workspace_t, digi.frame) == 0u,

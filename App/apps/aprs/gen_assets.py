@@ -25,7 +25,7 @@ STORE_LEN = cdefine("aprs_profile.h", "APRS_STORE_LEN")
 CFG_MAGIC = cdefine("aprs_profile.h", "APRS_TX_CFG_MAGIC")
 PATH_MAX = cdefine("aprs_profile.h", "APRS_PATH_MAX")
 
-# Station defaults. An empty callsign uses boot-message line 1.
+# Station defaults. The callsign is the radio's MyCall setting.
 SSID = 7
 PATH = 1
 LAT, LON = "4850.90N", "00216.25E"
@@ -114,7 +114,7 @@ hemisphere = int(LAT[-1] == "S") | int(LON[-1] == "W") << 1
 comment = COMMENT.encode("ascii")
 profile = (struct.pack("<IBBBB", PROFILE_MAGIC, len(comment), PATH << 4 | SSID,
                        CODES.index(SYMBOL), hemisphere) + position +
-           comment.ljust(COMMENT_MAX, b" ") + bytes((0,)) + b" " * 6)
+           comment.ljust(COMMENT_MAX, b" "))
 config = bytes((CFG_MAGIC, 66, 0, 0, 0))
 store = profile + config
 if len(profile) != PROFILE_LEN or len(store) != STORE_LEN:
@@ -149,14 +149,14 @@ assert len(rx_ui) == 252
 
 tx_ui, tx = block([
     ("TITLE", "APRS TX"), ("TX", "TRANSMIT"), ("DENIED", "TX denied"),
-    ("NOCALL", "No callsign"),
+    ("NOCALL", "Set MyCall"),     # MyCall empty or not AX.25, as everywhere
     ("LVL", "lvl "), ("TW", "  tw "), ("SENT", "  sent "),
 ])
 assert len(tx_ui) == 68
 
 edit_ui, edit = block([
     ("TITLE", "APRS EDIT"), ("MODE_UP", "ABC"), ("MODE_LO", "abc"),
-    ("MODE_NUM", "123"), ("AUTO", "AUTO"), ("INVALID", "Invalid value"),
+    ("MODE_NUM", "123"), ("NOCALL", "Set MyCall"), ("INVALID", "Invalid value"),
     ("MISSING1", "TX/FW MISMATCH"), ("MISSING2", "UPDATE REQUIRED"),
 ])
 edit["MENU"] = len(edit_ui)
@@ -166,7 +166,7 @@ edit["PATHS"] = len(edit_ui)
 edit_ui += b"".join(first.encode("ascii").ljust(8, b"\0") +
                     second.encode("ascii").ljust(8, b"\0")
                     for first, second in PATH_ROWS)
-assert len(edit_ui) == 260
+assert len(edit_ui) == 264
 
 msg_ui, msg = block([("TITLE", "APRS MSG")])
 
@@ -178,7 +178,7 @@ msg_ui, msg = block([("TITLE", "APRS MSG")])
 # fields: V/M opens the digipeater. The last label is the capsule the leaf
 # draws in front of either field hint.
 MSG_BOTTOM_LABELS = (
-    "WAIT ACK", "ACK", "NO ACK", "NOT SENT", "NO CALL", "BAD DEST", "EMPTY",
+    "WAIT ACK", "ACK", "NO ACK", "NOT SENT", "Set MyCall", "BAD DEST", "EMPTY",
     "RIGHT TEXT", "LEFT TO", "M SEND",
 )
 MSG_BOTTOM_SEND = 9
@@ -199,7 +199,7 @@ if len(msg_ui) >= 256:
 # where the bold count starts, as in the former APRS DIGI app).
 digi_ui, digi = block([
     ("TITLE", "APRS DIGI"), ("WAIT", "WAIT"), ("HOLD", "HOLD"), ("TX", "TX"),
-    ("DENIED", "DENIED"), ("NOCALL", "NO CALL"),
+    ("DENIED", "DENIED"), ("NOCALL", "Set MyCall"),
     ("RX", "RX  "), ("DIGI", "DIGI "), ("DUPE", "DUP "), ("DROP", "DROP "),
     ("DBM", "dBm"),
 ])

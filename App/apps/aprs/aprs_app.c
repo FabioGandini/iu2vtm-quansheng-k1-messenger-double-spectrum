@@ -118,7 +118,7 @@ static bool open_screen(uint8_t screen, uint8_t held, bool resume)
     if (screen >= APRS_SCREEN_COUNT)
         return false;
     if (screen == APRS_SCREEN_TX && !resume)
-        build_frame(APRS_BUILD_BEACON);   /* a bad profile is drawn as NO CALL */
+        build_frame(APRS_BUILD_BEACON);   /* no usable MyCall is drawn as Set MyCall */
     if (!aprs.A->leaf_load(screen_leaf(screen)))
         return false;
     aprs.screen = screen;
