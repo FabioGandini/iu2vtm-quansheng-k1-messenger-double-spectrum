@@ -386,7 +386,9 @@ To write your own app and share it through UV Studio's Community tab, see
 #### AirCopy (Service edition)
 
 AirCopy can transfer one 128-channel bank, the radio settings, or all memory
-banks and settings in one operation. Version 6.1 adds a stop-and-wait protocol
+banks and settings in one operation. The settings include the UV-K10 Pro
+records: the F3 key, RGB backlight, GPS, keypad profile, APRS options and
+`MyCall`; the battery calibration (BatCal) stays with each radio. Version 6.1 adds a stop-and-wait protocol
 with acknowledgements in both directions:
 
 - the receiver acknowledges CRC32 comparison frames and every stored data frame,
