@@ -74,15 +74,6 @@ static uint8_t  gpsLineLen;
 static uint8_t  gpsSilence500ms;
 
 
-/* Every UTC offset in use, in quarter hours (Nepal +5:45, Chatham +12:45,
- * Eucla +8:45, Marquesas -9:30, Newfoundland -3:30...). */
-static const int8_t gpsTzQuarters[GPS_TZ_COUNT] = {
-    -48, -44, -40, -38, -36, -32, -28, -24, -20, -16,
-    -14, -12,  -8,  -4,   0,   4,   8,  12,  14,  16,
-     18,  20,  22,  23,  24,  26,  28,  32,  35,  36,
-     38,  40,  42,  44,  48,  51,  52,  56
-};
-
 // ---------------------------------------------------------------------------
 // UART + DMA (same circular-DMA scheme as driver/uart.c, at 9600 baud)
 
@@ -173,27 +164,21 @@ static void GPS_ResetData(void)
 }
 
 // ---------------------------------------------------------------------------
-// Settings: 4 bytes at K10_GPS_ADDR = enabled, tz index, dst, format marker.
+// Settings: the record at K10_GPS_ADDR (SETTINGS_FetchGps / SETTINGS_SaveGps).
 
 void GPS_SaveSettings(void)
 {
-    const uint8_t rec[4] = { gGps.enabled, gGps.tz, gGps.dst, K10_GPS_MAGIC };
-    PY25Q16_WriteBuffer(K10_GPS_ADDR, rec, sizeof(rec), false);
+    const gps_settings_t s = { gGps.enabled, gGps.tz, gGps.dst };
+    SETTINGS_SaveGps(&s);
 }
 
 void GPS_Init(void)
 {
-    uint8_t rec[4];
-    PY25Q16_ReadBuffer(K10_GPS_ADDR, rec, sizeof(rec));
-    if (rec[3] == K10_GPS_MAGIC) {
-        gGps.enabled = rec[0] != 0;
-        gGps.tz      = rec[1] < GPS_TZ_COUNT ? rec[1] : GPS_TZ_DEFAULT;
-        gGps.dst     = rec[2] != 0;
-    } else {
-        gGps.enabled = 0;   // off until switched on in the menu (still experimental)
-        gGps.tz      = GPS_TZ_DEFAULT;
-        gGps.dst     = 0;
-    }
+    gps_settings_t s;
+    SETTINGS_FetchGps(&s);
+    gGps.enabled = s.enabled;
+    gGps.tz      = s.tz;
+    gGps.dst     = s.dst;
 
     /* Escape hatch: EXIT held at power-on keeps the GNSS, including the
      * presence probe, off for this session (not saved). */
@@ -556,14 +541,7 @@ void GPS_Tick500ms(void)
 // ---------------------------------------------------------------------------
 // Local time settings (the GpsTZ and GpsDST menus)
 
-void GPS_FormatTz(char *s, uint8_t index)
-{
-    const int8_t q = gpsTzQuarters[index < GPS_TZ_COUNT ? index : GPS_TZ_UTC];
-    const uint8_t a = (uint8_t)(q < 0 ? -q : q);
-    sprintf(s, "UTC%c%02u:%02u", q < 0 ? '-' : '+', a / 4, (a % 4) * 15);
-}
-
 int16_t GPS_TzMinutes(void)
 {
-    return (int16_t)(gpsTzQuarters[gGps.tz < GPS_TZ_COUNT ? gGps.tz : GPS_TZ_UTC] * 15);
+    return SETTINGS_GpsTzMinutes(gGps.tz);
 }

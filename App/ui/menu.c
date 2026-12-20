@@ -464,7 +464,6 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
         };
     #endif
 
-    #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
         const char gSubMenu_SET_KEY[][9] FW_ASSET =
         {
             "KEY_MENU",
@@ -473,7 +472,6 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
             "KEY_EXIT",
             "KEY_STAR"
         };
-    #endif
 #endif
 
 #define SIDEFUNCTION_NAMES(X) \
@@ -573,9 +571,7 @@ const char CategoryNames[CAT_COUNT][9] FW_ASSET = {
     [CAT_AUDIO]    = "Audio",
     [CAT_RADIO]    = "Radio",
     [CAT_DTMF]     = "DTMF",
-#ifdef ENABLE_FEAT_K10_GPS
     [CAT_GPS]      = "GPS",
-#endif
     [CAT_SERVICE]  = "Service",
     [CAT_ALL]      = "All",
 };
@@ -604,9 +600,7 @@ static const uint8_t CatScan[]    = {
 };
 static const uint8_t CatKeys[]    = {
     MENU_F1SHRT, MENU_F1LONG, MENU_F2SHRT, MENU_F2LONG, MENU_F3SHRT, MENU_F3LONG, MENU_MLONG, MENU_AUTOLK, MENU_SET_LCK,
-#ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
     MENU_SET_KEY,
-#endif
     MENU_SET_PTT, MENU_1_CALL, MENU_KEYMAP, MENU_KEYHELP,
 };
 static const uint8_t CatPower[]   = {
@@ -640,17 +634,10 @@ static const uint8_t CatAudio[]   = {
 static const uint8_t CatRadio[]   = {
     MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR,
     MENU_MY_CALL,
-#ifdef ENABLE_FEAT_F4HWN_APRS
-    MENU_APRS,
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
-    MENU_APRS_ACK, MENU_APRS_BCN,
-#endif
-#endif
+    MENU_APRS, MENU_APRS_ACK, MENU_APRS_BCN,
 };
 static const uint8_t CatDtmf[]    = { MENU_UPCODE, MENU_DWCODE, MENU_D_ST, MENU_D_PRE, MENU_D_LIVE_DEC };
-#ifdef ENABLE_FEAT_K10_GPS
 static const uint8_t CatGps[]     = { MENU_GPS, MENU_GPS_TZ, MENU_GPS_DST };
-#endif
 static const uint8_t CatService[] = { MENU_F_LOCK, MENU_350EN, MENU_BATCAL, MENU_BATTYP, MENU_RESET };
 
 typedef struct { const uint8_t *ids; uint8_t len; } cat_list_t;
@@ -665,9 +652,7 @@ static const cat_list_t CategoryLists[CAT_COUNT] = {
     [CAT_AUDIO]    = { CatAudio,    ARRAY_SIZE(CatAudio)    },
     [CAT_RADIO]    = { CatRadio,    ARRAY_SIZE(CatRadio)    },
     [CAT_DTMF]     = { CatDtmf,     ARRAY_SIZE(CatDtmf)     },
-#ifdef ENABLE_FEAT_K10_GPS
     [CAT_GPS]      = { CatGps,      ARRAY_SIZE(CatGps)      },
-#endif
     [CAT_SERVICE]  = { CatService,  ARRAY_SIZE(CatService)  },
     [CAT_ALL]      = { NULL, 0 },
 };
@@ -1866,35 +1851,20 @@ void UI_DisplayMenu(void)
             already_printed = true;
             break;
 
-#ifdef ENABLE_FEAT_F4HWN_APRS
         case MENU_APRS:
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
         case MENU_APRS_ACK:
         case MENU_APRS_BCN:
-#endif
             FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, gSubMenuSelection);
             break;
-#endif
 
-#ifdef ENABLE_FEAT_K10_GPS
         case MENU_GPS:
         case MENU_GPS_DST:
-            FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, gSubMenuSelection);
-            if (GPS_IsAbsent()) {
-                strcpy(top_right_badge, "N/A");
-                top_right_badge_line = 5;
-            }
-            break;
-
         case MENU_GPS_TZ:
-            GPS_FormatTz(String, gSubMenuSelection);
-            if (GPS_IsAbsent()) {
-                strcpy(top_right_badge, "N/A");
-                top_right_badge_line = 5;
-            }
+            if (m == MENU_GPS_TZ)
+                SETTINGS_FormatGpsTz(String, gSubMenuSelection);
+            else
+                FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, gSubMenuSelection);
             break;
-
-#endif
 
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
         case MENU_SET_CFG:
@@ -2056,11 +2026,9 @@ void UI_DisplayMenu(void)
                 break;
         #endif
 
-        #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
             case MENU_SET_KEY:
                 FW_ASSETS_STRCPY(String, gSubMenu_SET_KEY, gSubMenuSelection);
-                break;                
-        #endif
+                break;
 #endif
 
         copy_menu_choice:
@@ -2177,6 +2145,11 @@ void UI_DisplayMenu(void)
         sprintf(top_right_badge, "%03d", gSubMenuSelection);
     }
 #endif
+
+    if (MENU_IsUnavailable(m)) {
+        strcpy(top_right_badge, "N/A");
+        top_right_badge_line = 5;
+    }
 
     if (top_right_badge[0] != '\0') {
         UI_MENU_DrawTopRightRoundedBadge(top_right_badge, top_right_badge_line, true, menu_item_x1, menu_item_x2);

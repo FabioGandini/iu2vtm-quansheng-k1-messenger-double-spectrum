@@ -143,9 +143,7 @@ enum
     #ifdef ENABLE_FEAT_F4HWN_VOL
         MENU_SET_VOL,
     #endif
-    #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
         MENU_SET_KEY,
-    #endif
     #ifdef ENABLE_NOAA
         MENU_NOAA_S,
     #endif
@@ -203,9 +201,7 @@ enum {
     CAT_AUDIO,
     CAT_RADIO,
     CAT_DTMF,
-#ifdef ENABLE_FEAT_K10_GPS
     CAT_GPS,
-#endif
     CAT_SERVICE,   // menu cache : n'apparait que si gF_LOCK
     CAT_ALL,       // liste plate complete, ordre et numeros d'origine
     CAT_COUNT
@@ -261,9 +257,7 @@ extern const char            gSubMenu_D_RSP[4][11];
     #ifdef ENABLE_FEAT_F4HWN_NARROWER
         extern const char    gSubMenu_SET_NFM[2][9];
     #endif
-    #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
         extern const char    gSubMenu_SET_KEY[5][9];
-    #endif
     #ifdef ENABLE_FEAT_F4HWN_AUDIO
         extern const char    gSubMenu_SET_AUD_FM[5][6];
         extern const char    gSubMenu_SET_AUD_AM[3][6];

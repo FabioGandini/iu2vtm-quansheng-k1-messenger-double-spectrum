@@ -206,13 +206,7 @@ static bool     s_message_unread;       /* it has not been opened in APRS RX */
 static uint16_t s_last_n, s_last_fcs;
 static uint32_t s_last_ms;
 
-enum {
-    APRS_OPT_LISTEN = 0x01u,
-    APRS_OPT_ACK    = 0x02u,
-    APRS_OPT_BEACON = 0x04u,
-    APRS_OPT_MASK   = APRS_OPT_LISTEN | APRS_OPT_ACK | APRS_OPT_BEACON,
-};
-static uint8_t s_options;
+static uint8_t s_options;               /* APRS_OPT_* (settings.h) */
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
 static void rx_message(const uint8_t *buf, uint16_t n, uint16_t fcs);
@@ -649,29 +643,16 @@ void APRS_Resume(bool rearm_beacon)
     gUpdateStatus = true;                   /* APRS RX may have read the unread frames */
 }
 
-/* Two bytes at K10_APRS_ADDR: packed resident options and format marker. The
- * old A7 record held only AprsRx as byte 0 and is migrated in RAM. */
+/* The resident options (SETTINGS_FetchAprsOptions, K10_APRS_ADDR), then the
+ * newest frames in the log. */
 void APRS_Init(void)
 {
-    uint8_t rec[2];
-    PY25Q16_ReadBuffer(K10_APRS_ADDR, rec, sizeof(rec));
-    if (rec[1] == K10_APRS_MAGIC)
-        s_options = rec[0] & APRS_OPT_MASK;
-    else if (rec[1] == K10_APRS_MAGIC_LEGACY && rec[0] != 0u)
-        s_options = APRS_OPT_LISTEN;
-    else
-        s_options = 0u;
+    s_options = SETTINGS_FetchAprsOptions();
     gAprsAutoListen = (s_options & APRS_OPT_LISTEN) != 0u;
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     tx_init();
 #endif
     log_open();
-}
-
-static void aprs_save_options(void)
-{
-    const uint8_t rec[2] = { s_options, K10_APRS_MAGIC };
-    PY25Q16_WriteBuffer(K10_APRS_ADDR, rec, sizeof(rec), false);
 }
 
 static void aprs_set_option(uint8_t option, bool on)
@@ -681,7 +662,7 @@ static void aprs_set_option(uint8_t option, bool on)
     if (next == s_options)
         return;
     s_options = next;
-    aprs_save_options();
+    SETTINGS_SaveAprsOptions(next);
 }
 
 void APRS_SetAutoListen(bool on)

@@ -184,6 +184,7 @@
                 "ENABLE_FEAT_F4HWN_OVERLAY_APPS": false,
                 "ENABLE_FEAT_F4HWN_OVERLAY_BEAM": false,
                 "ENABLE_FEAT_F4HWN_OVERLAY_INFO": false,
+                "ENABLE_FEAT_F4HWN_APRS": false,
                 "ENABLE_STACK_PROBE": false,
                 "ENABLE_FEAT_F4HWN_EXT_FLASH_RW": true,
                 "EDITION_STRING": "Service",

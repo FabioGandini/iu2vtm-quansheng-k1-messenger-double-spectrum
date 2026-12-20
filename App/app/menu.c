@@ -318,6 +318,44 @@ static const MenuSetting gMenuSettings[] = {
 #undef MENU_SETTING
 };
 
+#ifndef ENABLE_FEAT_F4HWN_APRS
+/* The APRS_OPT_* flag of an APRS menu without the APRS service (Service). */
+static uint8_t MENU_AprsOption(uint8_t menu_id)
+{
+    return menu_id == MENU_APRS ? APRS_OPT_LISTEN :
+           menu_id == MENU_APRS_ACK ? APRS_OPT_ACK : APRS_OPT_BEACON;
+}
+#endif
+
+bool MENU_IsUnavailable(uint8_t menu_id)
+{
+    switch (menu_id) {
+#ifndef APRS_OPTIONS_AVAILABLE
+    case MENU_APRS:
+    case MENU_APRS_ACK:
+    case MENU_APRS_BCN:
+        return true;    // no APRS service or no overlay apps (Service)
+#endif
+#ifndef ENABLE_FEAT_F4HWN_RESCUE_OPS
+    case MENU_SET_KEY:
+        return true;    // no RescueOps (Service)
+#endif
+    case MENU_GPS:
+    case MENU_GPS_TZ:
+    case MENU_GPS_DST:
+#ifdef ENABLE_FEAT_K10_GPS
+        /* No GNSS module (K10 Basic). UNKNOWN is the non-blocking probe, not
+         * proof that the module is missing: only a probe that found nothing
+         * counts. */
+        return GPS_IsAbsent();
+#else
+        return true;    // no GNSS code (Service)
+#endif
+    default:
+        return false;
+    }
+}
+
 static const MenuSetting *MENU_FindSetting(uint8_t id)
 {
     for (unsigned i = 0; i < ARRAY_SIZE(gMenuSettings); i++)
@@ -553,7 +591,6 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
             *pMax = SIDEFUNCTION_COUNT - 1;
             break;
 
-#ifdef ENABLE_FEAT_K10_GPS
         case MENU_GPS:
         case MENU_GPS_DST:
             *pMax = 1;
@@ -561,17 +598,12 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
         case MENU_GPS_TZ:
             *pMax = GPS_TZ_COUNT - 1;
             break;
-#endif
 
-#ifdef ENABLE_FEAT_F4HWN_APRS
         case MENU_APRS:
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
         case MENU_APRS_ACK:
         case MENU_APRS_BCN:
-#endif
             *pMax = 1;
             break;
-#endif
 
 #ifdef ENABLE_FEAT_F4HWN
         case MENU_SET_PWR:
@@ -610,12 +642,10 @@ int MENU_GetLimits(uint8_t menu_id, int32_t *pMin, int32_t *pMax)
                 *pMax = ARRAY_SIZE(gSubMenu_SET_NFM) - 1;
                 break;
         #endif
-        #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
             case MENU_SET_KEY:
                 //*pMin = 0;
                 *pMax = 4;
                 break;
-        #endif
 #endif
 
         case MENU_VOL: {
@@ -1091,14 +1121,12 @@ void MENU_AcceptSetting(void)
         case MENU_APRS:
             APRS_SetAutoListen(gSubMenuSelection != 0);
             break;
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
         case MENU_APRS_ACK:
             APRS_SetAutoAck(gSubMenuSelection != 0);
             break;
         case MENU_APRS_BCN:
             APRS_SetBackgroundBeacon(gSubMenuSelection != 0);
             break;
-#endif
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN
@@ -1515,20 +1543,36 @@ void MENU_ShowCurrentSetting(void)
         case MENU_GPS_DST:
             gSubMenuSelection = gGps.dst;
             break;
+#else
+        case MENU_GPS:
+        case MENU_GPS_TZ:
+        case MENU_GPS_DST:
+        {
+            gps_settings_t s;
+            SETTINGS_FetchGps(&s);
+            gSubMenuSelection = menu_id == MENU_GPS ? s.enabled :
+                                menu_id == MENU_GPS_TZ ? s.tz : s.dst;
+            break;
+        }
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_APRS
         case MENU_APRS:
             gSubMenuSelection = gAprsAutoListen;
             break;
-#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
         case MENU_APRS_ACK:
             gSubMenuSelection = APRS_GetAutoAck();
             break;
         case MENU_APRS_BCN:
             gSubMenuSelection = APRS_GetBackgroundBeacon();
             break;
-#endif
+#else
+        case MENU_APRS:
+        case MENU_APRS_ACK:
+        case MENU_APRS_BCN:
+            gSubMenuSelection = (SETTINGS_FetchAprsOptions() &
+                                 MENU_AprsOption(menu_id)) != 0u;
+            break;
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN
@@ -1559,11 +1603,9 @@ void MENU_ShowCurrentSetting(void)
                 gSubMenuSelection = gSetting_set_nfm;
                 break;
         #endif
-        #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
             case MENU_SET_KEY:
                 gSubMenuSelection = gEeprom.SET_KEY;
                 break;
-        #endif
         case MENU_TX_LOCK:
             gSubMenuSelection = gTxVfo->TX_LOCK;
             break;
@@ -2125,16 +2167,11 @@ static void MENU_Key_MENU(const bool bKeyPressed, const bool bKeyHeld)
     {
         const int m = UI_MENU_GetCurrentMenuId();
 
-#ifdef ENABLE_FEAT_K10_GPS
-        /* UNKNOWN is the non-blocking probe, not proof that the module is
-         * missing: only a probe that found nothing locks these entries. */
-        if (GPS_IsAbsent() &&
-            (m == MENU_GPS || m == MENU_GPS_TZ || m == MENU_GPS_DST))
-        {
+        if (MENU_IsUnavailable(m))
+        {   // N/A: shown with its kept value, not editable
             gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
             return;
         }
-#endif
 
         #ifdef ENABLE_VOICE
             if (m != MENU_SCR)

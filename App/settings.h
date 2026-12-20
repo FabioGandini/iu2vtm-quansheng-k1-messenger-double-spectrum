@@ -198,10 +198,8 @@ typedef struct {
     uint8_t               SQUELCH_LEVEL;
     uint8_t               TX_TIMEOUT_TIMER;
     bool                  KEY_LOCK;
-#ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
-    bool                  MENU_LOCK;
-    uint8_t               SET_KEY;
-#endif
+    bool                  MENU_LOCK;   // RescueOps; kept in every edition
+    uint8_t               SET_KEY;     // RescueOps power-on key (SetKey menu)
     bool                  VOX_SWITCH;
     uint8_t               VOX_LEVEL;
 #ifdef ENABLE_VOICE
@@ -375,6 +373,16 @@ void SETTINGS_K10SaveRgb(uint8_t red, uint8_t green, uint8_t blue);
 // marker at 0xA186..0xA189 (app/gps.c). Kept outside gEeprom like the above.
 #define K10_GPS_ADDR          0x00A186u
 #define K10_GPS_MAGIC         0x5Bu   // 0x5A records (GPS on by default) are reset to off
+#define GPS_TZ_COUNT          38      // every UTC offset in use, UTC-12:00 .. UTC+14:00
+#define GPS_TZ_UTC            14      // index of UTC+00:00
+#define GPS_TZ_DEFAULT        15      // UTC+01:00
+// Every edition reads and writes the record, so the GPS menus, N/A without
+// ENABLE_FEAT_K10_GPS (Service), keep their values for Fusion.
+typedef struct { uint8_t enabled, tz, dst; } gps_settings_t;
+void    SETTINGS_FetchGps(gps_settings_t *gps);     // defaults (off, UTC+01:00) without the marker
+void    SETTINGS_SaveGps(const gps_settings_t *gps);
+void    SETTINGS_FormatGpsTz(char *s, uint8_t tz);  // "UTC+05:45"
+int16_t SETTINGS_GpsTzMinutes(uint8_t tz);          // UTC offset, without the GpsDST hour
 
 // UV-K10 Pro keypad mapping profile.  Kept outside gEeprom so the overlay
 // ABI/layout remains unchanged.  Unknown/erased values fall back to K1.
@@ -399,6 +407,18 @@ void SETTINGS_K10SaveKeypadMap(void);
 #define K10_APRS_ADDR         0x00A18Eu
 #define K10_APRS_MAGIC_LEGACY 0xA7u
 #define K10_APRS_MAGIC        0xA8u
+#define APRS_OPT_LISTEN       0x01u   // AprsRx
+#define APRS_OPT_ACK          0x02u   // AprsAk
+#define APRS_OPT_BEACON       0x04u   // AprsBn
+#define APRS_OPT_MASK         0x07u
+uint8_t SETTINGS_FetchAprsOptions(void);        // APRS_OPT_* flags; 0 without the marker
+void    SETTINGS_SaveAprsOptions(uint8_t options);
+// The options act only with the APRS service and the overlay apps that show
+// and send its frames (Fusion). Every edition has the three menus all the
+// same: elsewhere (Service) they read N/A and keep their values for Fusion.
+#if defined(ENABLE_FEAT_F4HWN_APRS) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+#define APRS_OPTIONS_AVAILABLE 1
+#endif
 
 // Station callsign (MyCall menu): up to 10 characters at 0xA190..0xA199,
 // A-Z, 0-9 and '/', NUL-padded. Erased or empty means no callsign. Overlay
