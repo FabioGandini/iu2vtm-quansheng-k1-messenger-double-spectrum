@@ -38,13 +38,19 @@ enabled.
 The three operational screens form a cycle. APRS Edit and APRS DIGI are modal
 screens opened from the current one.
 
+The UV-K1 has no `A/B`, `BAND` or `V/M` key: its side keys stand for them, and
+work the same way on the UV-K10 Pro. `SIDE1` is `A/B`, a short press on `SIDE2`
+is `BAND`, and holding `SIDE2` for about half a second is `V/M`. The side keys
+do nothing else in the application. A side key still held from the shortcut
+that opened the application is ignored.
+
 | Key | Function |
 |---|---|
-| `A/B` | APRS RX → APRS TX → APRS MSG → APRS RX |
-| `BAND` | Open APRS Edit from RX, TX or MSG |
-| `V/M` | Open APRS DIGI from RX, TX or MSG |
+| `A/B` (`SIDE1`) | APRS RX → APRS TX → APRS MSG → APRS RX |
+| `BAND` (short `SIDE2`) | Open APRS Edit from RX, TX or MSG |
+| `V/M` (long `SIDE2`) | Open APRS DIGI from RX, TX or MSG |
 | `EXIT` from the APRS Edit index | Return to the screen that opened the editor |
-| `V/M` or `EXIT` from APRS DIGI | Stop the digipeater and return to the screen that opened it |
+| `V/M` (long `SIDE2`) or `EXIT` from APRS DIGI | Stop the digipeater and return to the screen that opened it |
 | `EXIT` from RX, TX or MSG | Close APRS completely |
 | `PTT` | No APRS action; PTT never starts a transmission |
 
@@ -73,8 +79,8 @@ top-left corner; dedicated combinations such as `E0` and `YY` stay unchanged.
 | `1` | Enable or disable the speaker, automatically gated by the squelch |
 | `2` | Immediately erase the complete resident APRS log |
 | `M (MENU)` | Open the displayed frame's decoded position in GeoNav, when usable |
-| `A/B` | Switch to APRS TX |
-| `BAND` | Edit the profile in APRS Edit |
+| `A/B` (`SIDE1`) | Switch to APRS TX |
+| `BAND` (short `SIDE2`) | Edit the profile in APRS Edit |
 | `EXIT` | Close APRS |
 
 The normal/compact choice and speaker state survive screen changes within
@@ -101,8 +107,8 @@ Edit are used.
 | `3` | Cycle through `OFF`, 1, 5, 15, 30 and 60 minutes, then back to `OFF` |
 | `F`, then `3` | Disable the periodic beacon immediately |
 | `*` | Toggle the normal/compact preview |
-| `A/B` | Switch to APRS MSG |
-| `BAND` | Edit the profile in APRS Edit |
+| `A/B` (`SIDE1`) | Switch to APRS MSG |
+| `BAND` (short `SIDE2`) | Edit the profile in APRS Edit |
 | `EXIT` | Close APRS |
 
 The upper capsule shows the selected interval (`1m`, `5m`, etc.) and displays
@@ -123,20 +129,21 @@ the last character.
 
 | Key | Function |
 |---|---|
-| `UP` | Select the destination |
-| `DOWN` | Select the message body |
+| `UP` (`LEFT` on the UV-K10 Pro) | Select the destination |
+| `DOWN` (`RIGHT` on the UV-K10 Pro) | Select the message body |
 | `0`…`9` | Multi-tap or numeric input, depending on the current mode |
 | `*` on the destination | Toggle between `ABC` and `123` |
 | `*` on the message body | Cycle through `ABC`, `abc` and `123` |
 | `F` | Erase the last character in the current field |
 | `M (MENU)` | Send the message |
-| `A/B` | Return to APRS RX to browse complete frames |
-| `BAND` | Edit the profile in APRS Edit |
-| `V/M` | Open APRS DIGI |
+| `A/B` (`SIDE1`) | Return to APRS RX to browse complete frames |
+| `BAND` (short `SIDE2`) | Edit the profile in APRS Edit |
+| `V/M` (long `SIDE2`) | Open APRS DIGI |
 | `EXIT` | Close APRS |
 
 The bottom capsule reminds the other field's key: `DOWN TEXT` on the
-destination, `UP TO` on the message body.
+destination and `UP TO` on the message body, `RIGHT TEXT` and `LEFT TO` on the
+UV-K10 Pro.
 
 The multi-tap keypad uses these groups:
 
@@ -203,7 +210,7 @@ page then only waits for `V/M` or `EXIT`).
 | Key | Function |
 |---|---|
 | `1` | Switch between `W1` and `W12` |
-| `V/M` / `EXIT` | Stop the digipeater and return to RX, TX or MSG |
+| `V/M` (long `SIDE2`) / `EXIT` | Stop the digipeater and return to RX, TX or MSG |
 
 `WIDE2-2` and all higher hop counts remain unsupported. The bench tests in
 `../aprsdigi/README.md` apply unchanged.

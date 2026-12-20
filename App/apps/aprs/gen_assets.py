@@ -174,12 +174,14 @@ msg_ui, msg = block([("TITLE", "APRS MSG")])
 # strings compact, but precede them with (offset, length) byte pairs.  The leaf
 # can then select and size the capsule with one indexed lookup instead of a
 # chain of string-address comparisons plus a strlen loop. The hints name the
-# K10 Pro's RIGHT and LEFT keys (APP_KEY_DOWN and APP_KEY_UP), which select the
-# fields: V/M opens the digipeater. The last label is the capsule the leaf
-# draws in front of either field hint.
+# keys that select the fields, APP_KEY_DOWN and APP_KEY_UP: RIGHT and LEFT on
+# the UV-K10 Pro's keypad, DOWN and UP on the UV-K1's (APP_KEYPAD_K10). The
+# last label is the capsule the leaf draws in front of either field hint.
+KEYPAD_K10 = cdefine("app_overlay.h", "APP_KEYPAD_K10")
 MSG_BOTTOM_LABELS = (
     "WAIT ACK", "ACK", "NO ACK", "NOT SENT", "Set MyCall", "BAD DEST", "EMPTY",
-    "RIGHT TEXT", "LEFT TO", "M SEND",
+    "RIGHT TEXT" if KEYPAD_K10 else "DOWN TEXT",
+    "LEFT TO" if KEYPAD_K10 else "UP TO", "M SEND",
 )
 MSG_BOTTOM_SEND = 9
 msg["BOTTOM"] = len(msg_ui)

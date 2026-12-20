@@ -188,6 +188,12 @@ typedef struct {
  * called through APP_RunSilentService(). Unknown flags are ignored by older
  * firmware, so the same app remains usable there as an ordinary overlay. */
 #define APP_FLAG_SILENT_SERVICE 0x4000u
+
+/* The keypad of this firmware tree, for the asset generators that name keys
+ * on screen (the key codes are the same on both radios): 1 on the UV-K10 Pro,
+ * whose UP and DOWN keys are LEFT and RIGHT and which has A/B, BAND and V/M;
+ * 0 on the UV-K1, with UP and DOWN and the side keys only. */
+#define APP_KEYPAD_K10 1u
 #define APP_VERSION_LEN   16
 
 /* Shortcut IDs: the value of the header's shortcut field, one per app (the

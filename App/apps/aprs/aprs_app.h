@@ -63,6 +63,9 @@ enum {
 };
 
 #define APRS_BIG_FRAME_MAX 160u
+/* Loop passes (10 ms each, plus the screen's own step) a SIDE2 hold takes to
+ * stand for V/M rather than BAND: about half a second. */
+#define APRS_SIDE_LONG 50u
 #define APRS_LEAF_STATE_MAX 48u
 #define APRS_DIGI_FRAME_MAX 255u   /* aprs.tx_len is a byte */
 #define APRS_DIGI_DUPES     8u
@@ -161,6 +164,7 @@ extern struct aprs_root {
     uint8_t screen;
     uint8_t return_screen;
     uint8_t previous_key;
+    uint8_t side_hold;       /* loop passes SIDE2 has been held, APRS_SIDE_LONG at most */
     bool running;
     bool nav_locked;
 
