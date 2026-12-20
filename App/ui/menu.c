@@ -1550,9 +1550,9 @@ void UI_DisplayMenu(void)
             if (!gIsInSubMenu)
                 edit_index = -1;
             if (edit_index < 0)
-            {   // show the stored callsign, or "Set MyCall" as the apps do
+            {   // show the stored callsign, or NONE as other empty menu values
                 SETTINGS_FetchMyCall(String);
-                UI_PrintString(String[0] ? String : "Set MyCall", menu_item_x1, menu_item_x2, 2, 8);
+                UI_PrintString(String[0] ? String : "NONE", menu_item_x1, menu_item_x2, 2, 8);
             }
             else
                 UI_MENU_DrawEditBox(menu_item_x1, menu_item_x2);

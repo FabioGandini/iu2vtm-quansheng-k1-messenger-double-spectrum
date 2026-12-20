@@ -404,8 +404,8 @@ void SETTINGS_K10SaveKeypadMap(void);
 // A-Z, 0-9 and '/', NUL-padded. Erased or empty means no callsign. Overlay
 // apps read it through my_call, and every editor (this menu, APRS Edit, CW
 // Mem Edit through my_call_set) writes it here. The EEPROM view maps it with
-// the APRS record, so CHIRP and AirCopy carry it. "Set MyCall" is
-// what the radio and the apps show when it is empty.
+// the APRS record, so CHIRP and AirCopy carry it. When it is empty the
+// MyCall menu shows NONE, and the apps and the Fox label "Set MyCall".
 #define SETTINGS_MY_CALL_ADDR 0x00A190u
 #define SETTINGS_MY_CALL_LEN  10u
 void SETTINGS_FetchMyCall(char *call);      // call[SETTINGS_MY_CALL_LEN + 1]
