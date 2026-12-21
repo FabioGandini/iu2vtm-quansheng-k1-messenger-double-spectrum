@@ -17,14 +17,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -32,6 +37,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -48,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -57,8 +64,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.f0c.k10bleplus.R
+import io.github.f0c.k10bleplus.sat.AmsatStatus
+import io.github.f0c.k10bleplus.sat.PassQuality
 import io.github.f0c.k10bleplus.sat.SatelliteEngine
 import io.github.f0c.k10bleplus.sat.SatellitePass
+import io.github.f0c.k10bleplus.sat.SatelliteTracker
 import io.github.f0c.k10bleplus.sat.SkyPoint
 import io.github.f0c.k10bleplus.store.RadioViewModel
 import io.github.f0c.k10bleplus.ui.theme.K10Blue
@@ -72,6 +82,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -91,6 +102,19 @@ fun SatelliteScreen(vm: RadioViewModel) {
     val hours by vm.satForecastHours.collectAsState()
     val minEl by vm.satMinElevationDeg.collectAsState()
     val satellites by vm.satellites.collectAsState()
+    val onlyRunning by vm.tracker.onlyRunning.collectAsState()
+    val qualityMap by vm.tracker.quality.collectAsState()
+    val capture by vm.tracker.capture.collectAsState()
+    val notice by vm.tracker.notice.collectAsState()
+    val amsatAll by vm.tracker.amsat.collectAsState()
+
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(capture != null) {
+        while (capture != null) {
+            nowMs = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
 
     val timeFmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.US) }
     val hmFmt = remember { SimpleDateFormat("HH:mm", Locale.US) }
@@ -114,12 +138,66 @@ fun SatelliteScreen(vm: RadioViewModel) {
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            Text(
-                stringResource(R.string.sat_upcoming_header, hours, minEl.toInt()),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            )
+            // Active / Armed automatic pass capture banner
+            capture?.let { cap ->
+                val isRecording = cap.phase == SatelliteTracker.CapturePhase.ACTIVE
+                val remSec = max(0L, ((if (isRecording) cap.endMs else cap.startMs) - nowMs) / 1000L)
+                val badgeColor = if (isRecording) K10Red else K10Orange
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = badgeColor.copy(alpha = 0.14f)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            if (isRecording) Icons.Filled.FiberManualRecord else Icons.Filled.Schedule,
+                            contentDescription = null,
+                            tint = badgeColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                if (isRecording) {
+                                    stringResource(R.string.sat_watch_recording, cap.sat.shortName)
+                                } else {
+                                    stringResource(R.string.sat_watch_armed, cap.sat.shortName, formatCountdown(remSec))
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = badgeColor
+                            )
+                            if (!notice.isNullOrEmpty()) {
+                                Text(notice!!, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+                            }
+                        }
+                        TextButton(onClick = { vm.tracker.disarm() }) {
+                            Text(stringResource(R.string.sat_watch_cancel), color = K10Red)
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    stringResource(R.string.sat_upcoming_header, hours, minEl.toInt()),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    selected = onlyRunning,
+                    onClick = { vm.tracker.setOnlyRunning(!onlyRunning) },
+                    label = { Text(stringResource(R.string.sat_amsat_running_only), style = MaterialTheme.typography.labelSmall) }
+                )
+            }
+
             if (passes.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.sat_no_passes), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -130,6 +208,14 @@ fun SatelliteScreen(vm: RadioViewModel) {
                         val modes = satellites.filter { it.noradId == pass.satellite.noradId }
                             .map { if (it.isSstv) "SSTV" else if (it.mode.contains("APRS", true)) "APRS" else "FM" }
                             .distinct().joinToString(" · ")
+                        val q = qualityMap[pass.id]
+                        val amsatState = remember(amsatAll, pass.satellite.noradId) {
+                            vm.tracker.amsatRows(pass.satellite.noradId).firstOrNull()?.state
+                        }
+                        val isWatched = capture != null &&
+                            capture!!.sat.noradId == pass.satellite.noradId &&
+                            kotlin.math.abs(capture!!.aosMs - pass.aosMs) < 120_000L
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -139,11 +225,32 @@ fun SatelliteScreen(vm: RadioViewModel) {
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (amsatState != null) {
+                                        val dotColor = when (amsatState) {
+                                            AmsatStatus.State.ACTIVE -> K10Green
+                                            AmsatStatus.State.TELEMETRY -> K10Blue
+                                            AmsatStatus.State.CREW -> K10Purple
+                                            AmsatStatus.State.CONFLICT -> K10Orange
+                                            AmsatStatus.State.INACTIVE -> K10Red
+                                        }
+                                        Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+                                    }
                                     Text(pass.satellite.satelliteName, fontWeight = FontWeight.SemiBold)
                                     Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceVariant) {
                                         Text(modes, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp), style = MaterialTheme.typography.labelSmall)
                                     }
-                                    if (pass.isActiveNow) {
+                                    if (isWatched) {
+                                        val wc = if (capture?.phase == SatelliteTracker.CapturePhase.ACTIVE) K10Red else K10Orange
+                                        Surface(shape = RoundedCornerShape(50), color = wc.copy(alpha = 0.2f)) {
+                                            Text(
+                                                if (capture?.phase == SatelliteTracker.CapturePhase.ACTIVE) "REC" else "ARMED",
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = wc,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    } else if (pass.isActiveNow) {
                                         Surface(shape = RoundedCornerShape(50), color = K10Green.copy(alpha = 0.2f)) {
                                             Text("ACTIVE", modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp), style = MaterialTheme.typography.labelSmall, color = K10Green, fontWeight = FontWeight.Bold)
                                         }
@@ -156,19 +263,34 @@ fun SatelliteScreen(vm: RadioViewModel) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Column(horizontalAlignment = Alignment.End) {
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     String.format(Locale.US, "Max %.0f°", pass.maxElevationDeg),
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = FontFamily.Monospace,
                                     color = if (pass.maxElevationDeg >= 40) K10Green else K10Blue
                                 )
-                                Text(
-                                    String.format(Locale.US, "AOS %.0f°", pass.aosAzimuthDeg),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                if (q != null) {
+                                    val qColor = when (q.grade) {
+                                        PassQuality.Grade.EXCELLENT -> K10Green
+                                        PassQuality.Grade.GOOD -> K10Blue
+                                        PassQuality.Grade.FAIR -> K10Orange
+                                        PassQuality.Grade.POOR -> Color.Gray
+                                    }
+                                    Text(
+                                        q.grade.name,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = qColor
+                                    )
+                                } else {
+                                    Text(
+                                        String.format(Locale.US, "AOS %.0f°", pass.aosAzimuthDeg),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                         HorizontalDivider()
@@ -181,6 +303,7 @@ fun SatelliteScreen(vm: RadioViewModel) {
     if (showFilterDialog) {
         var tmpHours by remember { mutableStateOf(hours) }
         var tmpEl by remember { mutableStateOf(minEl) }
+        var tmpRunning by remember { mutableStateOf(onlyRunning) }
         AlertDialog(
             onDismissRequest = { showFilterDialog = false },
             title = { Text(stringResource(R.string.sat_filter_title)) },
@@ -198,10 +321,15 @@ fun SatelliteScreen(vm: RadioViewModel) {
                             FilterChip(selected = tmpEl == e, onClick = { tmpEl = e }, label = { Text("${e.toInt()}°") })
                         }
                     }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.sat_amsat_running_only), modifier = Modifier.weight(1f))
+                        Switch(checked = tmpRunning, onCheckedChange = { tmpRunning = it })
+                    }
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
+                    if (tmpRunning != onlyRunning) vm.tracker.setOnlyRunning(tmpRunning)
                     vm.setSatFilter(tmpHours, tmpEl)
                     showFilterDialog = false
                 }) { Text(stringResource(R.string.save)) }
@@ -220,13 +348,19 @@ private fun SatellitePassDetailScreen(vm: RadioViewModel, pass: SatellitePass, o
     val phoneLat by vm.phoneLat.collectAsState()
     val phoneLon by vm.phoneLon.collectAsState()
     val bleState by vm.ble.state.collectAsState()
-    val dopplerTracking by vm.dopplerTracking.collectAsState()
+    val tracking by vm.tracker.tracking.collectAsState()
+    val capture by vm.tracker.capture.collectAsState()
+    val notice by vm.tracker.notice.collectAsState()
 
     val channelsForSat = remember(satellites, pass) {
         satellites.filter { it.noradId == pass.satellite.noradId }.ifEmpty { listOf(pass.satellite) }
     }
     var selectedSat by remember(channelsForSat) { mutableStateOf(channelsForSat.first()) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(selectedSat) {
+        vm.tracker.setTarget(selectedSat)
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -236,6 +370,9 @@ private fun SatellitePassDetailScreen(vm: RadioViewModel, pass: SatellitePass, o
     }
 
     val look = SatelliteEngine.lookAngle(selectedSat, nowMs, phoneLat, phoneLon)
+    val isThisWatched = capture != null &&
+        capture!!.sat.noradId == pass.satellite.noradId &&
+        kotlin.math.abs(capture!!.aosMs - pass.aosMs) < 120_000L
 
     Scaffold(
         topBar = {
@@ -243,7 +380,9 @@ private fun SatellitePassDetailScreen(vm: RadioViewModel, pass: SatellitePass, o
                 title = { Text(pass.satellite.satelliteName) },
                 navigationIcon = {
                     IconButton(onClick = {
-                        vm.setDopplerTracking(false, selectedSat)
+                        if (capture?.phase != SatelliteTracker.CapturePhase.ACTIVE) {
+                            vm.tracker.setTracking(false)
+                        }
                         onBack()
                     }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -323,7 +462,52 @@ private fun SatellitePassDetailScreen(vm: RadioViewModel, pass: SatellitePass, o
                 }
             }
 
-            // Live Doppler Control Card
+            // Automatic Pass Watch & Record Card (iOS SatelliteTracker parity)
+            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.sat_watch_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        stringResource(R.string.sat_watch_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!notice.isNullOrEmpty()) {
+                        Text(notice!!, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = K10Blue)
+                    }
+                    if (isThisWatched) {
+                        val isRec = capture?.phase == SatelliteTracker.CapturePhase.ACTIVE
+                        val remSec = max(0L, ((if (isRec) capture!!.endMs else capture!!.startMs) - nowMs) / 1000L)
+                        Text(
+                            if (isRec) stringResource(R.string.sat_watch_recording, selectedSat.shortName)
+                            else stringResource(R.string.sat_watch_armed, selectedSat.shortName, formatCountdown(remSec)),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isRec) K10Red else K10Orange
+                        )
+                        Button(
+                            onClick = { vm.tracker.disarm() },
+                            colors = ButtonDefaults.buttonColors(containerColor = K10Red),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.sat_watch_cancel))
+                        }
+                    } else {
+                        Button(
+                            onClick = { vm.tracker.arm(pass, selectedSat) },
+                            enabled = bleState.isConnected && pass.losMs > nowMs,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Filled.FiberManualRecord, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.sat_watch_arm_btn))
+                        }
+                    }
+                }
+            }
+
+            // Live Doppler & Radio Screen Control Card
             Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -336,28 +520,39 @@ private fun SatellitePassDetailScreen(vm: RadioViewModel, pass: SatellitePass, o
                             )
                         }
                         Switch(
-                            checked = dopplerTracking,
-                            onCheckedChange = { vm.setDopplerTracking(it, selectedSat) },
-                            enabled = bleState.isConnected
+                            checked = tracking,
+                            onCheckedChange = { vm.tracker.setTracking(it, pass) },
+                            enabled = bleState.isConnected && capture?.phase != SatelliteTracker.CapturePhase.ACTIVE
                         )
                     }
-                    Button(
-                        onClick = {
-                            if (look != null) {
-                                val dl = look.dopplerDownlinkMHz(selectedSat.downlinkMHz)
-                                val ul = if (selectedSat.isReceiveOnly) null else look.dopplerUplinkMHz(selectedSat.uplinkMHz)
-                                vm.liveTune(dl, ul, selectedSat.toneHz, noAck = false)
-                            }
-                        },
-                        enabled = bleState.isConnected && look != null,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.sat_tune_now))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { vm.tracker.tune(noAck = false) },
+                            enabled = bleState.isConnected && look != null,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(stringResource(R.string.sat_tune_now), maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { vm.tracker.sendPage(pass) },
+                            enabled = bleState.isConnected,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(stringResource(R.string.sat_push_page), maxLines = 1)
+                        }
                     }
                 }
             }
         }
     }
+}
+
+private fun formatCountdown(sec: Long): String {
+    val h = sec / 3600
+    val m = (sec % 3600) / 60
+    val s = sec % 60
+    return if (h > 0) String.format(Locale.US, "%dh%02dm", h, m)
+    else String.format(Locale.US, "%d:%02d", m, s)
 }
 
 @Composable

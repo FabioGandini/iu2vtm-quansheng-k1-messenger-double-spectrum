@@ -136,4 +136,24 @@
     <string name="fw_step_5">Cliquez sur Install latest firmware et choisissez le port série.</string>
     <string name="fw_step_6">Redémarrez la radio une fois terminé.</string>
     <string name="fw_step_7">Installez les apps externes (APRS, Si4732) depuis l\'onglet Apps radio allumée.</string>
+
+    <string name="share">Partager</string>
+    <string name="delete">Supprimer</string>
+    <string name="aprs_sync_radio_log">Sync. journal APRS radio</string>
+    <string name="audio_sstv_count">%1$d SSTV</string>
+    <string name="audio_sstv_decode">Décodage SSTV en direct</string>
+    <string name="audio_sstv_decode_sub">Détection auto Robot 36/72, PD 50–290, Martin et Scottie</string>
+    <string name="audio_sstv_live">Décodage SSTV en cours</string>
+    <string name="audio_sstv_pictures_section">Images SSTV</string>
+    <string name="audio_sstv_decode_wav">Décoder SSTV depuis l'enregistrement</string>
+    <string name="audio_sstv_none_found">Aucun signal SSTV détecté</string>
+    <string name="audio_sstv_decoded_count">%d SSTV décodée(s)</string>
+    <string name="sat_amsat_running_only">Actifs AMSAT uniquement</string>
+    <string name="sat_watch_title">Veille et enregistrement auto</string>
+    <string name="sat_watch_desc">Ouvre le squelch en RAM, suit le Doppler, enregistre le WAV (et SSTV) puis restaure la radio après le LOS.</string>
+    <string name="sat_watch_arm_btn">Armer la veille automatique</string>
+    <string name="sat_watch_cancel">Arrêter / Annuler</string>
+    <string name="sat_watch_armed">Armé : %1$s (%2$s)</string>
+    <string name="sat_watch_recording">Enregistrement : %1$s</string>
+    <string name="sat_push_page">Envoyer sur l'écran radio</string>
 </resources>

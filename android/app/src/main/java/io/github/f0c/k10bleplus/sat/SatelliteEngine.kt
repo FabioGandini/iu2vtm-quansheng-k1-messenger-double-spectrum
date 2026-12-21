@@ -28,6 +28,11 @@ data class AmateurSatellite(
 ) {
     val isReceiveOnly: Boolean get() = uplinkMHz <= 0.0
     val isSstv: Boolean get() = mode.uppercase(Locale.US).contains("SSTV")
+    val shortName: String
+        get() {
+            val base = satelliteName.substringBefore(" (")
+            return base.filter { it.isLetterOrDigit() || it == '-' }
+        }
 
     val satelliteName: String
         get() = when (noradId) {

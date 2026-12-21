@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.Button
@@ -91,6 +92,7 @@ fun MapAprsScreen(vm: RadioViewModel) {
         "TNC"
     )
 
+    val isBusy by vm.isBusy.collectAsState()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -107,6 +109,13 @@ fun MapAprsScreen(vm: RadioViewModel) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(if (bleState.isConnected) K10Green else Color.Gray))
                         Spacer(Modifier.width(4.dp))
                         Text(if (bleState.isConnected) stringResource(R.string.ble_short_on) else "BLE", style = MaterialTheme.typography.labelMedium)
+                    }
+                },
+                actions = {
+                    if (bleState.isConnected) {
+                        IconButton(onClick = { vm.syncRadioAprsLog() }, enabled = !isBusy) {
+                            Icon(Icons.Filled.CloudDownload, contentDescription = stringResource(R.string.aprs_sync_radio_log))
+                        }
                     }
                 }
             )
@@ -394,6 +403,8 @@ private fun AprsMessagesBody(vm: RadioViewModel) {
 
 @Composable
 private fun AprsTncBody(vm: RadioViewModel) {
+    val bleState by vm.ble.state.collectAsState()
+    val isBusy by vm.isBusy.collectAsState()
     val rxCount by vm.tncRxCount.collectAsState()
     val txCount by vm.tncTxCount.collectAsState()
     val igateEnabled by vm.igateEnabled.collectAsState()
@@ -411,9 +422,20 @@ private fun AprsTncBody(vm: RadioViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
-            Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(R.string.aprs_rf_frames))
-                Text("RX $rxCount / TX $txCount", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(stringResource(R.string.aprs_rf_frames))
+                    Text("RX $rxCount / TX $txCount", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = { vm.syncRadioAprsLog() },
+                    enabled = bleState.isConnected && !isBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.aprs_sync_radio_log))
+                }
             }
         }
 

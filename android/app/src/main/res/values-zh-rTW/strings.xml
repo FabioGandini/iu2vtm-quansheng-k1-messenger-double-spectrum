@@ -136,4 +136,24 @@
     <string name="fw_step_5">在網頁點擊「Install latest firmware」，選擇序列埠並等待完成。</string>
     <string name="fw_step_6">電台重啟後新韌體即生效。</string>
     <string name="fw_step_7">安裝外置小程式（APRS、Si4732 等）：正常開機連 USB，在網頁 Apps 頁批次安裝。</string>
+
+    <string name="share">分享</string>
+    <string name="delete">刪除</string>
+    <string name="aprs_sync_radio_log">同步電台 APRS 日誌</string>
+    <string name="audio_sstv_count">%1$d 張圖</string>
+    <string name="audio_sstv_decode">即時 SSTV 解碼</string>
+    <string name="audio_sstv_decode_sub">自動識別 Robot 36/72、PD 50–290、Martin 與 Scottie</string>
+    <string name="audio_sstv_live">正在即時解碼 SSTV</string>
+    <string name="audio_sstv_pictures_section">SSTV 解碼圖片</string>
+    <string name="audio_sstv_decode_wav">從錄音離線解碼 SSTV</string>
+    <string name="audio_sstv_none_found">未偵測到 SSTV 訊號</string>
+    <string name="audio_sstv_decoded_count">已解碼 %d 張 SSTV</string>
+    <string name="sat_amsat_running_only">僅顯示 AMSAT 可用衛星</string>
+    <string name="sat_watch_title">自動過境值守錄製</string>
+    <string name="sat_watch_desc">過境前 30 秒自動 RAM 開靜噪、即時都卜勒追頻並錄製音訊（SSTV 衛星自動開啟解碼），過境後自動還原電台設定。</string>
+    <string name="sat_watch_arm_btn">開啟自動值守錄製</string>
+    <string name="sat_watch_cancel">停止 / 取消值守</string>
+    <string name="sat_watch_armed">已待命：%1$s（%2$s 後）</string>
+    <string name="sat_watch_recording">正在值守錄製：%1$s</string>
+    <string name="sat_push_page">推送過境圖到電台</string>
 </resources>

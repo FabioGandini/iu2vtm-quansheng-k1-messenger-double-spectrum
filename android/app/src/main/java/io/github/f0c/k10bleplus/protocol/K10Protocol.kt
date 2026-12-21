@@ -272,6 +272,37 @@ object K10Protocol {
         return packFrame(CMD_LIVE_TUNE, body.toByteArray())
     }
 
+    data class SatTrackPoint(val east: Byte, val north: Byte, val km: Int)
+
+    fun makeSatPage(
+        flags: Int,
+        aosMs: Long,
+        losMs: Long,
+        down10Hz: Long,
+        up10Hz: Long,
+        name: String,
+        points: List<SatTrackPoint>
+    ): ByteArray {
+        val pts = points.take(24)
+        val body = ByteArrayOutputStream(28 + pts.size * 4)
+        body.write(flags and 0xFF)
+        body.write(pts.size and 0xFF)
+        body.write(0)
+        body.write(0)
+        body.writeU32LE(max(0L, aosMs / 1000L))
+        body.writeU32LE(max(0L, losMs / 1000L))
+        body.writeU32LE(down10Hz)
+        body.writeU32LE(up10Hz)
+        val nBytes = name.uppercase(java.util.Locale.US).toByteArray(StandardCharsets.UTF_8)
+        for (i in 0 until 8) body.write(if (i < nBytes.size) nBytes[i].toInt() and 0xFF else 0)
+        for (p in pts) {
+            body.write(p.east.toInt() and 0xFF)
+            body.write(p.north.toInt() and 0xFF)
+            body.writeU16LE(p.km)
+        }
+        return packFrame(CMD_SAT_PAGE, body.toByteArray())
+    }
+
     fun makeReloadConfig(): ByteArray = packFrame(CMD_RELOAD_CFG)
 
     fun makeReadAprsConfig(): ByteArray = packFrame(CMD_APRS_CFG_READ)

@@ -1,7 +1,9 @@
 package io.github.f0c.k10bleplus.ui
 
 import android.content.Intent
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,12 +11,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,8 +31,10 @@ import androidx.compose.material.icons.filled.BatteryFull
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.BluetoothDisabled
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
@@ -67,6 +74,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -74,7 +83,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.FileProvider
+import java.io.File
 import io.github.f0c.k10bleplus.R
 import io.github.f0c.k10bleplus.audio.AudioRecording
 import io.github.f0c.k10bleplus.audio.AudioStreamState
@@ -510,6 +521,8 @@ private fun MiniTag(text: String, color: Color) {
 fun AudioCard(vm: RadioViewModel, onOpenDetail: () -> Unit) {
     val wanted by vm.audio.wanted.collectAsState()
     val recordings by vm.audio.recordings.collectAsState()
+    val pictures by vm.audio.pictures.collectAsState()
+    val liveInfo by vm.audio.liveInfo.collectAsState()
 
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -520,14 +533,28 @@ fun AudioCard(vm: RadioViewModel, onOpenDetail: () -> Unit) {
                 Switch(checked = wanted, onCheckedChange = { vm.toggleAudioStream(it) })
             }
             AudioStatusLine(vm)
+            if (liveInfo.isNotEmpty()) {
+                Text(
+                    "SSTV · $liveInfo",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = K10Purple,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
             HorizontalDivider()
             Row(
                 Modifier.fillMaxWidth().clickable { onOpenDetail() }.padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(stringResource(R.string.audio_monitor_record_link), modifier = Modifier.weight(1f))
+                val countSummary = if (pictures.isNotEmpty()) {
+                    "${stringResource(R.string.audio_rec_count, recordings.size)} · ${stringResource(R.string.audio_sstv_count, pictures.size)}"
+                } else {
+                    stringResource(R.string.audio_rec_count, recordings.size)
+                }
                 Text(
-                    stringResource(R.string.audio_rec_count, recordings.size),
+                    countSummary,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -607,15 +634,24 @@ fun AudioDetailScreen(vm: RadioViewModel, onBack: () -> Unit) {
     val state by vm.audio.streamState.collectAsState()
     val monitor by vm.audio.monitor.collectAsState()
     val record by vm.audio.record.collectAsState()
+    val sstv by vm.audio.sstv.collectAsState()
     val boost by vm.audio.boost.collectAsState()
     val isBoosting by vm.audio.isBoosting.collectAsState()
     val hooked by vm.audio.hooked.collectAsState()
     val recordings by vm.audio.recordings.collectAsState()
+    val pictures by vm.audio.pictures.collectAsState()
+    val liveImage by vm.audio.liveImage.collectAsState()
+    val liveInfo by vm.audio.liveInfo.collectAsState()
+    val decodingPath by vm.audio.decodingPath.collectAsState()
     val playingPath by vm.audio.playingPath.collectAsState()
     val isPlaying by vm.audio.isPlaying.collectAsState()
     val playTime by vm.audio.playbackTimeSec.collectAsState()
     val playDur by vm.audio.playbackDurationSec.collectAsState()
 
+    var previewFile by remember { mutableStateOf<File?>(null) }
+    var decodeStatusMsg by remember { mutableStateOf<String?>(null) }
+    val decodeNoneText = stringResource(R.string.audio_sstv_none_found)
+    val decodeFoundFmt = stringResource(R.string.audio_sstv_decoded_count)
     val dateFmt = remember { SimpleDateFormat("MM-dd HH:mm:ss", Locale.US) }
 
     Scaffold(
@@ -661,11 +697,91 @@ fun AudioDetailScreen(vm: RadioViewModel, onBack: () -> Unit) {
                         Text(stringResource(R.string.audio_auto_record), modifier = Modifier.weight(1f))
                         Switch(checked = record, onCheckedChange = { vm.audio.setRecord(it) })
                     }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.audio_sstv_decode))
+                            Text(
+                                stringResource(R.string.audio_sstv_decode_sub),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(checked = sstv, onCheckedChange = { vm.audio.setSstv(it) })
+                    }
+                }
+            }
+
+            // Live SSTV progressive preview
+            liveImage?.let { bmp ->
+                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.audio_sstv_live), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text(liveInfo, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = K10Purple)
+                        }
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Live SSTV",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(bmp.width.toFloat() / max(1, bmp.height).toFloat()).clip(RoundedCornerShape(8.dp)).background(Color.Black)
+                        )
+                    }
+                }
+            }
+
+            // Decoded SSTV gallery
+            if (pictures.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${stringResource(R.string.audio_sstv_pictures_section)} (${pictures.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { vm.audio.deleteAllPictures() }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Delete all SSTV", tint = K10Red, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(pictures, key = { it.absolutePath }) { picFile ->
+                            val thumb = remember(picFile.absolutePath, picFile.lastModified()) {
+                                BitmapFactory.decodeFile(picFile.absolutePath)?.asImageBitmap()
+                            }
+                            Column(
+                                modifier = Modifier.width(140.dp).clickable { previewFile = picFile },
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (thumb != null) {
+                                    Image(
+                                        bitmap = thumb,
+                                        contentDescription = picFile.nameWithoutExtension,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxWidth().height(105.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black)
+                                    )
+                                }
+                                Text(
+                                    picFile.nameWithoutExtension.removePrefix("SSTV_"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
             // Recordings list
-            Text(stringResource(R.string.audio_recordings_section), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.audio_recordings_section), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                decodeStatusMsg?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = K10Purple)
+                }
+            }
             Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (recordings.isEmpty()) {
@@ -678,6 +794,7 @@ fun AudioDetailScreen(vm: RadioViewModel, onBack: () -> Unit) {
                     } else {
                         recordings.forEachIndexed { idx, rec ->
                             val isActive = playingPath == rec.file.absolutePath
+                            val isDecoding = decodingPath == rec.file.absolutePath
                             Column {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(onClick = { vm.audio.togglePlay(rec) }) {
@@ -689,19 +806,29 @@ fun AudioDetailScreen(vm: RadioViewModel, onBack: () -> Unit) {
                                         )
                                     }
                                     Column(Modifier.weight(1f)) {
-                                        Text(rec.title, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium)
+                                        Text(rec.title, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, maxLines = 1)
                                         Text(
-                                            dateFmt.format(Date(rec.dateMs)),
+                                            "${dateFmt.format(Date(rec.dateMs))} · ${formatAudioTime(rec.durationSec)}",
                                             style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = FontFamily.Monospace,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Text(
-                                        formatAudioTime(rec.durationSec),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    IconButton(
+                                        onClick = {
+                                            decodeStatusMsg = null
+                                            vm.audio.decodeSstvFromRecording(rec) { count ->
+                                                decodeStatusMsg = if (count > 0) String.format(Locale.US, decodeFoundFmt, count) else decodeNoneText
+                                            }
+                                        },
+                                        enabled = decodingPath == null
+                                    ) {
+                                        if (isDecoding) {
+                                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                        } else {
+                                            Icon(Icons.Filled.ImageSearch, contentDescription = stringResource(R.string.audio_sstv_decode_wav), tint = K10Purple, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
                                     IconButton(onClick = {
                                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", rec.file)
                                         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -762,6 +889,65 @@ fun AudioDetailScreen(vm: RadioViewModel, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+        }
+    }
+
+    // Full-screen SSTV image preview dialog
+    previewFile?.let { file ->
+        val bmp = remember(file.absolutePath) { BitmapFactory.decodeFile(file.absolutePath) }
+        Dialog(onDismissRequest = { previewFile = null }) {
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            file.nameWithoutExtension.removePrefix("SSTV_"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1
+                        )
+                        IconButton(onClick = { previewFile = null }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Filled.Close, contentDescription = "Close")
+                        }
+                    }
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = file.nameWithoutExtension,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(bmp.width.toFloat() / max(1, bmp.height).toFloat()).clip(RoundedCornerShape(8.dp)).background(Color.Black)
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "image/png"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(intent, file.name))
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.share))
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                vm.audio.deletePicture(file)
+                                previewFile = null
+                            }
+                        ) {
+                            Icon(Icons.Filled.Delete, contentDescription = null, tint = K10Red, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.delete), color = K10Red)
+                        }
+                    }
                 }
             }
         }

@@ -136,4 +136,24 @@
     <string name="fw_step_5">Click Install latest firmware, select the serial port, and wait for completion.</string>
     <string name="fw_step_6">Power-cycle the radio to boot the new firmware.</string>
     <string name="fw_step_7">To install external Apps (APRS, Si4732, etc.), boot normally, connect USB, and use the Apps tab.</string>
+
+    <string name="share">Share</string>
+    <string name="delete">Delete</string>
+    <string name="aprs_sync_radio_log">Sync Radio APRS Log</string>
+    <string name="audio_sstv_count">%1$d SSTV</string>
+    <string name="audio_sstv_decode">Real-Time SSTV Decode</string>
+    <string name="audio_sstv_decode_sub">Auto-detect Robot 36/72, PD 50–290, Martin &amp; Scottie</string>
+    <string name="audio_sstv_live">Live SSTV Decoding</string>
+    <string name="audio_sstv_pictures_section">SSTV Pictures</string>
+    <string name="audio_sstv_decode_wav">Decode SSTV from recording</string>
+    <string name="audio_sstv_none_found">No SSTV found</string>
+    <string name="audio_sstv_decoded_count">Decoded %d SSTV</string>
+    <string name="sat_amsat_running_only">AMSAT Active Only</string>
+    <string name="sat_watch_title">Auto-Watch &amp; Record Pass</string>
+    <string name="sat_watch_desc">Automatically opens squelch in RAM, tracks Doppler, records WAV (and SSTV), and restores radio settings after LOS.</string>
+    <string name="sat_watch_arm_btn">Arm Auto-Watch &amp; Record</string>
+    <string name="sat_watch_cancel">Stop / Cancel Watch</string>
+    <string name="sat_watch_armed">Armed: %1$s (%2$s)</string>
+    <string name="sat_watch_recording">Recording: %1$s</string>
+    <string name="sat_push_page">Send to Radio Screen</string>
 </resources>

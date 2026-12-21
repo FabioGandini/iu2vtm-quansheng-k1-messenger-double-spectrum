@@ -668,6 +668,14 @@ class K10BleManager(private val context: Context) {
         log("Hot-reloaded radio settings & channels (0x07D2)")
     }
 
+    suspend fun sendSatPage(frame: ByteArray) {
+        try {
+            sendCommand(frame, K10Protocol.REP_SAT_PAGE, 2500L)
+        } catch (_: Exception) {
+            // Older firmware without M60 satellite page silently ignores 0x07D4
+        }
+    }
+
     suspend fun audio(op: Int): K10AudioReply {
         if (op == 1) audioOn = true
         try {

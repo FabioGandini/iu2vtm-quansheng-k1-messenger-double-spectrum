@@ -136,4 +136,24 @@
     <string name="fw_step_5">「Install latest firmware」をクリックして書き込みます。</string>
     <string name="fw_step_6">電源を入れ直すと新ファームウェアが起動します。</string>
     <string name="fw_step_7">外部アプリ（APRS / Si4732 など）は通常起動状態で Apps タブから導入します。</string>
+
+    <string name="share">共有</string>
+    <string name="delete">削除</string>
+    <string name="aprs_sync_radio_log">無線機 APRS ログ同期</string>
+    <string name="audio_sstv_count">SSTV %1$d枚</string>
+    <string name="audio_sstv_decode">リアルタイム SSTV デコード</string>
+    <string name="audio_sstv_decode_sub">Robot 36/72、PD 50–290、Martin、Scottie 自動検出</string>
+    <string name="audio_sstv_live">SSTV リアルタイム受信中</string>
+    <string name="audio_sstv_pictures_section">SSTV 受信画像</string>
+    <string name="audio_sstv_decode_wav">録音から SSTV をデコード</string>
+    <string name="audio_sstv_none_found">SSTV 信号が見つかりません</string>
+    <string name="audio_sstv_decoded_count">SSTV %d枚をデコード</string>
+    <string name="sat_amsat_running_only">AMSAT 稼働中のみ</string>
+    <string name="sat_watch_title">自動パス待機・録音</string>
+    <string name="sat_watch_desc">AOS 30秒前にRAM上でスケルチ開放・ドップラー追尾・録音（SSTV自動有効）を行い、LOS後に無線機設定を自動復元します。</string>
+    <string name="sat_watch_arm_btn">自動待機・録音を設定</string>
+    <string name="sat_watch_cancel">待機を停止・解除</string>
+    <string name="sat_watch_armed">待機中: %1$s (%2$s)</string>
+    <string name="sat_watch_recording">自動録音中: %1$s</string>
+    <string name="sat_push_page">無線機画面へ送信</string>
 </resources>

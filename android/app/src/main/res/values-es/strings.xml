@@ -136,4 +136,24 @@
     <string name="fw_step_5">Pulsa Install latest firmware y elige el puerto serie.</string>
     <string name="fw_step_6">Reinicia la radio al terminar.</string>
     <string name="fw_step_7">Instala apps externas (APRS, Si4732) desde la pestaña Apps con la radio encendida.</string>
+
+    <string name="share">Compartir</string>
+    <string name="delete">Eliminar</string>
+    <string name="aprs_sync_radio_log">Sincronizar registro APRS</string>
+    <string name="audio_sstv_count">%1$d SSTV</string>
+    <string name="audio_sstv_decode">Decodificación SSTV en vivo</string>
+    <string name="audio_sstv_decode_sub">Detecta Robot 36/72, PD 50–290, Martin y Scottie</string>
+    <string name="audio_sstv_live">Decodificando SSTV en vivo</string>
+    <string name="audio_sstv_pictures_section">Imágenes SSTV</string>
+    <string name="audio_sstv_decode_wav">Decodificar SSTV desde grabación</string>
+    <string name="audio_sstv_none_found">No se detectó señal SSTV</string>
+    <string name="audio_sstv_decoded_count">%d SSTV decodificadas</string>
+    <string name="sat_amsat_running_only">Solo activas (AMSAT)</string>
+    <string name="sat_watch_title">Vigilancia y grabación automática</string>
+    <string name="sat_watch_desc">Abre el silenciador en RAM, sigue el Doppler, graba WAV (y SSTV) y restaura la radio tras el LOS.</string>
+    <string name="sat_watch_arm_btn">Armar vigilancia automática</string>
+    <string name="sat_watch_cancel">Detener / Cancelar</string>
+    <string name="sat_watch_armed">Armado: %1$s (%2$s)</string>
+    <string name="sat_watch_recording">Grabando: %1$s</string>
+    <string name="sat_push_page">Enviar a pantalla de radio</string>
 </resources>

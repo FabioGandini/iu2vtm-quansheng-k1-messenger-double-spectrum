@@ -24,6 +24,10 @@ object K10MemoryMap {
 
     const val APRS_CONFIG_BASE = 0x0E0000L
     const val TZ_FLASH_ADDR = 0x0E0F00L
+    const val APRS_LOG_BASE = 0x0E1000L
+    const val APRS_LOG_SLOT_SIZE = 256
+    const val APRS_LOG_SLOTS = 240
+    const val APRS_LOG_SLOTS_PER_SECTOR = 16
 
     const val CALIBRATION_BASE = 0x020000L
     const val CALIBRATION_SIZE = 0x1000

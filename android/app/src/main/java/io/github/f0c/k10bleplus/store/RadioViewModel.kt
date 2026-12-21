@@ -8,6 +8,7 @@ import android.location.LocationManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.f0c.k10bleplus.aprs.AprsIsClient
+import io.github.f0c.k10bleplus.audio.ActiveSatelliteTag
 import io.github.f0c.k10bleplus.audio.AudioStreamState
 import io.github.f0c.k10bleplus.audio.K10AudioEngine
 import io.github.f0c.k10bleplus.ble.K10BleManager
@@ -19,9 +20,11 @@ import io.github.f0c.k10bleplus.protocol.K10Channel
 import io.github.f0c.k10bleplus.protocol.K10MemoryMap
 import io.github.f0c.k10bleplus.protocol.K10StockSettings
 import io.github.f0c.k10bleplus.protocol.readU16LE
+import io.github.f0c.k10bleplus.protocol.readU32LE
 import io.github.f0c.k10bleplus.sat.AmateurSatellite
 import io.github.f0c.k10bleplus.sat.SatelliteEngine
 import io.github.f0c.k10bleplus.sat.SatellitePass
+import io.github.f0c.k10bleplus.sat.SatelliteTracker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -189,11 +192,38 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
     private var boostAttemptedThisSession = false
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
+    val tracker = SatelliteTracker(
+        context = application,
+        isConnected = { ble.state.value.isConnected },
+        isBusy = { _isBusy.value },
+        getObserver = { _phoneLat.value to _phoneLon.value },
+        getAudioPrefs = { Triple(audio.wanted.value, audio.record.value, audio.sstv.value) },
+        applyAudioPrefs = { want, rec, sstv ->
+            audio.setRecord(rec)
+            audio.setSstv(sstv)
+            if (want != audio.wanted.value) toggleAudioStream(want)
+        },
+        setAudioSatellite = { name, freq10Hz ->
+            audio.activeSatellite = if (name != null) ActiveSatelliteTag(name, freq10Hz) else null
+        },
+        onLiveTune = { rx, tx, tone, noAck, sq ->
+            liveTune(rx, tx, tone, noAck = noAck, squelch = sq)
+        },
+        onSendSatPage = { frame ->
+            viewModelScope.launch {
+                try { ble.sendSatPage(frame) } catch (_: Exception) {}
+            }
+        },
+        onReloadConfig = { ble.reloadConfig() },
+        onRecomputePasses = { recomputePasses() }
+    )
+
     init {
         ble.onLog = { appendLog(it) }
         ble.onAudioStatus = { audio.onStatusPacket(it) }
         ble.onAdpcmFrame = { body, ts -> audio.onAdpcmFrame(body, ts) }
         ble.onAudioFrame = { data, ts -> audio.onLegacy12BitFrame(data, ts) }
+        audio.onStatusCallback = { viewModelScope.launch { tracker.tick() } }
         ble.onAprsFrameReceived = { ax25 ->
             val pkt = Ax25Aprs.decodeAX25(ax25, AprsDirection.RX)
             if (pkt != null) {
@@ -228,6 +258,10 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
         refreshPhoneLocation()
         loadCachedTles()
+        viewModelScope.launch {
+            tracker.refreshAmsatStatus()
+            recomputePasses()
+        }
     }
 
     fun setShowBleSheet(show: Boolean) { _showBleSheet.value = show }
@@ -540,13 +574,13 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         return ((dbm + 127) / 6).coerceIn(0, 9)
     }
 
-    fun liveTune(rxMHz: Double, txMHz: Double? = null, txToneHz: Double? = null, noAck: Boolean = false) {
+    fun liveTune(rxMHz: Double, txMHz: Double? = null, txToneHz: Double? = null, noAck: Boolean = false, squelch: Int? = null) {
         viewModelScope.launch {
             try {
                 val rxHz = (rxMHz * 1_000_000.0).roundToLong()
                 val txHz = if (txMHz != null && txMHz > 18.0) (txMHz * 1_000_000.0).roundToLong() else 0L
                 val txCt = if (txToneHz != null && txToneHz > 0.0) (txToneHz * 10.0).roundToInt() else 0xFFFF
-                ble.liveTune(rxHz = rxHz, txHz = txHz, txCtcssTenths = txCt, noAck = noAck)
+                ble.liveTune(rxHz = rxHz, txHz = txHz, txCtcssTenths = txCt, noAck = noAck, squelch = squelch)
                 _currentTuneMHz.value = rxMHz
                 if (!noAck) _statusBanner.value = String.format(Locale.US, "Tuned %.5f MHz", rxMHz)
             } catch (e: Exception) {
@@ -791,6 +825,60 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun syncRadioAprsLog() {
+        if (!ble.state.value.isConnected || _isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            _progress.value = 0f
+            _statusBanner.value = "Syncing radio APRS log (0x0E1000)..."
+            try {
+                val totalBytes = K10MemoryMap.APRS_LOG_SLOTS * K10MemoryMap.APRS_LOG_SLOT_SIZE
+                val raw = ble.readFlash(K10MemoryMap.APRS_LOG_BASE, totalBytes) { _progress.value = it }
+                val existingKeys = _packets.value.map { "${it.source}|${it.info}|${it.timestampMs / 1000L}" }.toHashSet()
+                val synced = mutableListOf<Pair<Long, AprsPacket>>()
+                for (slot in 0 until K10MemoryMap.APRS_LOG_SLOTS) {
+                    val off = slot * K10MemoryMap.APRS_LOG_SLOT_SIZE
+                    val seq = raw.readU32LE(off)
+                    if (seq == 0L || seq == 0xFFFFFFFFL) continue
+                    val utc = raw.readU32LE(off + 4)
+                    val dirByte = raw[off + 0x14].toInt() and 0xFF
+                    val dir = if (dirByte == 'T'.code) AprsDirection.TX else AprsDirection.RX
+                    var frameEnd = off + 24
+                    val limit = off + K10MemoryMap.APRS_LOG_SLOT_SIZE
+                    while (frameEnd < limit) {
+                        val b = raw[frameEnd].toInt() and 0xFF
+                        if (b == 0x00 || b == 0xFF) break
+                        frameEnd++
+                    }
+                    val frameLen = frameEnd - (off + 24)
+                    if (frameLen < 16) continue
+                    val ax25 = raw.copyOfRange(off + 24, frameEnd)
+                    val parsed = Ax25Aprs.decodeAX25(ax25, dir) ?: continue
+                    val tsMs = if (utc > 1_500_000_000L) utc * 1000L else System.currentTimeMillis()
+                    val pkt = parsed.copy(timestampMs = tsMs)
+                    val key = "${pkt.source}|${pkt.info}|${pkt.timestampMs / 1000L}"
+                    if (existingKeys.add(key)) {
+                        synced.add(seq to pkt)
+                    }
+                }
+                if (synced.isNotEmpty()) {
+                    synced.sortByDescending { it.first }
+                    val merged = (synced.map { it.second } + _packets.value)
+                        .sortedByDescending { it.timestampMs }
+                        .take(300)
+                    _packets.value = merged
+                }
+                _statusBanner.value = "Synced ${synced.size} APRS log entries"
+                appendLog("Synced ${synced.size} APRS log entries from radio flash")
+            } catch (e: Exception) {
+                _statusBanner.value = "APRS log sync failed: ${e.message}"
+                appendLog("APRS log sync error: ${e.message}")
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
     // MARK: - Satellites
 
     private fun loadCachedTles() {
@@ -814,6 +902,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val norads = _satellites.value.map { it.noradId }.toSet()
                 val fetched = SatelliteEngine.fetchTles(norads)
+                tracker.refreshAmsatStatus()
                 if (fetched.isNotEmpty()) {
                     val editor = tlePrefs.edit()
                     fetched.forEach { (id, pair) ->
@@ -825,9 +914,9 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
                         val pair = fetched[sat.noradId]
                         if (pair != null) sat.copy(tle1 = pair.first, tle2 = pair.second) else sat
                     }
-                    recomputePasses()
                     appendLog("Updated TLEs for ${fetched.size} satellites")
                 }
+                recomputePasses()
             } finally {
                 _tleUpdating.value = false
             }
@@ -842,9 +931,10 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun recomputePasses() {
         viewModelScope.launch {
+            val filteredSats = _satellites.value.filter { tracker.isListed(it.noradId) }
             val passes = withContext(Dispatchers.Default) {
                 SatelliteEngine.predictPasses(
-                    satellites = _satellites.value,
+                    satellites = filteredSats,
                     obsLat = _phoneLat.value,
                     obsLon = _phoneLon.value,
                     hours = _satForecastHours.value,
@@ -852,6 +942,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             _upcomingPasses.value = passes
+            tracker.ratePasses(passes)
         }
     }
 
@@ -877,6 +968,7 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
         stopAutoPolling()
         dopplerJob?.cancel()
+        tracker.close()
         audio.stopPlaying()
         audio.resetSession()
         aprsIs.disconnect()
