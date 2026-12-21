@@ -224,9 +224,12 @@ typedef struct {
  * the editor and by its target, whose settings cannot be changed without it;
  * earlier firmware refuses both with APP_ERR_CAP. */
 #define APP_CAP_CFG_PROXY     0x00000020u
-/* Serial ports (serial_read / serial_write / serial_ctl, API level 3): the
- * USB-C port; serial_ctl tells which ports this firmware has (APP_SERIAL_OK). */
+/* Serial ports (serial_read / serial_write / serial_ctl, API level 3): USB-C
+ * and, on the UV-K10 Pro, the K-plug borrowed temporarily from the GNSS UART;
+ * serial_ctl tells which ports this firmware has (APP_SERIAL_OK). */
 #define APP_CAP_SERIAL        0x00000040u
+/* Raw external-Flash service and self-sector query (flash_ctl, API level 5). */
+#define APP_CAP_FLASH_RW      0x00000080u
 
 /* Aligned RAM objects; app_overlay.c pins every serialized field offset. */
 typedef struct {

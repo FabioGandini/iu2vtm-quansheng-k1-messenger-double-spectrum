@@ -377,7 +377,7 @@ void SETTINGS_K10SaveRgb(uint8_t red, uint8_t green, uint8_t blue);
 #define GPS_TZ_UTC            14      // index of UTC+00:00
 #define GPS_TZ_DEFAULT        15      // UTC+01:00
 // Every edition reads and writes the record, so the GPS menus, N/A without
-// ENABLE_FEAT_K10_GPS (Service), keep their values for Fusion.
+// ENABLE_FEAT_K10_GPS, keep their values for a later compatible build.
 typedef struct { uint8_t enabled, tz, dst; } gps_settings_t;
 void    SETTINGS_FetchGps(gps_settings_t *gps);     // defaults (off, UTC+01:00) without the marker
 void    SETTINGS_SaveGps(const gps_settings_t *gps);
@@ -398,6 +398,7 @@ void SETTINGS_K10SaveKeypadMap(void);
 // here and overrides the factory one. The EEPROM window and AirCopy do not
 // map it: it belongs to this radio. "Reset All" erases it (factory value).
 #define K10_BATCAL_ADDR       0x00A18Bu
+#define K10_BATCAL_SIZE       3u    // divisor (u16) + marker
 #define K10_BATCAL_MAGIC      0xBCu
 
 // Resident APRS options (app/aprs.c): packed flags and a format marker at
@@ -415,7 +416,7 @@ uint8_t SETTINGS_FetchAprsOptions(void);        // APRS_OPT_* flags; 0 without t
 void    SETTINGS_SaveAprsOptions(uint8_t options);
 // The options act only with the APRS service and the overlay apps that show
 // and send its frames (Fusion). Every edition has the three menus all the
-// same: elsewhere (Service) they read N/A and keep their values for Fusion.
+// same: elsewhere they read N/A and keep their values for a compatible build.
 #if defined(ENABLE_FEAT_F4HWN_APRS) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
 #define APRS_OPTIONS_AVAILABLE 1
 #endif
