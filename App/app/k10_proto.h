@@ -40,4 +40,23 @@ bool    K10_PROTO_SiActive(void);
 void    K10_PROTO_SiStop(void);
 uint16_t K10_PROTO_SiRefclk(void);    /* stored REFCLK_FREQ, 32768 if none */
 
+/* Full Si4732 BLE remote control (0x07D6 -> 0x07D7): FM/AM/LSB/USB, BFO, BW,
+ * AGC/attenuation, volume, and live RSQ without calibration lock. */
+typedef struct __attribute__((packed)) {
+    uint8_t  Status;     /* 0 ok, 1 no chip, 2 bad args, 3 busy TX, 4 hw fail */
+    uint8_t  Active;     /* 0 off, 1 on */
+    uint8_t  Mode;       /* 0 FM, 1 AM, 2 LSB, 3 USB */
+    uint8_t  Bw;         /* AM 0..6, SSB 0..5 */
+    uint32_t FreqHz;     /* Hz */
+    int16_t  BfoHz;      /* user fine BFO offset Hz */
+    uint8_t  AgcAtten;   /* 0 = AGC on, 1..37 = manual atten + 1 */
+    uint8_t  Volume;     /* 0..63 */
+    uint8_t  Rssi;       /* dBuV */
+    uint8_t  Snr;        /* dB */
+    uint8_t  Present;    /* 0 absent, 1 detected */
+    uint8_t  Reserved;
+} K10_SiStatus_t;
+
+void K10_PROTO_SiRemote(const uint8_t *req, uint16_t reqLen, K10_SiStatus_t *out);
+
 #endif

@@ -13,6 +13,7 @@
 #include <string.h>
 #include "app/k10_audio.h"
 #include "app/k10_aprs_rx.h"
+#include "app/k10_proto.h"
 #include "ui/ui.h"
 #include "driver/k10_ble.h"
 #include "board.h"
@@ -295,9 +296,9 @@ void K10_AUDIO_Service10ms(void)
 {
     if (sOn && !K10_BLE_Linked())           /* the phone is gone: stop until asked again */
         K10_AUDIO_Set(false);
-    /* squelch open, and the phone wants audio or the standby screen decodes APRS */
-    const bool rx = FUNCTION_IsRx() &&
-                    (sOn || gScreenToDisplay == DISPLAY_MAIN);
+    /* squelch open (or Si4732 active while phone wants audio), and the phone wants audio or the standby screen decodes APRS */
+    const bool rx = (FUNCTION_IsRx() && (sOn || gScreenToDisplay == DISPLAY_MAIN)) ||
+                    (sOn && K10_PROTO_SiActive());
     const bool adc_free = au_on || (LL_ADC_REG_GetTriggerSource(ADC1) == LL_ADC_REG_TRIG_SOFTWARE &&
                                     LL_ADC_REG_GetDMATransfer(ADC1) == LL_ADC_REG_DMA_TRANSFER_NONE);
     if (rx && adc_free) capture_start(); else if (!rx) capture_stop();

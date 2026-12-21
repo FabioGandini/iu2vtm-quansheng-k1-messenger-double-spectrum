@@ -32,5 +32,5 @@ extern const char BuildCommit[];
 
 #ifdef ENABLE_K10
 /* UV-K10 Pro BLE edition (this fork): shown at power-on, based on F4HWN */
-#define K10_BLE_VERSION "1.3.0"
+#define K10_BLE_VERSION "1.3.1"
 #endif

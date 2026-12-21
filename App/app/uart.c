@@ -1845,6 +1845,18 @@ void UART_HandleCommand(uint32_t Port)
             SendReply(Port, &Reply, sizeof(Reply));
             break;
         }
+        case 0x07D6: // K10 Si4732 Remote Control (FM/AM/LSB/USB, BFO, BW, AGC, Vol, RSQ) -> 0x07D7
+        {
+            struct __attribute__((packed)) {
+                Header_t       Header;
+                K10_SiStatus_t Data;
+            } Reply;
+            Reply.Header.ID   = 0x07D7;
+            Reply.Header.Size = sizeof(Reply.Data);
+            K10_PROTO_SiRemote(pUART_Command->Data, pUART_Command->Header.Size, &Reply.Data);
+            SendReply(Port, &Reply, sizeof(Reply));
+            break;
+        }
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS

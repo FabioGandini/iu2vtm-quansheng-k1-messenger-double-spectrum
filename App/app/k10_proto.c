@@ -237,6 +237,14 @@ void K10_PROTO_Tick500ms(void)
 
 static bool     gSiOn;
 static uint16_t gSiRef;
+static uint8_t  gSiPowerGroup = 0xFFu;   /* 0 FM, 1 AM, 2 SSB, 0xFF off */
+static uint8_t  gSiMode       = 1u;      /* 0 FM, 1 AM, 2 LSB, 3 USB */
+static uint8_t  gSiBwAm       = 0u;      /* 0..6 (default 6 kHz) */
+static uint8_t  gSiBwSsb      = 2u;      /* 0..5 (default 3.0 kHz) */
+static uint8_t  gSiAgcAtten   = 0u;      /* 0 = AGC on, 1..37 = manual atten + 1 */
+static uint8_t  gSiVol        = 63u;     /* 0..63 */
+static uint32_t gSiFreqHz     = 9650000u;
+static int16_t  gSiBfoHz      = 0;
 
 uint16_t K10_PROTO_SiRefclk(void)
 {
@@ -257,25 +265,47 @@ uint8_t K10_PROTO_SiTune(uint32_t hz, const uint16_t *refclk)
         PY25Q16_WriteBuffer(SI_CAL_ADDR, &b, sizeof(b), false);
         gSiRef = *refclk;
     }
-    if (!gSiOn) {
+    if (!gSiOn || gSiPowerGroup != 1u) {
 #ifdef ENABLE_FMRADIO_EMBEDDED
         if (gFmRadioMode)
             FM_TurnOff();
 #endif
-        if (!SI4732_PowerUp(1, K10_PROTO_SiRefclk()))
+        if (gSiOn)
+            SI4732_PowerDown();
+        BK4819_SetAF(BK4819_AF_MUTE);
+        if (!SI4732_PowerUp(1, K10_PROTO_SiRefclk())) {
+            gSiOn = false;
+            gSiPowerGroup = 0xFFu;
             return 1;
+        }
         gSiOn = true;
+        gSiPowerGroup = 1u;
+        gSiMode = 1u;
         AUDIO_AudioPathOn();
         gEnableSpeaker = true;
     } else if (refclk) {
         SI4732_SetProperty(0x0201, K10_PROTO_SiRefclk());
     }
+    gSiFreqHz = hz;
     return SI4732_Tune(hz / 10u) ? 0 : 1;
+}
+
+static bool si_remote_rsq(uint8_t *rssi, uint8_t *snr)
+{
+    if (!gSiOn)
+        return false;
+    const uint8_t c[2] = { gSiMode == 0u ? 0x23u : 0x43u, 0x01u };
+    uint8_t r[8];
+    if (!SI4732_Io(c, 2u, r, gSiMode == 0u ? 8u : 6u, 20u))
+        return false;
+    *rssi = r[4];
+    *snr  = r[5];
+    return true;
 }
 
 bool K10_PROTO_SiRsq(uint8_t *rssi, uint8_t *snr)
 {
-    return gSiOn && SI4732_Rsq(rssi, snr);
+    return si_remote_rsq(rssi, snr);
 }
 
 bool K10_PROTO_SiActive(void) { return gSiOn; }
@@ -285,8 +315,169 @@ void K10_PROTO_SiStop(void)
     if (!gSiOn)
         return;
     gSiOn = false;
+    gSiPowerGroup = 0xFFu;
     SI4732_PowerDown();
     AUDIO_AudioPathOff();
     gEnableSpeaker = false;
-    gUpdateStatus = true;
+    RADIO_SetupRegisters(true);
+    gUpdateStatus  = true;
+    gUpdateDisplay = true;
+}
+
+static void si_apply_bw(void)
+{
+    if (gSiMode == 1u)
+        SI4732_SetProperty(0x3102u, (uint16_t)(0x0100u | gSiBwAm));
+    else if (gSiMode >= 2u)
+        SI4732_SetProperty(0x0101u, (uint16_t)(0x9010u | gSiBwSsb));
+}
+
+static void si_apply_agc(void)
+{
+    const uint8_t dis = gSiAgcAtten ? 1u : 0u;
+    uint8_t att = gSiAgcAtten ? (uint8_t)(gSiAgcAtten - 1u) : 0u;
+    if (gSiMode == 0u && att > 26u) att = 26u;
+    else if (att > 36u) att = 36u;
+    const uint8_t c[3] = { gSiMode == 0u ? 0x22u : 0x42u, dis, att };
+    SI4732_Io(c, 3u, NULL, 0u, 20u);
+}
+
+static bool si_remote_powerup(uint8_t mode)
+{
+    const uint8_t grp = (mode >= 2u) ? 2u : mode;
+    if (gSiOn && gSiPowerGroup == grp)
+        return true;
+
+#ifdef ENABLE_FMRADIO_EMBEDDED
+    if (gFmRadioMode)
+        FM_TurnOff();
+#endif
+    if (gSiOn)
+        SI4732_PowerDown();
+
+    BK4819_SetAF(BK4819_AF_MUTE);
+    const uint8_t pu[3] = { 0x01u, (mode == 0u) ? 0x10u : (grp == 2u ? 0x31u : 0x11u), 0x05u };
+    if (!SI4732_Io(pu, 3u, NULL, 0u, 800u)) {
+        gSiOn = false;
+        gSiPowerGroup = 0xFFu;
+        return false;
+    }
+    if (grp == 2u && !SI4732_LoadSsbPatch()) {
+        SI4732_PowerDown();
+        gSiOn = false;
+        gSiPowerGroup = 0xFFu;
+        return false;
+    }
+    gSiOn = true;
+    gSiPowerGroup = grp;
+    SI4732_SetProperty(0x4000u, gSiVol);
+    {
+        static const uint8_t ctl[2] = { 0x80u, 0x04u };
+        const uint8_t set[2] = { 0x81u, (mode == 0u) ? 0x00u : 0x04u };
+        SI4732_Io(ctl, 2u, NULL, 0u, 20u);
+        SI4732_Io(set, 2u, NULL, 0u, 20u);
+    }
+    if (mode != 0u) {
+        SI4732_SetProperty(0x3302u, 0u);
+        SI4732_SetProperty(0x3103u, 0x7800u);
+    }
+    SI4732_SetProperty(0x0201u, K10_PROTO_SiRefclk());
+    AUDIO_AudioPathOn();
+    gEnableSpeaker = true;
+    return true;
+}
+
+static bool si_remote_tune(void)
+{
+    uint8_t c[6] = { 0x40u, 0x01u, 0u, 0u, 0u, 0u };
+    uint8_t n = 5u;
+    uint16_t v;
+    if (gSiMode == 0u) {
+        v = (uint16_t)(gSiFreqHz / 10000u);
+        c[0] = 0x20u;
+        n = 4u;
+    } else if (gSiMode >= 2u) {
+        const uint32_t k = (gSiFreqHz + 500u) / 1000u;
+        v = (uint16_t)k;
+        c[1] = (gSiMode == 3u) ? 0x80u : 0x40u;
+        c[5] = (k >= 1800u) ? 1u : 0u;
+        n = 6u;
+        int32_t bfo = ((int32_t)gSiFreqHz - (int32_t)(k * 1000u)) + (int32_t)gSiBfoHz;
+        if (bfo > 16000) bfo = 16000;
+        else if (bfo < -16000) bfo = -16000;
+        SI4732_SetProperty(0x0100u, (uint16_t)(int16_t)bfo);
+    } else {
+        v = (uint16_t)(gSiFreqHz / 1000u);
+    }
+    c[2] = (uint8_t)(v >> 8);
+    c[3] = (uint8_t)v;
+    return SI4732_Io(c, n, NULL, 0u, 100u);
+}
+
+void K10_PROTO_SiRemote(const uint8_t *req, uint16_t reqLen, K10_SiStatus_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    const bool present = SI4732_Detect();
+    out->Present = present ? 1u : 0u;
+    const uint8_t op = reqLen ? req[0] : 0u;
+
+    if (!present) {
+        out->Status = 1u;
+        return;
+    }
+
+    if (op == 2u) {
+        K10_PROTO_SiStop();
+    } else if (op == 1u) {
+        if (gCurrentFunction == FUNCTION_TRANSMIT) {
+            out->Status = 3u;
+        } else if (reqLen < 6u) {
+            out->Status = 2u;
+        } else {
+            const uint8_t mode = req[1];
+            const uint32_t hz = (uint32_t)req[2] | ((uint32_t)req[3] << 8) |
+                                ((uint32_t)req[4] << 16) | ((uint32_t)req[5] << 24);
+            const uint32_t lo = (mode == 0u) ? 64000000u : 150000u;
+            const uint32_t hi = (mode == 0u) ? 108000000u : 30000000u;
+            if (mode > 3u || hz < lo || hz > hi) {
+                out->Status = 2u;
+            } else {
+                if (reqLen >= 8u)
+                    gSiBfoHz = (int16_t)(req[6] | (req[7] << 8));
+                if (reqLen >= 9u && req[8] != 0xFFu) {
+                    if (mode == 1u && req[8] <= 6u) gSiBwAm = req[8];
+                    else if (mode >= 2u && req[8] <= 5u) gSiBwSsb = req[8];
+                }
+                if (reqLen >= 10u && req[9] != 0xFFu)
+                    gSiAgcAtten = (req[9] <= 37u) ? req[9] : 37u;
+                if (reqLen >= 11u && req[10] != 0xFFu)
+                    gSiVol = (req[10] <= 63u) ? req[10] : 63u;
+
+                gSiMode   = mode;
+                gSiFreqHz = hz;
+
+                if (!si_remote_powerup(mode)) {
+                    out->Status = 4u;
+                } else {
+                    SI4732_SetProperty(0x4000u, gSiVol);
+                    si_apply_bw();
+                    si_apply_agc();
+                    if (!si_remote_tune())
+                        out->Status = 4u;
+                }
+            }
+        }
+    } else if (op != 0u) {
+        out->Status = 2u;
+    }
+
+    out->Active   = gSiOn ? 1u : 0u;
+    out->Mode     = gSiMode;
+    out->Bw       = (gSiMode == 1u) ? gSiBwAm : (gSiMode >= 2u ? gSiBwSsb : 0u);
+    out->FreqHz   = gSiFreqHz;
+    out->BfoHz    = gSiBfoHz;
+    out->AgcAtten = gSiAgcAtten;
+    out->Volume   = gSiVol;
+    if (gSiOn)
+        si_remote_rsq(&out->Rssi, &out->Snr);
 }
