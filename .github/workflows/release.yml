@@ -143,10 +143,18 @@ jobs:
           notes=$(mktemp)
           echo "Firmware k10pro.v$v.bin, all overlay apps (APP_TARGET=k10), and the Android companion app (k10bleplus-android.v$v.apk) built for UV-K10 Pro. Install firmware & apps from the web flasher: https://f0c.github.io/uv-k10-pro-flasher/" > "$notes"
         fi
-        gh release create "$GITHUB_REF_NAME" \
-          "site/v$v/k10pro.v$v.bin" "site/v$v/k10pro-apps.v$v.zip" \
-          "build/Android/k10bleplus-android.v$v.apk" site/manifest.json \
-          --title "K10 Pro BLE v$v" --notes-file "$notes"
+        if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+          gh release upload "$GITHUB_REF_NAME" \
+            "site/v$v/k10pro.v$v.bin" "site/v$v/k10pro-apps.v$v.zip" \
+            "build/Android/k10bleplus-android.v$v.apk" site/manifest.json \
+            --clobber
+          gh release edit "$GITHUB_REF_NAME" --title "K10 Pro BLE v$v" --notes-file "$notes"
+        else
+          gh release create "$GITHUB_REF_NAME" \
+            "site/v$v/k10pro.v$v.bin" "site/v$v/k10pro-apps.v$v.zip" \
+            "build/Android/k10bleplus-android.v$v.apk" site/manifest.json \
+            --title "K10 Pro BLE v$v" --notes-file "$notes"
+        fi
 
     - uses: actions/configure-pages@v5
     - uses: actions/upload-pages-artifact@v3
