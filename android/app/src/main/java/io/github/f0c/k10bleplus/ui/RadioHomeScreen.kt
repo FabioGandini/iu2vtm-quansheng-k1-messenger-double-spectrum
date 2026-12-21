@@ -955,6 +955,5 @@ fun AudioDetailScreen(vm: RadioViewModel, onBack: () -> Unit) {
 }
 
 private fun formatAudioTime(sec: Double): String {
-    val total = sec.toInt().coerceAtLeast(0)
-    return String.format(Locale.US, "%d:%02d", total / 60, total % 60)
+    return String.format(Locale.US, "%.1fs", sec.coerceAtLeast(0.0))
 }
