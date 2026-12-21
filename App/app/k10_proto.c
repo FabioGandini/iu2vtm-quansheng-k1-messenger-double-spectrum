@@ -14,6 +14,9 @@
 #include "audio.h"
 #include "driver/py25q16.h"
 #include "driver/si4732.h"
+#include "driver/st7565.h"
+#include "external/printf/printf.h"
+#include "ui/helper.h"
 #ifdef ENABLE_FMRADIO_EMBEDDED
 #include "app/fm.h"
 #endif
@@ -245,6 +248,8 @@ static uint8_t  gSiAgcAtten   = 0u;      /* 0 = AGC on, 1..37 = manual atten + 1
 static uint8_t  gSiVol        = 63u;     /* 0..63 */
 static uint32_t gSiFreqHz     = 9650000u;
 static int16_t  gSiBfoHz      = 0;
+static uint8_t  gSiRssi       = 0;
+static uint8_t  gSiSnr        = 0;
 
 uint16_t K10_PROTO_SiRefclk(void)
 {
@@ -287,6 +292,8 @@ uint8_t K10_PROTO_SiTune(uint32_t hz, const uint16_t *refclk)
         SI4732_SetProperty(0x0201, K10_PROTO_SiRefclk());
     }
     gSiFreqHz = hz;
+    gUpdateStatus  = true;
+    gUpdateDisplay = true;
     return SI4732_Tune(hz / 10u) ? 0 : 1;
 }
 
@@ -316,12 +323,54 @@ void K10_PROTO_SiStop(void)
         return;
     gSiOn = false;
     gSiPowerGroup = 0xFFu;
+    gSiRssi = 0;
+    gSiSnr  = 0;
     SI4732_PowerDown();
     AUDIO_AudioPathOff();
     gEnableSpeaker = false;
     RADIO_SetupRegisters(true);
     gUpdateStatus  = true;
     gUpdateDisplay = true;
+}
+
+void K10_PROTO_SiDrawScreen(void)
+{
+    static const char *const kModeNames[4] = { "FM", "AM", "LSB", "USB" };
+    char buf[24];
+
+    UI_DisplayClear();
+    UI_PrintStringSmallBold("SI4732 BLE", 2, 0, 0);
+    UI_PrintStringSmallNormalInverse(kModeNames[gSiMode & 3u], 98, 0, 0);
+
+    if (gSiMode == 0u) {
+        sprintf(buf, "%u.%02u MHz",
+                (unsigned)(gSiFreqHz / 1000000u),
+                (unsigned)((gSiFreqHz / 10000u) % 100u));
+    } else if (gSiMode >= 2u) {
+        sprintf(buf, "%u.%02u kHz",
+                (unsigned)(gSiFreqHz / 1000u),
+                (unsigned)((gSiFreqHz / 10u) % 100u));
+    } else {
+        sprintf(buf, "%u.%01u kHz",
+                (unsigned)(gSiFreqHz / 1000u),
+                (unsigned)((gSiFreqHz / 100u) % 10u));
+    }
+    UI_PrintString(buf, 0, LCD_WIDTH, 2, 8);
+
+    if (gSiMode >= 2u) {
+        sprintf(buf, "BFO %+dHz VOL:%u", (int)gSiBfoHz, (unsigned)gSiVol);
+    } else if (gSiAgcAtten) {
+        sprintf(buf, "ATT:%udB  VOL:%u", (unsigned)(gSiAgcAtten - 1u), (unsigned)gSiVol);
+    } else {
+        sprintf(buf, "AGC:AUTO  VOL:%u", (unsigned)gSiVol);
+    }
+    UI_PrintStringSmallNormal(buf, 2, 0, 4);
+
+    sprintf(buf, "RSSI:%u  SNR:%u", (unsigned)gSiRssi, (unsigned)gSiSnr);
+    UI_PrintStringSmallNormal(buf, 2, 0, 5);
+
+    UI_PrintStringSmallNormal("PRESS KEY TO EXIT", 0, LCD_WIDTH, 6);
+    ST7565_BlitFullScreen();
 }
 
 static void si_apply_bw(void)
@@ -462,8 +511,12 @@ void K10_PROTO_SiRemote(const uint8_t *req, uint16_t reqLen, K10_SiStatus_t *out
                     SI4732_SetProperty(0x4000u, gSiVol);
                     si_apply_bw();
                     si_apply_agc();
-                    if (!si_remote_tune())
+                    if (!si_remote_tune()) {
                         out->Status = 4u;
+                    } else {
+                        gUpdateStatus  = true;
+                        gUpdateDisplay = true;
+                    }
                 }
             }
         }
@@ -478,6 +531,11 @@ void K10_PROTO_SiRemote(const uint8_t *req, uint16_t reqLen, K10_SiStatus_t *out
     out->BfoHz    = gSiBfoHz;
     out->AgcAtten = gSiAgcAtten;
     out->Volume   = gSiVol;
-    if (gSiOn)
-        si_remote_rsq(&out->Rssi, &out->Snr);
+    if (gSiOn && si_remote_rsq(&out->Rssi, &out->Snr)) {
+        if (out->Rssi != gSiRssi || out->Snr != gSiSnr) {
+            gSiRssi = out->Rssi;
+            gSiSnr  = out->Snr;
+            gUpdateDisplay = true;
+        }
+    }
 }

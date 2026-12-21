@@ -38,6 +38,7 @@ uint8_t K10_PROTO_SiTune(uint32_t hz, const uint16_t *refclk);
 bool    K10_PROTO_SiRsq(uint8_t *rssi, uint8_t *snr);
 bool    K10_PROTO_SiActive(void);
 void    K10_PROTO_SiStop(void);
+void    K10_PROTO_SiDrawScreen(void);
 uint16_t K10_PROTO_SiRefclk(void);    /* stored REFCLK_FREQ, 32768 if none */
 
 /* Full Si4732 BLE remote control (0x07D6 -> 0x07D7): FM/AM/LSB/USB, BFO, BW,
@@ -58,5 +59,27 @@ typedef struct __attribute__((packed)) {
 } K10_SiStatus_t;
 
 void K10_PROTO_SiRemote(const uint8_t *req, uint16_t reqLen, K10_SiStatus_t *out);
+
+/* Si4732 saved channels in external flash (0x330000, 4 KiB sector, 0x02C3/0x02C5) */
+#define K10_SI_CH_ADDR      0x330000u
+#define K10_SI_CH_MAGIC     0x31434953u   /* "SIC1" */
+#define K10_SI_CH_MAX       64u
+
+typedef struct __attribute__((packed)) {
+    uint32_t Magic;      /* K10_SI_CH_MAGIC */
+    uint8_t  Version;    /* 1 */
+    uint8_t  Count;      /* 0..K10_SI_CH_MAX */
+    uint16_t Reserved;
+} K10_SiChHeader_t;
+
+typedef struct __attribute__((packed)) {
+    uint32_t FreqHz;
+    int16_t  BfoHz;
+    uint8_t  Mode;       /* 0 FM, 1 AM, 2 LSB, 3 USB */
+    uint8_t  BwIndex;
+    uint8_t  AgcAtten;   /* 0 auto, 1..37 manual atten dB + 1 */
+    uint8_t  Reserved[3];
+    char     Name[20];   /* UTF-8, NUL-terminated */
+} K10_SiChEntry_t;
 
 #endif

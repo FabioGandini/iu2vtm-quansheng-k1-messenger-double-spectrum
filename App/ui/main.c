@@ -49,6 +49,7 @@
 #ifdef ENABLE_K10
 #include "app/k10_clock.h"
 #include "app/k10_aprs.h"
+#include "app/k10_proto.h"
 extern int16_t gK10VfoRssi[2];
 #endif
 #include "ui/ui.h"
@@ -1311,6 +1312,8 @@ void UI_MAIN_TimeSlice500ms(void)
         return;
 #endif
 #ifdef ENABLE_K10
+        if (K10_PROTO_SiActive())
+            return;
         /* single watch: RSSI also refreshed while idle, the time line follows */
         if (!FUNCTION_IsRx() && center_line == CENTER_LINE_RSSI && !gUpdateDisplay)
             DisplayRSSIBar(true);
@@ -1527,6 +1530,11 @@ void UI_DisplayMain(void)
     if (K10_Clock_EditActive()) {
         center_line = CENTER_LINE_IN_USE;
         K10_Clock_EditDraw();
+        return;
+    }
+    if (K10_PROTO_SiActive()) {
+        center_line = CENTER_LINE_IN_USE;
+        K10_PROTO_SiDrawScreen();
         return;
     }
 #endif

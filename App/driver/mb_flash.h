@@ -75,7 +75,8 @@
  *   0x200000  overlay apps, 64 x 8 KiB, up to 0x27FFFF
  *   0x280000  not used
  *   0x300000  Sat TX picture, 0x320000 satellite pass tables (apps/sat_*.h)
- *   0x330000  not used to 0x3FFFFF */
+ *   0x330000  Si4732 saved channels (4 KiB, magic "SIC1")
+ *   0x331000  not used to 0x3FFFFF */
 #define MB_SLOT_BASE(s)     ((s) == 0u ? 0x00030000u : 0x00102000u + ((uint32_t)(s) - 1u) * MB_SLOT_STRIDE)
 #else
 #define MB_SLOT_BASE(s)     (MB_SLOT0_EXT_BASE + (uint32_t)(s) * MB_SLOT_STRIDE)
