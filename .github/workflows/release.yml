@@ -109,7 +109,7 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/release.keystore
           export ANDROID_KEYSTORE_PATH=/tmp/release.keystore
         fi
-        (cd android && gradle assembleRelease "-PversionName=$v" "-PversionCode=$vcode" --stacktrace)
+        (cd android && gradle assembleRelease "-PversionName=$v" "-PversionCode=$vcode" --console=plain)
         mkdir -p build/Android
         cp android/app/build/outputs/apk/release/app-release.apk "build/Android/k10bleplus-android.v$v.apk"
         rm -f /tmp/release.keystore

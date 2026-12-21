@@ -31,7 +31,7 @@ jobs:
           gradle-version: '8.10.2'
 
       - name: Run Unit Tests & Build Debug APK
-        run: gradle testDebugUnitTest assembleDebug --stacktrace
+        run: gradle testDebugUnitTest assembleDebug --console=plain
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

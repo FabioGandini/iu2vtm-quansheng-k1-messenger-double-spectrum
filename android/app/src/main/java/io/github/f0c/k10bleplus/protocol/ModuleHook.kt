@@ -1,6 +1,6 @@
 package io.github.f0c.k10bleplus.protocol
 
-import android.util.Base64
+import java.util.Base64
 
 /**
  * Verbatim 240-byte BLE module RAM boost hook (stub.bin).
@@ -19,6 +19,6 @@ object ModuleHook {
         "AAAAAAAAAAwADAAAAJAB"
 
     val image: ByteArray by lazy {
-        Base64.decode(IMAGE_BASE64, Base64.DEFAULT)
+        Base64.getDecoder().decode(IMAGE_BASE64)
     }
 }
