@@ -325,7 +325,7 @@ static const MenuSetting gMenuSettings[] = {
 };
 
 #ifndef ENABLE_FEAT_F4HWN_APRS
-/* The APRS_OPT_* flag of an APRS menu without the APRS service (Service). */
+/* The APRS_OPT_* flag of an APRS menu without the APRS service. */
 static uint8_t MENU_AprsOption(uint8_t menu_id)
 {
     return menu_id == MENU_APRS ? APRS_OPT_LISTEN :
@@ -340,11 +340,11 @@ bool MENU_IsUnavailable(uint8_t menu_id)
     case MENU_APRS:
     case MENU_APRS_ACK:
     case MENU_APRS_BCN:
-        return true;    // no APRS service or no overlay apps (Service)
+        return true;    // no APRS service or no overlay apps
 #endif
 #ifndef ENABLE_FEAT_F4HWN_RESCUE_OPS
     case MENU_SET_KEY:
-        return true;    // no RescueOps (Service)
+        return true;    // no RescueOps
 #endif
     case MENU_GPS:
     case MENU_GPS_TZ:
@@ -355,7 +355,7 @@ bool MENU_IsUnavailable(uint8_t menu_id)
          * counts. */
         return GPS_IsAbsent();
 #else
-        return true;    // no GNSS code (Service)
+        return true;    // no GNSS code
 #endif
     default:
         return false;
