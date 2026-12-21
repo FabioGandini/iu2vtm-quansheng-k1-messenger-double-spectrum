@@ -145,7 +145,7 @@
     <string name="audio_sstv_decode_sub">Détection auto Robot 36/72, PD 50–290, Martin et Scottie</string>
     <string name="audio_sstv_live">Décodage SSTV en cours</string>
     <string name="audio_sstv_pictures_section">Images SSTV</string>
-    <string name="audio_sstv_decode_wav">Décoder SSTV depuis l'enregistrement</string>
+    <string name="audio_sstv_decode_wav">Décoder SSTV depuis l\'enregistrement</string>
     <string name="audio_sstv_none_found">Aucun signal SSTV détecté</string>
     <string name="audio_sstv_decoded_count">%d SSTV décodée(s)</string>
     <string name="sat_amsat_running_only">Actifs AMSAT uniquement</string>
@@ -155,5 +155,5 @@
     <string name="sat_watch_cancel">Arrêter / Annuler</string>
     <string name="sat_watch_armed">Armé : %1$s (%2$s)</string>
     <string name="sat_watch_recording">Enregistrement : %1$s</string>
-    <string name="sat_push_page">Envoyer sur l'écran radio</string>
+    <string name="sat_push_page">Envoyer sur l\'écran radio</string>
 </resources>
