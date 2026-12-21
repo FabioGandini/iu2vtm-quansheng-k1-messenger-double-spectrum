@@ -332,6 +332,11 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        // Start audio stream immediately after handshake + boost check so the first APRS packet isn't missed during Flash reads
+        if (audio.wanted.value) {
+            startAudioStreamNow()
+        }
+
         // Initial read of settings, APRS config & telemetry
         readRadioSettingsInternal(silent = true)
         try {
@@ -339,9 +344,24 @@ class RadioViewModel(application: Application) : AndroidViewModel(application) {
         } catch (_: Exception) {
         }
         refreshTelemetryOnce(includeVfo = true)
+    }
 
-        if (audio.wanted.value) {
-            toggleAudioStream(true)
+    private suspend fun startAudioStreamNow() {
+        if (!ble.state.value.isConnected) {
+            audio.setStreamState(AudioStreamState.Waiting)
+            return
+        }
+        audio.setStreamState(AudioStreamState.Starting)
+        try {
+            val rep = ble.audio(1)
+            audio.setHooked(rep.hooked)
+            if (rep.status == 0) {
+                audio.setStreamState(AudioStreamState.On)
+            } else {
+                audio.setStreamState(AudioStreamState.Failed("Radio status=${rep.status}"))
+            }
+        } catch (e: Exception) {
+            audio.setStreamState(AudioStreamState.Failed(e.message ?: "Audio error"))
         }
     }
 

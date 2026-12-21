@@ -85,7 +85,7 @@ class K10AudioEngine(private val context: Context) {
     private val _streamState = MutableStateFlow<AudioStreamState>(AudioStreamState.Off)
     val streamState: StateFlow<AudioStreamState> = _streamState.asStateFlow()
 
-    private val _wanted = MutableStateFlow(false)
+    private val _wanted = MutableStateFlow(prefs.getBoolean("wanted", false))
     val wanted: StateFlow<Boolean> = _wanted.asStateFlow()
 
     private val _monitor = MutableStateFlow(prefs.getBoolean("monitor", true))
@@ -148,7 +148,10 @@ class K10AudioEngine(private val context: Context) {
         reloadRecordings()
     }
 
-    fun setWanted(on: Boolean) { _wanted.value = on }
+    fun setWanted(on: Boolean) {
+        _wanted.value = on
+        prefs.edit().putBoolean("wanted", on).apply()
+    }
     fun setStreamState(st: AudioStreamState) { _streamState.value = st }
     fun setBoosting(b: Boolean) { _isBoosting.value = b }
     fun setHooked(h: Boolean?) { _hooked.value = h }
@@ -249,7 +252,7 @@ class K10AudioEngine(private val context: Context) {
         val samples = w.sampleCount
         w.close()
         val duration = samples / SAMPLE_RATE
-        if (duration < 0.4) {
+        if (duration < 0.2) {
             w.file.delete()
             return
         }
