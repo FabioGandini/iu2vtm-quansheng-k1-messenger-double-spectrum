@@ -581,8 +581,6 @@ gEeprom.FreqChannel[1]   = IS_FREQ_CHANNEL(Data16[5]) ? Data16[5] : (FREQ_CHANNE
         gEeprom.KEY_3_LONG_PRESS_ACTION  = (Data[1] < ACTION_OPT_LEN) ? Data[1] : ACTION_OPT_APRS_LOG;
         /* K10: bit 7 of this byte = BLE on (the lock mode only uses low bits) */
         gSetting_k10_ble = (Data[2] != 0xFF) && (Data[2] & 0x80);
-        /* bits 6..5: APRS TX position source (0 GNSS, 1 FIX, 2 BT; erased = GNSS) */
-        gSetting_k10_aprs_pos = (Data[2] == 0xFF || ((Data[2] >> 5) & 3u) > 2u) ? 0 : (uint8_t)((Data[2] >> 5) & 3u);
         gSetting_set_lck = ((Data[2] & 0x1F) < SET_LCK_LEN) ? (Data[2] & 0x1F) : SET_LCK_KEYS;
 #else
         gSetting_set_lck = (Data[2] < SET_LCK_LEN) ? Data[2] : SET_LCK_KEYS;
@@ -1365,7 +1363,6 @@ void SETTINGS_SaveSettings(void)
 #ifdef ENABLE_K10
     if (gSetting_k10_ble)
         State[2] |= 0x80;
-    State[2] |= (uint8_t)((gSetting_k10_aprs_pos & 3u) << 5);
 #endif
 #ifdef ENABLE_FEAT_F4HWN_SET_FNT
     State[3] = gSetting_set_fnt;

@@ -223,7 +223,6 @@ extern enum BacklightOnRxTx_t gSetting_backlight_on_tx_rx;
 #ifdef ENABLE_K10
     extern bool               gSetting_k10_gps;
     extern bool               gSetting_k10_ble;
-    extern uint8_t            gSetting_k10_aprs_pos;
 #endif
     extern bool               gSetting_set_ptt_session;
     #ifdef ENABLE_FEAT_F4HWN_DEBUG

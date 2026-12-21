@@ -129,15 +129,6 @@ const char gSubMenu_OFF_ON[][4] FW_ASSET =
     "ON"
 };
 
-#ifdef ENABLE_K10
-const char gSubMenu_K10_APOS[][5] FW_ASSET =   /* APRS TX position, as stock */
-{
-    "GNSS",
-    "FIX",
-    "BT"
-};
-#endif
-
 const char* gSubMenu_NA = "N/A";
 
 const char gSubMenu_RXMode[][16] FW_ASSET =
@@ -1243,11 +1234,6 @@ void UI_DisplayMenu(void)
 #endif
             MENU_SET_CHOICES(gSubMenu_OFF_ON);
             goto copy_menu_choice;
-#ifdef ENABLE_K10
-        case MENU_K10_APOS:
-            MENU_SET_CHOICES(gSubMenu_K10_APOS);
-            goto copy_menu_choice;
-#endif
 
 #if defined(ENABLE_FEAT_F4HWN) && defined(ENABLE_FEAT_F4HWN_LOGO_SAV)
         case MENU_SET_SAV:

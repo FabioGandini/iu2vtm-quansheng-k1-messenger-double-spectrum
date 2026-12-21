@@ -135,7 +135,6 @@ enum
     MENU_SET_TMR,
 #ifdef ENABLE_K10
     MENU_K10_GPS,
-    MENU_K10_APOS,
     MENU_K10_BLE,
     MENU_K10_CLOCK,
     MENU_K10_TZ,
@@ -226,9 +225,6 @@ extern const char            gSubMenu_TXP[8][6];
 extern const char            gSubMenu_SFT_D[3][4];
 extern const char            gSubMenu_W_N[2][7];
 extern const char            gSubMenu_OFF_ON[2][4];
-#ifdef ENABLE_K10
-extern const char            gSubMenu_K10_APOS[3][5];
-#endif
 extern const char*                  gSubMenu_NA;
 extern const char* const            gSubMenu_TOT[11];
 #ifdef ENABLE_FEAT_F4HWN_FULL_WATCH

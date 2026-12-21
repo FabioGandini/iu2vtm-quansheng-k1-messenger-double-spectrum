@@ -1841,14 +1841,15 @@ static void app_cfg_commit(uint8_t slot, const char *name)
             PY25Q16_ReadBuffer(base + APP_ASSET_OFFSET + app_state.cfg_target_offset,
                                &magic, sizeof(magic));
             if (magic == app_state.cfg_target_magic) {
-                PY25Q16_ReadBuffer(base + APP_ASSET_OFFSET, ws, target.asset_size);
-                memcpy(ws + app_state.cfg_target_offset,
+                uint8_t *const assets = ws + APP_ASSET_OFFSET;
+                PY25Q16_InvalidateCache();
+                PY25Q16_ReadBuffer(base, ws, APP_SECTOR_SIZE);
+                memcpy(assets + app_state.cfg_target_offset,
                        app_state.cfg_buf, app_state.cfg_len);
-                const uint16_t crc = (uint16_t)MB_Crc32Bytes(ws, target.asset_size);
-                PY25Q16_WriteBuffer(base + APP_ASSET_OFFSET + app_state.cfg_target_offset,
-                                   app_state.cfg_buf, app_state.cfg_len, false);
-                PY25Q16_WriteBuffer(base + offsetof(app_header_t, asset_crc),
-                                   &crc, sizeof(crc), false);
+                const uint16_t crc = (uint16_t)MB_Crc32Bytes(assets, target.asset_size);
+                memcpy(ws + offsetof(app_header_t, asset_crc), &crc, sizeof(crc));
+                PY25Q16_OverlayWriteSector(base);
+                PY25Q16_InvalidateCache();
 #ifdef ENABLE_K10
                 app_aprs_pos.saved_valid = false;
 #endif

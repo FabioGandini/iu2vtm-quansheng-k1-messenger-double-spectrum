@@ -1,11 +1,11 @@
 name: Release
 
 # Push a tag v<K10_BLE_VERSION> (App/version.h) to publish:
-#  - a GitHub release with the firmware, all K10 apps (zip) and manifest.json
-#  - GitHub Pages (Settings -> Pages -> Source: GitHub Actions) with the same
-#    files, read by the web flasher https://f0c.github.io/uv-k10-pro-flasher/
+#  - a GitHub release with the firmware, all K10 apps (zip), Android companion APK, and manifest.json
+#  - GitHub Pages (Settings -> Pages -> Source: GitHub Actions) with the firmware/apps/manifest
+#    read by the web flasher https://f0c.github.io/uv-k10-pro-flasher/
 # Run it by hand with a tag to republish that release's own files with the
-# current manifest script and App/apps/descriptions.json (nothing is rebuilt).
+# current manifest script and App/apps/descriptions.json (optionally rebuilding the Android APK).
 on:
   push:
     tags: ['v*']
@@ -14,6 +14,11 @@ on:
       tag:
         description: 'Release tag to republish (e.g. v1.0.0)'
         required: true
+      build_android:
+        description: 'Also build and upload Android companion APK to this release'
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: write
@@ -50,7 +55,14 @@ jobs:
             echo "::error::tag $GITHUB_REF_NAME does not match K10_BLE_VERSION $v"; exit 1
           fi
         fi
+        if echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+'; then
+          IFS='.' read -r maj min pat _ <<< "$(echo "$v" | sed 's/[^0-9.].*$//')"
+          vcode=$((10#$maj * 10000 + 10#$min * 100 + 10#$pat))
+        else
+          vcode="${GITHUB_RUN_NUMBER:-1}"
+        fi
         echo "version=$v" >> "$GITHUB_OUTPUT"
+        echo "version_code=$vcode" >> "$GITHUB_OUTPUT"
 
     - name: Build firmware and K10 apps
       if: github.event_name == 'push'
@@ -70,6 +82,38 @@ jobs:
         cp "dl/k10pro.v$v.bin" build/K10/f4hwn.k10.bin
         unzip -q "dl/k10pro-apps.v$v.zip" -d build/Apps-K10
 
+    - name: Set up JDK 17 (for Android APK)
+      if: github.event_name == 'push' || inputs.build_android
+      uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+
+    - name: Set up Gradle (for Android APK)
+      if: github.event_name == 'push' || inputs.build_android
+      uses: gradle/actions/setup-gradle@v4
+      with:
+        gradle-version: '8.10.2'
+
+    - name: Build Android Companion APK
+      if: github.event_name == 'push' || inputs.build_android
+      env:
+        ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      run: |
+        v=${{ steps.ver.outputs.version }}
+        vcode=${{ steps.ver.outputs.version_code }}
+        if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/release.keystore
+          export ANDROID_KEYSTORE_PATH=/tmp/release.keystore
+        fi
+        (cd android && gradle assembleRelease "-PversionName=$v" "-PversionCode=$vcode" --stacktrace)
+        mkdir -p build/Android
+        cp android/app/build/outputs/apk/release/app-release.apk "build/Android/k10bleplus-android.v$v.apk"
+        rm -f /tmp/release.keystore
+
     - name: Lay out the release
       run: |
         v=${{ steps.ver.outputs.version }}
@@ -77,11 +121,16 @@ jobs:
           --fw build/K10/f4hwn.k10.bin --apps build/Apps-K10 --out site
         (cd "site/v$v/apps" && zip -q "../k10pro-apps.v$v.zip" *.app)
 
-    - name: Update manifest.json on the release
+    - name: Update release assets
       if: github.event_name == 'workflow_dispatch'
       env:
         GH_TOKEN: ${{ github.token }}
-      run: gh release upload "${{ inputs.tag }}" site/manifest.json --clobber
+      run: |
+        v=${{ steps.ver.outputs.version }}
+        gh release upload "${{ inputs.tag }}" site/manifest.json --clobber
+        if [ -f "build/Android/k10bleplus-android.v$v.apk" ]; then
+          gh release upload "${{ inputs.tag }}" "build/Android/k10bleplus-android.v$v.apk" --clobber
+        fi
 
     - name: GitHub release
       if: github.event_name == 'push'
@@ -92,10 +141,11 @@ jobs:
         notes="release-notes/v$v.md"
         if [ ! -f "$notes" ]; then
           notes=$(mktemp)
-          echo "Firmware k10pro.v$v.bin and all overlay apps built for the UV-K10 Pro (APP_TARGET=k10). Install both from the web flasher: https://f0c.github.io/uv-k10-pro-flasher/" > "$notes"
+          echo "Firmware k10pro.v$v.bin, all overlay apps (APP_TARGET=k10), and the Android companion app (k10bleplus-android.v$v.apk) built for UV-K10 Pro. Install firmware & apps from the web flasher: https://f0c.github.io/uv-k10-pro-flasher/" > "$notes"
         fi
         gh release create "$GITHUB_REF_NAME" \
-          "site/v$v/k10pro.v$v.bin" "site/v$v/k10pro-apps.v$v.zip" site/manifest.json \
+          "site/v$v/k10pro.v$v.bin" "site/v$v/k10pro-apps.v$v.zip" \
+          "build/Android/k10bleplus-android.v$v.apk" site/manifest.json \
           --title "K10 Pro BLE v$v" --notes-file "$notes"
 
     - uses: actions/configure-pages@v5

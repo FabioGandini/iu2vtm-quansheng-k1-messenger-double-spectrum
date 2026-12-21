@@ -129,7 +129,6 @@
     MENU_ITEM("SetTmr",      MENU_SET_TMR       )
 #ifdef ENABLE_K10
     MENU_ITEM("GNSS",        MENU_K10_GPS       )
-    MENU_ITEM("APRSPs",      MENU_K10_APOS      ) // APRS TX position: GNSS / FIX / BT
     MENU_ITEM("BLE",         MENU_K10_BLE       )
     MENU_ITEM("Clock",       MENU_K10_CLOCK     )
     MENU_ITEM("TimeZn",      MENU_K10_TZ        )

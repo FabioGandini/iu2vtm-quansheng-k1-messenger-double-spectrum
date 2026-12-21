@@ -835,6 +835,10 @@ bool UART_IsCommandAvailable(uint32_t Port)
 #if defined(ENABLE_UART)
     else if (Port == UART_PORT_UART)
     {
+#ifdef ENABLE_K10
+        if (K10_GPS_Active())
+            return false;
+#endif
         DmaLength = (uint16_t)((sizeof(UART_DMA_Buffer) - LL_DMA_GetDataLength(DMA1, DMA_CHANNEL)) % sizeof(UART_DMA_Buffer));
         ReadBuf = UART_DMA_Buffer;
         ReadBufSize = sizeof(UART_DMA_Buffer);
