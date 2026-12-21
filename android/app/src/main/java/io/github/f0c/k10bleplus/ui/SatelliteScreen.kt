@@ -228,10 +228,9 @@ fun SatelliteScreen(vm: RadioViewModel) {
                                     if (amsatState != null) {
                                         val dotColor = when (amsatState) {
                                             AmsatStatus.State.ACTIVE -> K10Green
-                                            AmsatStatus.State.TELEMETRY -> K10Blue
-                                            AmsatStatus.State.CREW -> K10Purple
-                                            AmsatStatus.State.CONFLICT -> K10Orange
-                                            AmsatStatus.State.INACTIVE -> K10Red
+                                            AmsatStatus.State.BEACON -> K10Blue
+                                            AmsatStatus.State.CONFLICTING -> K10Orange
+                                            AmsatStatus.State.NOT_HEARD -> K10Red
                                         }
                                         Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
                                     }

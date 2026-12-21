@@ -57,10 +57,10 @@ class K10CoreUnitTest {
         }
         assertEquals(1, decoded.size)
         assertEquals(K10Protocol.CMD_LIVE_TUNE, decoded[0].cmd)
-        assertEquals(14_580_000L, decoded[0].body.readU32LE(0))
-        assertEquals(14_599_000L, decoded[0].body.readU32LE(4))
+        assertEquals(145_800_000L, decoded[0].body.readU32LE(0))
+        assertEquals(145_990_000L, decoded[0].body.readU32LE(4))
         assertEquals(670, decoded[0].body.readU16LE(8))
-        assertEquals(0, decoded[0].body[15].toInt() and 0xFF)
+        assertEquals(0x10, decoded[0].body[12].toInt() and 0xFF)
     }
 
     @Test
@@ -231,19 +231,19 @@ class K10CoreUnitTest {
     fun testAmsatHtmlParser() {
         val sampleHtml = """
             <table>
-              <tr><td>ISS-FM</td><td>2026-05-01 12:00 UTC</td><td bgcolor="blue">Heard</td></tr>
-              <tr><td>SO-50</td><td>2026-05-01 11:30 UTC</td><td bgcolor="yellow">Telemetry</td></tr>
-              <tr><td>AO-91</td><td>2026-05-01 10:00 UTC</td><td bgcolor="red">Not heard</td></tr>
+              <tr><td align="right"><a href="#">ISS_[FM]</a></td><td bgcolor="#648fff">Heard</td></tr>
+              <tr><td align="right"><a href="#">SO-50_[FM]</a></td><td bgcolor="#ffb000">Beacon</td></tr>
+              <tr><td align="right"><a href="#">AO-91_[FM]</a></td><td bgcolor="#dc267f">Not heard</td></tr>
             </table>
         """.trimIndent()
-        val rows = AmsatStatus.parse(sampleHtml)
+        val rows = AmsatStatus.resolve(AmsatStatus.parse(sampleHtml))
         assertEquals(3, rows.size)
         assertEquals(25544, rows[0].norad)
         assertEquals(AmsatStatus.State.ACTIVE, rows[0].state)
         assertEquals(27607, rows[1].norad)
-        assertEquals(AmsatStatus.State.TELEMETRY, rows[1].state)
+        assertEquals(AmsatStatus.State.BEACON, rows[1].state)
         assertEquals(43017, rows[2].norad)
-        assertEquals(AmsatStatus.State.INACTIVE, rows[2].state)
+        assertEquals(AmsatStatus.State.NOT_HEARD, rows[2].state)
     }
 
     @Test
@@ -260,7 +260,6 @@ class K10CoreUnitTest {
         assertTrue(abs(dl - iss.downlinkMHz) < 0.01)
 
         val pass = SatellitePass(
-            id = "test-pass",
             satellite = iss,
             aosMs = t0,
             tcaMs = t0 + 300_000L,
