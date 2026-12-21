@@ -1164,7 +1164,7 @@ static int32_t log_read(uint32_t back, app_aprs_frame_t *out)
     return (int32_t)n;
 }
 
-/* The aprs_ctl service (API levels 5 and 6, APP_APRS_* in app_api.h). */
+/* The aprs_ctl service (API level 5, APP_APRS_* in app_api.h). */
 int32_t APRS_Ctl(uint8_t op, uint32_t arg, void *out)
 {
     switch (op) {
