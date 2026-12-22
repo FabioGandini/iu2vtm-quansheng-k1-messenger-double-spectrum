@@ -33,9 +33,9 @@ Anyway, have fun.
 > _FR - CE FIRMWARE N'A PAS DE VÉRITABLE CERVEAU. VEUILLEZ UTILISER LE VÔTRE. Utilisez ce firmware à vos risques et périls. Il n'y a absolument aucune garantie qu'il fonctionnera d'une manière ou d'une autre sur votre (vos) radio(s), il peut même bousiller votre (vos) radio(s), dans ce cas, vous devrez acheter une autre radio. Quoi qu'il en soit, amusez-vous bien._
 
 > [!NOTE]
-> EN - About CHIRP, as with many other firmwares, you need to use a dedicated driver. The matching CHIRP driver is now bundled with each release of this repository, so you can download the firmware and its driver together from the [Releases page](https://github.com/armel/uv-k1-k5v3-firmware-custom/releases).
+> EN - About CHIRP, as with many other firmwares, you need to use a dedicated driver. The matching CHIRP driver is now bundled with each release of this repository, so you can download the firmware and its driver together from the [Releases page](https://github.com/armel/uv-k10pro-firmware-custom/releases).
 >
-> _FR - A propos de CHIRP, comme pour beaucoup d'autres firmwares, vous devez utiliser un pilote dédié. Le driver CHIRP correspondant est désormais fourni avec chaque release de ce dépôt, ce qui permet de récupérer ensemble le firmware et son pilote depuis la page des [Releases](https://github.com/armel/uv-k1-k5v3-firmware-custom/releases)._
+> _FR - A propos de CHIRP, comme pour beaucoup d'autres firmwares, vous devez utiliser un pilote dédié. Le driver CHIRP correspondant est désormais fourni avec chaque release de ce dépôt, ce qui permet de récupérer ensemble le firmware et son pilote depuis la page des [Releases](https://github.com/armel/uv-k10pro-firmware-custom/releases)._
 
 > [!CAUTION]
 > EN - I recommend backing up your calibration data with [UV Studio](https://armel.github.io/uvstudio/#dump-calib) immediately after flashing this firmware. It is a good habit to adopt.
@@ -61,7 +61,7 @@ Special thanks to Jean-Cyrille F6IWW (3 times), Fabrice 14RC123, Olivier 14RC206
 
 ### Fusion edition
 
-Fusion is the generic reference edition for the UV-K1 and UV-K5 V3. It is intended
+Fusion is the generic reference edition for the UV-K10 Pro. It is intended
 for everyday use and is the base inherited by the specialized editions. It includes:
 
 - Fagci's spectrum analyzer,
@@ -164,7 +164,7 @@ main screen instead, hold `EXIT` while switching the radio on. A newly flashed
 firmware always starts on the main screen, so that UV Studio can write its
 assets.
 
-Fusion stores applications from the current collection of 52 in a 1.5 MiB pool
+Fusion stores applications from the current collection of 53 in a 1.5 MiB pool
 of external Flash, in pages of 4 KiB: each app takes a header page (with its
 first assets) and as many pages as its code, its further assets and its record
 log need, up to 192 apps, with no fixed slot size and nothing to defragment.
@@ -175,19 +175,23 @@ in its pages and loads it part by part.
 
 The current app collection includes:
 
-- radio tools: Broadcast FM, Fox Hunt, Beacon, Beam, Signal Finder, Spectrum,
-  Spectrum3D and ToneCall,
+- radio tools: Broadcast FM, Broadcast Radio (FM and AM in one paged app), HF (an
+  AM, SSB and CW receiver on the Si4732), PMR446, Fox Hunt, Beacon, Beam, Signal
+  Finder, Spectrum, Spectrum3D and ToneCall,
 - digital and signal apps: ACARS RX, AIS RX, ATIS RX, DSC RX, APRS (RX, TX,
-  messages, station editor and DIGI in one paged app), KISS TNC, CW Decode,
-  CW Keyer, CW Mem, CW Mem Edit, CW Trainer, CW USB, SSTV,
-  POCSAG RX, Sonde (M10, M20, MRZ and RS41 in one paged app), Sonde M10,
-  Sonde M20, Sonde MRZ, Sonde RS41, GeoNav, EPIRB 406 and Scan 406,
+  messages, station editor and DIGI in one paged app), CW Decode, CW Keyer,
+  CW Mem, CW Mem Edit, SSTV, POCSAG RX, Sonde (M10, M20, MRZ and RS41 in one
+  paged app), Sonde M10, Sonde M20, Sonde MRZ, Sonde RS41, GeoNav, EPIRB 406 and
+  Scan 406,
 - tools and diagnostics: AirCopy, ChannelBook, AF Scope, AF Spectro, GPS Map, GPS Info
   (the satellites of the UV-K10 Pro GNSS), QR Map, Resistor, RF Log (the RX/TX
-  log, below), System Info and Flash Map,
+  log, below), System Info, Flash Map and Debug,
 - games and demos: Bad Apple (the whole film, 128 x 64 at 15 fps, in one
   paged app), Breakout, Cube3D, Hell Maze, Minesweeper, Plasma, Rapid Roll,
   Snake, Sokoban, Space Impact and Tetris.
+
+CW Trainer, CW USB and KISS TNC are in the sources too, but they are left out of
+this collection for now: they do not work fully on the UV-K10 Pro yet.
 
 The APRS app gathers the former APRS RX, APRS TX, APRS Edit and APRS DIGI apps
 in one paged app (`App/apps/aprs/README.md`). Its RX screen receives AX.25 UI
@@ -198,12 +202,9 @@ for its acknowledgement, and EDIT edits the callsign, SSID, digipeater path,
 position, symbol and 89-character comment.
 GeoNav reuses that APRS position as the home QTH and shows the bearing and
 distance to a position handed off by the RS41, M10 or M20 radiosonde app.
-DIGI, opened with `V/M` (a long `SIDE2` press on the UV-K1) inside the APRS app, is a
+DIGI, opened with `V/M` (or a long `SIDE2` press) inside the APRS app, is a
 deliberately limited `WIDE1-1` fill-in digipeater with path-independent
 duplicate suppression and channel-busy protection.
-KISS TNC makes the radio the TNC of APRSdroid (or any KISS client) over the
-USB-C cable: the phone runs the APRS application, the radio demodulates and
-transmits.
 
 Fusion decodes APRS in the firmware itself, on the current VFO, and keeps every
 frame in an APRS log in the external flash (8 KiB, 40 to 80 frames of the usual
@@ -243,7 +244,7 @@ between two tones (DTMF, FSK, Bell 202...). Both work in FM, AM and USB.
 > and required capabilities match the installed firmware.
 
 To write your own app and share it through UV Studio's Community tab, see
-[Writing an overlay app](https://github.com/armel/uv-k1-k5v3-firmware-custom/wiki/Writing-an-overlay-app) in the Wiki.
+[Writing an overlay app](https://github.com/armel/uv-k10pro-firmware-custom/wiki/Writing-an-overlay-app) in the Wiki.
 
 > [!CAUTION]
 > Transmitting apps must only be used on frequencies, power levels and modes
@@ -257,8 +258,8 @@ To write your own app and share it through UV Studio's Community tab, see
   - `Low 3`: approximately 250 mW,
   - `Low 4`: approximately 500 mW,
   - `Low 5`: approximately 1 W,
-  - `Mid`: approximately 2 W,
-  - `High`: approximately 5 W,
+  - `Mid`: approximately 5 W,
+  - `High`: approximately 9 W,
   - `User`: configurable through `SetPwr`.
 - S-meter calibrated according to the [IARU Region 1 recommendation for VHF/UHF](https://hamwaves.com/decibel/en/):
   - fixed S0 to S9+ values replace the former EEPROM S-meter thresholds,
@@ -268,7 +269,7 @@ To write your own app and share it through UV Studio's Community tab, see
 - Adjustable RX audio volume.
 - Advanced RX audio profiles for FM and AM reception.
 - Regional frequency-lock profiles for amateur bands, PMR446, FRS, GMRS and MURS.
-- Support for 1600, 2200 and 3500 mAh battery profiles.
+- Battery profile for the 2600 mAh pack of the UV-K10 Pro (BP1826SA).
 
 ### Spectrum analyzer
 
@@ -563,7 +564,7 @@ words.
 
  ## Manual
 
-Up to date manual is available in the [Wiki section](https://github.com/armel/uv-k1-k5v3-firmware-custom/wiki)
+Up to date manual is available in the [Wiki section](https://github.com/armel/uv-k10pro-firmware-custom/wiki)
 
 ## Radio performance
 
@@ -583,7 +584,7 @@ But, they are nice toys for the price, fun to play with.
 
 ## Compiling and Building from Docker
 
-This project provides a Docker-based build system for the UV-K1 and UV-K5 V3.
+This project provides a Docker-based build system for the UV-K10 Pro.
 Everything is handled through the `compile-firmware.sh` helper script. Fusion is
 the default generic preset, while specialized builds are generated in their own
 `build/<Preset>` directories.
@@ -652,15 +653,15 @@ remains an explicit Git operation.
 
 ## Flashing the Firmware with UV Studio
 
-You can flash the UV-K5 V3 and UV-K1 directly from your web browser using the Web Serial-based [UV Studio](https://armel.github.io/uvstudio/).
+You can flash the UV-K10 Pro directly from your web browser using the Web Serial-based [UV Studio](https://armel.github.io/uvstudio/).
 
 UV Studio combines firmware flashing, calibration maintenance, boot-logo management, K5Viewer and RF Log in a single interface. It requires no application installation, server or account. Use a desktop browser with Web Serial support, such as Chrome, Brave, Edge, Opera or Firefox 151+.
 
 ## Steps to flash the firmware
 
 - Open the [Flash Firmware](https://armel.github.io/uvstudio/#flash) view in UV Studio.
-- Connect your radio to your computer using a compatible USB programming cable (USB-C or Baofeng/Kenwood like double jack USB cable).
-- Make sure your radio is in **DFU mode (flash mode)**.
+- Switch the radio off, then switch it on while holding `PTT` to enter **DFU mode (flash mode)**.
+- Connect your radio to your computer with a USB-C cable.
 - Select an official F4HWN Fusion release from the catalog or load a local `.bin` firmware file.
 - Click on `Flash Firmware`, then select the serial port associated with your radio.
 - The progress bar will guide you through the flashing steps.
@@ -692,7 +693,8 @@ Click `Restore Calibration Data` and wait until the process fully completes.
 
 ## Other sources of information
 
-- [k1-teardown](https://github.com/armel/k1-teardown) 
+- [k10pro-teardown](https://github.com/armel/k10pro-teardown)
+- [k1-teardown](https://github.com/armel/k1-teardown)
 
 ## Credits
 
