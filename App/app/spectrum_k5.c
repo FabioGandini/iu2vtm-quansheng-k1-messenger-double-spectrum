@@ -45,6 +45,7 @@
 #include "driver/bk4819.h"
 #include "driver/gpio.h"
 #include "driver/keyboard.h"
+#include "driver/py25q16.h"
 #include "driver/st7565.h"
 #include "driver/system.h"
 #include "driver/systick.h"
@@ -94,7 +95,10 @@ typedef enum ScanStep {
   S_STEP_8_33kHz,
   S_STEP_10_0kHz,
   S_STEP_12_5kHz,
+  S_STEP_15_0kHz,
+  S_STEP_20_0kHz,
   S_STEP_25_0kHz,
+  S_STEP_50_0kHz,
   S_STEP_100_0kHz,
 } ScanStep;
 
@@ -148,7 +152,7 @@ static const uint8_t DrawingEndY = 40;
 static const uint16_t scanStepValues[] = {
     1,   10,  50,  100,
 
-    250, 500, 625, 833, 1000, 1250, 2500, 10000,
+    250, 500, 625, 833, 1000, 1250, 1500, 2000, 2500, 5000, 10000,
 };
 
 static const uint16_t scanStepBWRegValues[] = {
@@ -174,7 +178,13 @@ static const uint16_t scanStepBWRegValues[] = {
     0b0110110001001000, // 6.25
     // 1250
     0b0111111100001000, // 6.25
+    // 1500
+    0b0111111100001000, // 12.5
+    // 2000
+    0b0111111100001000, // 12.5
     // 2500
+    0b0011011000101000, // 25
+    // 5000
     0b0011011000101000, // 25
     // 10000
     0b0011011000101000, // 25
@@ -597,7 +607,36 @@ static void ExitAndCopyToVfo(void) {
   isInitialized = false;
 }
 
+// persisted like the resident spectrum: 8 bytes at 0x00A148
+// (byte 4 = 0xA5 marks the K5 layout as valid)
+static bool LoadSettings(void) {
+  uint8_t d[8];
+  PY25Q16_ReadBuffer(0x00A148, d, 8);
+  if (d[4] != 0xA5)
+    return false;
+  uint8_t st = d[0] >> 4;
+  if (st > S_STEP_100_0kHz)
+    return false;
+  settings.scanStepIndex = st;
+  settings.stepsCount = (d[0] >> 2) & 3;
+  settings.listenBw = d[0] & 3;
+  settings.dbMax = (int)d[2] * 5 - 130;
+  settings.rssiTriggerLevel = d[3] == 0xFF ? RSSI_MAX_VALUE : d[3];
+  return true;
+}
+
+static void SaveSettings(void) {
+  uint8_t d[8] = {0};
+  d[0] = (settings.scanStepIndex << 4) | (settings.stepsCount << 2) |
+         (settings.listenBw & 3);
+  d[2] = (settings.dbMax + 130) / 5;
+  d[3] = settings.rssiTriggerLevel > 254 ? 0xFF : settings.rssiTriggerLevel;
+  d[4] = 0xA5;
+  PY25Q16_WriteBuffer(0x00A148, d, 8, false);
+}
+
 static void DeInitSpectrum(void) {
+  SaveSettings();
   SetF(initialFreq);
   RestoreRegisters();
   gVfoConfigureMode = VFO_CONFIGURE;
@@ -1812,9 +1851,11 @@ void APP_RunSpectrumK5(void) {
   ToggleRX(true), ToggleRX(false); // hack to prevent noise when squelch off
 
   RADIO_SetModulation(settings.modulationType = gTxVfo->Modulation);
-  BK4819_SetFilterBandwidth(settings.listenBw = gTxVfo->CHANNEL_BANDWIDTH,
-                            false);
-  settings.scanStepIndex = GetScanStepFromStepFrequency(gTxVfo->StepFrequency);
+  if (!LoadSettings()) {
+    settings.listenBw = gTxVfo->CHANNEL_BANDWIDTH;
+    settings.scanStepIndex = GetScanStepFromStepFrequency(gTxVfo->StepFrequency);
+  }
+  BK4819_SetFilterBandwidth(settings.listenBw, false);
 
   AutoAdjustFreqChangeStep();
 
