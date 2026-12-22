@@ -23,11 +23,9 @@ UV Studio's Applications view on compatible firmware. Reimport restores names
 and contents. Closing the editor does not save automatically; installing fresh
 defaults overwrites personalization. The HTML does not read data from the radio.
 
-The single current installable reference is
-[`archive/apps/v6.3.0/CWQSOAuto.app`](../../../archive/apps/v6.3.0/CWQSOAuto.app).
-The archive directory follows the existing V7 repository convention; it does
-not change the target branch. The embedded APP is byte-identical. Old approved
-imports retain their executable; old formats without names expose contents only.
+The single current reference is the APP embedded in [editor.html](editor.html),
+whose SHA-256 is recorded in [release.json](release.json). Old approved imports
+retain their executable; old formats without names expose contents only.
 
 ## MyCall
 

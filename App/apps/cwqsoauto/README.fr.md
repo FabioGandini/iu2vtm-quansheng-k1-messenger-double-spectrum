@@ -20,11 +20,10 @@ Le conserver pour sauvegarde : sa réimportation restaure noms et contenus.
 Fermer l’éditeur ne sauvegarde pas automatiquement. Réinstaller les valeurs par
 défaut remplace les personnalisations. L’éditeur ne lit pas le poste.
 
-La seule référence actuelle à installer est
-[`archive/apps/v6.3.0/CWQSOAuto.app`](../../../archive/apps/v6.3.0/CWQSOAuto.app),
-identique au binaire embarqué. Ce répertoire suit la convention actuelle du dépôt
-V7. Les anciens profils approuvés gardent leur code lors d’un import, sans
-migration automatique ; ceux sans noms restent éditables pour leurs contenus.
+La seule référence actuelle est l’application embarquée dans
+[editor.html](editor.html), dont le SHA-256 figure dans [release.json](release.json).
+Les anciens profils approuvés gardent leur code lors d’un import, sans migration
+automatique ; ceux sans noms restent éditables pour leurs contenus.
 
 ## MyCall
 

@@ -3,13 +3,12 @@ from support import app,p
 from pathlib import Path
 import json,hashlib,base64,re,struct,zlib,subprocess,sys
 repo=app.parents[2];spec=json.loads((app/'release.json').read_text())
-ref=(repo/'archive/apps/v6.3.0/CWQSOAuto.app').read_bytes()
+# The approved reference is the APP embedded in the editor, locked by release.json.
+html=(app/'editor.html').read_text(encoding='utf-8')
+ref=base64.b64decode(re.search(r'id="bank16-reference"[^>]*>(.*?)</script>',html,re.S).group(1))
 assert hashlib.sha256(ref).hexdigest()==spec['app_sha256']
 assert hashlib.sha256((app/'cwqsoauto_app.c').read_bytes()).hexdigest()==spec['source_sha256']
 assert (app/'CWQSOAuto.app').read_bytes()==ref
-html=(app/'editor.html').read_text(encoding='utf-8')
-embedded=base64.b64decode(re.search(r'id="bank16-reference"[^>]*>(.*?)</script>',html,re.S).group(1))
-assert embedded==ref
 fmt='<4sHBBIIHH16s16sIIHH';header=struct.unpack(fmt,ref[:64]);size=header[4];start=64+size
 assert header[:5]==(b'FAP1',1,1,3,spec['overlay']) and size<=4096 and header[12]==spec['assets']<=3840
 assert len(ref)==64+spec['overlay']+spec['assets'] and zlib.crc32(ref[64:start])==header[5] and zlib.crc32(ref[start:])&65535==header[13]
