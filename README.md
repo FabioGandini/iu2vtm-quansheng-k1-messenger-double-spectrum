@@ -2,9 +2,11 @@
 
 ![Alt](https://repobeats.axiom.co/api/embed/ecdd86aa536b716f088339a0c5ee734558f78c28.svg "Repobeats analytics image")
 
-# F4HWN firmware port for the UV-K1 and UV-K5 V3 using the PY32F071 MCU
+# F4HWN firmware port for the UV-K10 Pro using the PY32F071 MCU
 
-This repository is a fork of the [F4HWN custom firmware](https://github.com/armel/uv-k5-firmware-custom), who was a fork of [Egzumer custom firmware](https://github.com/egzumer/uv-k5-firmware-custom). It extends the work done for the UV-K5 V1, based on the DP32G030 MCU, and adapts it to the newer UV-K1 and UV-K5 V3 built around the PY32F071 MCU. It is the result of the joint work of [@muzkr](https://github.com/muzkr) and [@armel](https://github.com/armel).
+This repository is based on the [F4HWN firmware for the UV-K1 and UV-K5 V3](https://github.com/armel/uv-k1-k5v3-firmware-custom), which served as its starting point, and adapts it to the UV-K10 Pro. This port is the result of the joint work of [@jdenoy](https://github.com/jdenoy) (Johan F4WAT) and [@armel](https://github.com/armel) (Armel F4HWN).
+
+The UV-K1 and UV-K5 V3 firmware is itself the result of the joint work of [@muzkr](https://github.com/muzkr) and [@armel](https://github.com/armel). It extends the [F4HWN custom firmware](https://github.com/armel/uv-k5-firmware-custom) for the UV-K5 V1, based on the DP32G030 MCU, which was a fork of [Egzumer custom firmware](https://github.com/egzumer/uv-k5-firmware-custom).
 
 A big thanks to DualTachyon, who paved the way by releasing the very first open-source [firmware](https://github.com/DualTachyon/uv-k5-firmware) for the UV-K5 V1. None of this would have been possible without that initial work !
 
@@ -696,8 +698,9 @@ Click `Restore Calibration Data` and wait until the process fully completes.
 
 Many thanks to various people:
 
-* [Muzkr](https://github.com/muzkr)
+* [Johan F4WAT](https://github.com/jdenoy)
 * [Mrkusypl](https://github.com/mrkusypl)
+* [Muzkr](https://github.com/muzkr)
 * [Andrej](https://github.com/Tunas1337)
 * [Egzumer](https://github.com/egzumer)
 * [OneOfEleven](https://github.com/OneOfEleven)
@@ -709,7 +712,6 @@ Many thanks to various people:
 * [@Matoz](https://github.com/spm81)
 * @Davide
 * @Ismo OH2FTG
-* [OneOfEleven](https://github.com/OneOfEleven)
 * @d1ced95
 * and others I forget
 
