@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -43,11 +44,13 @@
 #endif
 
 #include "app/app.h"
+#include "app/aprs.h"
 #include "app/dtmf.h"
 
 #include "driver/backlight.h"
 #include "driver/bk4819.h"
 #include "driver/gpio.h"
+#include "driver/st7565.h"
 #include "driver/system.h"
 #include "driver/systick.h"
 #include "driver/py25q16.h"
@@ -66,7 +69,8 @@
     #include "driver/uart.h"
 #endif
 #ifdef ENABLE_USB
-#include "driver/vcp.h"
+    #include "app/uart.h"
+    #include "driver/vcp.h"
 #endif
 #include "helper/battery.h"
 #include "helper/boot.h"
@@ -74,6 +78,9 @@
 #include "ui/lock.h"
 #include "ui/welcome.h"
 #include "ui/menu.h"
+#ifdef ENABLE_FEAT_K10_GPS
+    #include "app/gps.h"
+#endif
 
 #include "external/printf/printf.h"
 
@@ -86,6 +93,39 @@ void _putchar(__attribute__((unused)) char c)
 
 }
 
+/* K10: does the SPI flash hold an F4HWN config? F4HWN keeps its version
+ * string at 0xA160: "v<digit>...", at least one '.', zero padded to 16 bytes
+ * (written with strncpy). The stock firmware keeps 999 x 64-byte channels from
+ * 0x000000, so 0xA160 is either erased (0xFF) or the middle of channel 645
+ * (name tail, then non-zero channel data): neither matches. Only the version
+ * format is checked, not its value, so a config written by another F4HWN
+ * version (firmware update, CHIRP upload) is recognised. */
+static bool K10_HasF4hwnConfig(void)
+{
+    char v[16];
+    bool dot = false;
+    uint8_t i = 2;
+
+    PY25Q16_ReadBuffer(0x00A160, v, sizeof(v));
+
+    if (v[0] != 'v' || v[1] < '0' || v[1] > '9')
+        return false;
+
+    for (; i < sizeof(v) && v[i] != '\0'; i++)
+    {
+        if (v[i] < 0x20 || v[i] > 0x7E)
+            return false;
+        if (v[i] == '.')
+            dot = true;
+    }
+
+    for (; i < sizeof(v); i++)
+        if (v[i] != '\0')
+            return false;
+
+    return dot;
+}
+
 void Main(void)
 {
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_INFO
@@ -94,7 +134,21 @@ void Main(void)
     SYSTICK_Init();
     BOARD_Init();
 
+    // K10 bring-up: clear any leftover bootloader content before the app draws.
+    // OPEN ISSUE: on the K10 LCD only one 8 px page renders (bottom of the
+    // panel) although 8 pages are written: the 0xB0|page page-select does not
+    // advance the physical page as the ST7565 driver assumes. Page/row
+    // addressing must be adapted to the K10 controller (extract the stock blit).
+    ST7565_FillScreen(0x00);
+    ST7565_BlitFullScreen();
+
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
+#if defined(BOARD_UV_K10_PRO)
+    /* Finish a power-interrupted K10 calibration restore before any code reads
+     * RFPARA. A valid journal marker always points to a fully CRC-checked copy. */
+    (void)MB_K10CalibrationRecover();
+#endif
+
     /* Resolve the active settings bank BEFORE any EEPROM/settings access
      * below. This also adopts a normally-flashed firmware as slot 0 (discreet
      * self-backup) when the running image isn't the slot the marker points to.
@@ -109,14 +163,28 @@ void Main(void)
     FW_ASSETS_Init(MB_GetRunningSlot());
 #endif
 
-    boot_counter_10ms = 250;   // 2.5 sec
-
 #ifdef ENABLE_UART
     UART_Init();
     UART_Send(UART_Version, strlen(UART_Version));
 #endif
 #ifdef ENABLE_USB
     VCP_Init();
+#endif
+
+#if defined(ENABLE_USB) && defined(ENABLE_FEAT_F4HWN_FW_ASSETS)
+    /* A freshly flashed firmware has no matching assets yet.  UV Studio sends
+     * them over VCP immediately after the DFU reboot, but the normal command
+     * service only starts once all radio initialisation has completed.  Give
+     * the installer an early service window so a reset or a slow peripheral
+     * cannot make the host time out before the main loop is reached. */
+    if (!FW_ASSETS_IsValid())
+    {
+        for (uint32_t waitMs = 0; waitMs < 30000u && !FW_ASSETS_IsValid(); waitMs++)
+        {
+            UART_ServiceCommands();
+            SYSTEM_DelayMs(1);
+        }
+    }
 #endif
 
     // Not implementing authentic device checks
@@ -128,10 +196,40 @@ void Main(void)
 
     BOARD_ADC_GetBatteryInfo(&gBatteryCurrentVoltage, &gBatteryCurrent);
 
+    /* K10: checked BEFORE SETTINGS_InitEEPROM, which writes the version string
+     * at 0xA160 whenever it differs from this firmware's. */
+    const bool k10StockFlash = !K10_HasF4hwnConfig();
+
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT_HOT_CFG
     SETTINGS_InitEEPROM(false);
 #else
     SETTINGS_InitEEPROM();
+#endif
+
+    /* K10 coming from the stock firmware (or erased config): F4HWN would read
+     * the stock codeplug as garbage, so write clean F4HWN defaults once. The
+     * factory reset erases the 0xA000 sector, version string included, so write
+     * it back (otherwise the next boot would reset again), then reboot to load
+     * the defaults like the menu reset does. An F4HWN config of any version is
+     * kept, as on the UV-K1: SETTINGS_InitEEPROM above handles the version
+     * change. */
+    if (k10StockFlash)
+    {
+        SETTINGS_FactoryReset(true);
+
+        char newVersion[16] = {0};
+        strncpy(newVersion, VERSION_STRING_2, sizeof(newVersion));
+        PY25Q16_WriteBuffer(0x00A160, newVersion, sizeof(newVersion), false);
+
+        NVIC_SystemReset();
+    }
+
+#ifdef ENABLE_FEAT_K10_GPS
+    GPS_Init();   // non-blocking presence probe also distinguishes K10 Basic
+#endif
+
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    APRS_Init();  // AprsRx setting and APRS log, before an app resumes; the main loop starts RX when AprsRx is on
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
@@ -241,6 +339,13 @@ void Main(void)
         gDebounceCounter = 0;
     }
 
+#ifdef K10_KNOB_POWER_SWITCH
+    // K10: the knob is on here (K10_KnobInit sleeps otherwise), but after a
+    // quick OFF/ON the switched rail can still be ramping up. Checked before
+    // the battery level: that reading is not a flat battery.
+    if (gBatteryVoltageAverage < K10_MAIN_POWER_OFF_VOLTAGE)
+        K10_RestartWhenRailUp();
+#endif
     if (!gChargingWithTypeC && gBatteryDisplayLevel == 0)
     {
         FUNCTION_Select(FUNCTION_POWER_SAVE);
@@ -254,6 +359,10 @@ void Main(void)
     }
     else
     {
+        /* Start the welcome timeout when the welcome screen is actually
+         * drawn.  K10 initialisation is long enough to consume a counter
+         * started near the beginning of Main(), leaving no time for the logo. */
+        boot_counter_10ms = 250;   // 2.5 sec
         UI_DisplayWelcome();
 
         BACKLIGHT_TurnOn();
@@ -381,6 +490,8 @@ void Main(void)
 
     while (true) {
         APP_Update();
+
+        APRS_BgPoll();   /* background Bell 202 APRS decode (no-op unless armed) */
 
         if (gNextTimeslice) {
 

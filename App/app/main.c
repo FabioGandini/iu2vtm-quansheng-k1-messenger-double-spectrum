@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,10 +28,6 @@
 #include "app/main.h"
 #include "app/menu.h"
 #include "app/scanner.h"
-
-#ifdef ENABLE_SPECTRUM
-#include "app/spectrum.h"
-#endif
 
 #if defined(ENABLE_FEAT_F4HWN_GAME) && !defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
 #include "app/breakout.h"   // resident game only; the overlay path uses app_menu.h
@@ -117,7 +114,19 @@ static void toggle_chan_scanlist(void)
     gFlagResetVfos    = true;
 }
 
-static void processFKeyFunction(const KEY_Code_t Key, const bool beep)
+static void processK1KeyFunction(const KEY_Code_t Key, const bool beep);
+static void processFKeyFunction(const KEY_Code_t Key, const bool beep);
+
+// UV-K10 Pro BAND key: exactly what F + 1 does on the UV-K1 (next band in VFO
+// mode, copy channel to VFO in MR mode).
+void MAIN_K10_NextBand(void)
+{
+    if (gScreenToDisplay != DISPLAY_MAIN)
+        return;
+    processK1KeyFunction(KEY_1, true);
+}
+
+static void processK1KeyFunction(const KEY_Code_t Key, const bool beep)
 {
     uint8_t Vfo = gEeprom.TX_VFO;
 
@@ -257,9 +266,8 @@ static void processFKeyFunction(const KEY_Code_t Key, const bool beep)
                 }
                 gRequestSaveVFO   = true;
                 gVfoConfigureMode = VFO_CONFIGURE_RELOAD;
-#elif defined(ENABLE_SPECTRUM)
-                APP_RunSpectrum();
-                gRequestDisplayScreen = DISPLAY_MAIN;
+#elif defined(ENABLE_SPECTRUM) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+                ACTION_Spectrum();
 #endif
             }
             else {
@@ -381,6 +389,177 @@ static void processFKeyFunction(const KEY_Code_t Key, const bool beep)
                 gBeepToPlay = BEEP_1KHZ_60MS_OPTIONAL;
             break;
     }
+}
+
+static bool startCssScan(void)
+{
+#ifdef ENABLE_NOAA
+    if (IS_NOAA_CHANNEL(gTxVfo->CHANNEL_SAVE)) {
+        gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+        return false;
+    }
+#endif
+    if (gScanStateDir != SCAN_OFF) {
+        // Stop the channel/frequency scan before saving the RX mode for the
+        // CTCSS/DCS scan.
+        gScanKeepResult = false;
+        CHFRSCANNER_Stop();
+    }
+
+    gBackup_CROSS_BAND_RX_TX = gEeprom.CROSS_BAND_RX_TX;
+    gEeprom.CROSS_BAND_RX_TX = CROSS_BAND_OFF;
+
+    SCANNER_Start(true);
+    gRequestDisplayScreen = DISPLAY_SCANNER;
+    gUpdateStatus = true;
+    return true;
+}
+
+static void processK10KeyFunction(const KEY_Code_t Key, const bool beep)
+{
+    if (beep)
+        gBeepToPlay = BEEP_1KHZ_60MS_OPTIONAL;
+
+#ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
+    if (gEeprom.MENU_LOCK == true && Key != KEY_2) {
+        HideFKeyIcon();
+        return;
+    }
+#endif
+
+    if (gScreenToDisplay == DISPLAY_MENU) {
+        gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+        return;
+    }
+
+    switch (Key) {
+        case KEY_0: // RADIO
+#ifdef ENABLE_FMRADIO
+            ACTION_FM();
+#else
+            gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+#endif
+            break;
+
+        case KEY_1: // SQL
+            if (gSquelchLevelOriginal == 10)
+                gSquelchLevelOriginal = gEeprom.SQUELCH_LEVEL;
+            gEeprom.SQUELCH_LEVEL =
+                gEeprom.SQUELCH_LEVEL < 9 ? gEeprom.SQUELCH_LEVEL + 1 : 0;
+            gVfoConfigureMode = VFO_CONFIGURE;
+            break;
+
+        case KEY_2: // MSG (no resident Messages screen)
+            gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+            break;
+
+        case KEY_3: // MOD
+            ACTION_SwitchDemodul();
+            break;
+
+        case KEY_4: // FC
+            processK1KeyFunction(KEY_4, false);
+            break;
+
+        case KEY_5: // SER
+            startCssScan();
+            break;
+
+        case KEY_6: // WX
+#ifdef ENABLE_NOAA
+            processK1KeyFunction(KEY_5, false);
+#else
+            gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+#endif
+            break;
+
+        case KEY_7: // H/L
+            ACTION_Power();
+            break;
+
+        case KEY_8: // SPEC
+#if defined(ENABLE_SPECTRUM) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+            ACTION_Spectrum();
+#else
+            gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+#endif
+            break;
+
+        case KEY_9: // CALL
+            processK1KeyFunction(KEY_9, true);
+            break;
+
+        default:
+            break;
+    }
+}
+
+static void processFKeyFunction(const KEY_Code_t Key, const bool beep)
+{
+    if (gK10KeypadMap == K10_KEYPAD_MAP_K10) {
+        // Long presses follow the K10 key legends.
+        if (beep && Key >= KEY_0 && Key <= KEY_9) {
+            processK10KeyFunction(Key, true);
+            return;
+        }
+
+        if (!beep) {
+            if (Key == KEY_2 || Key == KEY_3) {
+#ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
+                if (gEeprom.MENU_LOCK == true) {
+                    HideFKeyIcon();
+                    return;
+                }
+#endif
+                if (Key == KEY_2) {
+#ifdef ENABLE_VOX
+                    ACTION_Vox();
+#else
+                    gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+#endif
+                } else {
+                    gTxVfo->FrequencyReverse = !gTxVfo->FrequencyReverse;
+                    gRequestSaveChannel = 1;
+                }
+                return;
+            }
+
+            // Preserve the K1 long-5 utility: ScanRange in VFO mode, scan-list
+            // membership in memory mode.
+            if (Key == KEY_5) {
+#ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
+                if (gEeprom.MENU_LOCK == true) {
+                    HideFKeyIcon();
+                    return;
+                }
+#endif
+                toggle_chan_scanlist();
+                return;
+            }
+
+            // These F shortcuts deliberately keep the action printed on the
+            // K10 key, just as several K1 keys do on both shortcut layers.
+            if (Key == KEY_6) {
+                processK10KeyFunction(Key, false);
+                return;
+            }
+
+            // The K10 has a dedicated BAND key, so F + 1 can pair the SQL key
+            // with Monitor without losing access to band selection.
+            if (Key == KEY_1) {
+#ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
+                if (gEeprom.MENU_LOCK == true) {
+                    HideFKeyIcon();
+                    return;
+                }
+#endif
+                ACTION_Monitor();
+                return;
+            }
+        }
+    }
+
+    processK1KeyFunction(Key, beep);
 }
 
 void channelMove(uint16_t Channel)
@@ -945,25 +1124,8 @@ static void MAIN_Key_STAR(bool bKeyPressed, bool bKeyHeld)
     else
     {   // with the F-key
         gWasFKeyPressed = false;
-
-#ifdef ENABLE_NOAA
-        if (IS_NOAA_CHANNEL(gTxVfo->CHANNEL_SAVE)) {
-            gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;
+        if (!startCssScan())
             return;
-        }               
-#endif
-        if (gScanStateDir != SCAN_OFF) {
-            // Stop the channel/frequency scan before saving the RX mode for the CTCSS/DCS scan.
-            gScanKeepResult = false;
-            CHFRSCANNER_Stop();
-        }
-
-        // scan the CTCSS/DCS code
-        gBackup_CROSS_BAND_RX_TX  = gEeprom.CROSS_BAND_RX_TX;
-        gEeprom.CROSS_BAND_RX_TX = CROSS_BAND_OFF;
-
-        SCANNER_Start(true);
-        gRequestDisplayScreen = DISPLAY_SCANNER;
     }
     
     //gPttWasReleased = true; Fixed issue #138
@@ -972,9 +1134,7 @@ static void MAIN_Key_STAR(bool bKeyPressed, bool bKeyHeld)
 
 static void MAIN_Key_UP_DOWN(bool bKeyPressed, bool bKeyHeld, int8_t Direction)
 {
-    if (!gEeprom.SET_NAV) {
-        Direction = -Direction;
-    }
+    Direction = -Direction;  // fixed UV-K1 LEFT/RIGHT navigation
 
 #ifdef ENABLE_FEAT_F4HWN // Set Squelch F + UP or Down
     if(gWasFKeyPressed) {

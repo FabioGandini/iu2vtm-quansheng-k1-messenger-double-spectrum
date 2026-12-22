@@ -26,10 +26,18 @@
   *                        opensource.org/licenses/BSD-3-Clause
   *
   ******************************************************************************
+  * UV-K10 Pro: VECT_TAB_OFFSET set to 0x2000 to match the application base in
+  * the linker script (8 KiB factory bootloader). Keep in sync with
+  * ORIGIN(FLASH) in Core/py32f071xb.ld.
+  * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
+  ******************************************************************************
   */
 
 #include "py32f0xx.h"
 
+/* UV-K10 Pro: the real HSE crystal is 16 MHz, forced via add_compile_definitions
+ * (HSE_VALUE=16000000U) in the top CMakeLists, so this 24 MHz fallback is NOT used.
+ * Do not trust the 24 here. See the uv-k10-pro-clock-48-72 study. */
 #if !defined  (HSE_VALUE)
 #define HSE_VALUE    24000000U    /*!< Value of the External oscillator in Hz */
 #endif /* HSE_VALUE */
@@ -52,7 +60,7 @@
      Internal SRAM. */
 /* #define FORBID_VECT_TAB_MIGRATION */
 /* #define VECT_TAB_SRAM */
-#define VECT_TAB_OFFSET  0x2800 /*!< Vector Table base offset field.
+#define VECT_TAB_OFFSET  0x2000 /*!< Vector Table base offset field.
                                    This value must be a multiple of 0x100. */
 /******************************************************************************/
 /*----------------------------------------------------------------------------

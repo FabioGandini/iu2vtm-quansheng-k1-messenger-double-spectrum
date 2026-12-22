@@ -526,9 +526,7 @@ static void Key_UP_DOWN(uint8_t state, int8_t Step)
         return;
     }
 
-    if (!gEeprom.SET_NAV) {
-        Step = -Step;
-    }
+    Step = -Step;  // fixed UV-K1 LEFT/RIGHT navigation
 
     if (gAskToSave) {
         gRequestDisplayScreen = DISPLAY_FM;

@@ -938,6 +938,7 @@ void app_main(const app_api_t *api)
         g.centre = api->rx_freq();
         restart();
     }
+    draw(0);                                /* replace the launcher before partial frames */
 
     while (g.running) {
         if (g.saver) {

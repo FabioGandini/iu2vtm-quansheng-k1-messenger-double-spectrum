@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,9 +23,7 @@
 #include "app/chFrScanner.h"
 #include "app/common.h"
 #include "app/dtmf.h"
-#ifdef ENABLE_FLASHLIGHT
-    #include "app/flashlight.h"
-#endif
+#include "app/main.h"
 #ifdef ENABLE_FMRADIO_EMBEDDED
     #include "app/fm.h"
 #endif
@@ -32,6 +31,12 @@
     #include "apps/app_overlay.h"
 #endif
 #include "app/scanner.h"
+#ifdef ENABLE_SPECTRUM
+    #include "app/spectrum.h"
+#endif
+#ifdef ENABLE_FEAT_K10_GPS
+    #include "app/gps.h"
+#endif
 #include "audio.h"
 #ifdef ENABLE_FMRADIO_EMBEDDED
     #include "driver/bk1080.h"
@@ -48,11 +53,11 @@
 #ifdef ENABLE_FEAT_F4HWN_BEAM
     #include "app/beam.h"
 #endif
-#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
-    #include "app/rxtx_log.h"
-#endif
 #if defined(ENABLE_FEAT_F4HWN_FOXHUNT) || defined(ENABLE_FEAT_F4HWN_BEACON) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
     #include "app/foxhunt.h"
+#endif
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    #include "app/aprs.h"
 #endif
 #ifdef ENABLE_FEAT_F4HWN_ACTION_PICKER
     #include "ui/menu.h"
@@ -64,6 +69,12 @@ static void ACTION_Beam(void);
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
 static void ACTION_ToneCall(void);
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+static void ACTION_RxTxLog(void);
+#endif
+#ifdef ENABLE_FEAT_K10_GPS
+static void ACTION_GpsInfo(void);
+#endif
 #endif
 
 #if defined(ENABLE_FMRADIO_EMBEDDED)
@@ -76,6 +87,16 @@ static void ACTION_1750(void);
 
 inline static void ACTION_ScanRestart() { ACTION_Scan(true); };
 
+#ifdef ENABLE_FEAT_K10_GPS
+// UV-K10 Pro: GNSS on/off from a side key. ACTION_IsAvailable() rejects this
+// action on a K10 Basic once the background presence probe has completed.
+static void ACTION_Gps(void)
+{
+    GPS_SetEnabled(!gGps.enabled);
+    gUpdateDisplay = true;
+}
+#endif
+
 void (*const action_opt_table[ACTION_OPT_LEN])(void) = {
     [ACTION_OPT_NONE] = &FUNCTION_NOP,
     [ACTION_OPT_POWER] = &ACTION_Power,
@@ -86,8 +107,11 @@ void (*const action_opt_table[ACTION_OPT_LEN])(void) = {
     [ACTION_OPT_VFO_MR] = &COMMON_SwitchVFOMode,
     [ACTION_OPT_SWITCH_DEMODUL] = &ACTION_SwitchDemodul,
 
-#ifdef ENABLE_FLASHLIGHT
-    [ACTION_OPT_FLASHLIGHT] = &ACTION_FlashLight,
+#ifdef ENABLE_FEAT_K10_GPS
+    [ACTION_OPT_GPS] = &ACTION_Gps,
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    [ACTION_OPT_GPS_INFO] = &ACTION_GpsInfo,   /* the GPS Info app */
+#endif
 #endif
 
 #ifdef ENABLE_VOX
@@ -124,7 +148,8 @@ void (*const action_opt_table[ACTION_OPT_LEN])(void) = {
 #if defined(ENABLE_FEAT_F4HWN_BEAM) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
     [ACTION_OPT_BEAM] = &ACTION_Beam,
 #endif
-#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+/* The action opens the RF Log app: none without overlay apps. */
+#if defined(ENABLE_FEAT_F4HWN_RXTX_LOG) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
     [ACTION_OPT_RXTX_LOG] = &ACTION_RxTxLog,
 #endif
 #if defined(ENABLE_FEAT_F4HWN_FOXHUNT) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
@@ -136,21 +161,40 @@ void (*const action_opt_table[ACTION_OPT_LEN])(void) = {
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     [ACTION_OPT_TONECALL] = &ACTION_ToneCall,
 #endif
+/* The action opens the APRS app: none without overlay apps, where
+ * the empty entry makes ACTION_IsAvailable() refuse it. */
+#if defined(ENABLE_FEAT_F4HWN_APRS) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+    [ACTION_OPT_APRS] = &ACTION_Aprs,
+#endif
 };
 
 static_assert(ARRAY_SIZE(action_opt_table) == ACTION_OPT_LEN);
-static_assert(ACTION_OPT_RXTX_LOG == 18);
-static_assert(ACTION_OPT_BEAM == 19);
-static_assert(ACTION_OPT_POWER_HIGH == 20);
-static_assert(ACTION_OPT_REMOVE_OFFSET == 21);
-static_assert(ACTION_OPT_FOXHUNT == 22);
-static_assert(ACTION_OPT_BEACON == 23);
-static_assert(ACTION_OPT_TONECALL == 24);
+static_assert(ACTION_OPT_RXTX_LOG == 17);
+static_assert(ACTION_OPT_BEAM == 18);
+static_assert(ACTION_OPT_POWER_HIGH == 19);
+static_assert(ACTION_OPT_REMOVE_OFFSET == 20);
+static_assert(ACTION_OPT_FOXHUNT == 21);
+static_assert(ACTION_OPT_BEACON == 22);
+static_assert(ACTION_OPT_TONECALL == 23);
+static_assert(ACTION_OPT_GPS == 24);
+static_assert(ACTION_OPT_GPS_INFO == 25);
+static_assert(ACTION_OPT_APRS == 26);
+static_assert(ACTION_OPT_LEN == 27);
 
 bool ACTION_IsAvailable(uint8_t action)
 {
     if (action >= ACTION_OPT_LEN || action_opt_table[action] == NULL)
         return false;
+
+#ifdef ENABLE_FEAT_K10_GPS
+    /* UNKNOWN means the non-blocking probe is still running. The GPS toggle
+     * remains selectable until the probe actually proves the module absent. */
+    if (action == ACTION_OPT_GPS && GPS_IsAbsent())
+        return false;
+    if (action == ACTION_OPT_GPS_INFO &&
+        (!GPS_IsPresent() || !gGps.enabled))
+        return false;
+#endif
 
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
     /* An action that opens an overlay app is available once an app holds
@@ -170,6 +214,15 @@ bool ACTION_IsAvailable(uint8_t action)
         case ACTION_OPT_BEAM:     shortcut = APP_SHORTCUT_BEAM;     break;
 #endif
         case ACTION_OPT_TONECALL: shortcut = APP_SHORTCUT_TONECALL; break;
+#ifdef ENABLE_FEAT_F4HWN_APRS
+        case ACTION_OPT_APRS:     shortcut = APP_SHORTCUT_APRS;     break;
+#endif
+#ifdef ENABLE_FEAT_K10_GPS
+        case ACTION_OPT_GPS_INFO: shortcut = APP_SHORTCUT_GPSINFO;  break;
+#endif
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+        case ACTION_OPT_RXTX_LOG: shortcut = APP_SHORTCUT_RFLOG;    break;
+#endif
         default:                  return true;
     }
     return APP_OverlayShortcutInstalled(shortcut);
@@ -363,6 +416,9 @@ inline static bool ACTION_IsBlockedInFM(uint8_t action)
 #if defined(ENABLE_FEAT_F4HWN_BEACON) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
         case ACTION_OPT_BEACON:
 #endif
+#if defined(ENABLE_FEAT_F4HWN_APRS) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+        case ACTION_OPT_APRS:
+#endif
             return true;
 
         default:
@@ -494,10 +550,27 @@ void ACTION_Handle(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             else
                 func = gEeprom.KEY_2_SHORT_PRESS_ACTION;
             break;
+        case KEY_K10_SIDE3:     // UV-K10 Pro blue side key
+            if (bKeyHeld)
+                func = gK10Key3LongAction;
+            else
+                func = gK10Key3ShortAction;
+            break;
         case KEY_MENU:
             if (bKeyHeld)
                 func = gEeprom.KEY_M_LONG_PRESS_ACTION;
             break;
+        // UV-K10 Pro dedicated keys: short and long presses share the same action.
+        case KEY_K10_AB:
+            func = ACTION_OPT_A_B;
+            break;
+        case KEY_K10_VM:
+            func = ACTION_OPT_VFO_MR;
+            break;
+        case KEY_K10_BAND:
+            if (bKeyHeld == bKeyPressed)        // short release or long threshold
+                MAIN_K10_NextBand();
+            return;
         default:
             break;
     }
@@ -533,6 +606,34 @@ static void ACTION_ToneCall(void)
 {
     ACTION_LaunchApp(APP_SHORTCUT_TONECALL);
 }
+
+#ifdef ENABLE_FEAT_K10_GPS
+/* GPS INFO: the GPS Info app (satellites, position, local time). */
+static void ACTION_GpsInfo(void)
+{
+    ACTION_LaunchApp(APP_SHORTCUT_GPSINFO);
+}
+#endif
+
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+/* RF LOG: the RF Log app, which shows the log whatever the RfLog setting. */
+static void ACTION_RxTxLog(void)
+{
+    ACTION_LaunchApp(APP_SHORTCUT_RFLOG);
+}
+#endif
+#endif
+
+#if defined(ENABLE_SPECTRUM) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+void ACTION_Spectrum(void)
+{
+#ifdef ENABLE_SPECTRUM
+    APP_RunSpectrum();
+    GUI_SelectNextDisplay(DISPLAY_MAIN);
+#else
+    ACTION_LaunchApp(APP_SHORTCUT_SPECTRUM);
+#endif
+}
 #endif
 
 #if defined(ENABLE_FEAT_F4HWN_FOXHUNT) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
@@ -556,6 +657,13 @@ void ACTION_Beacon(void)
 #else
     ACTION_LaunchApp(APP_SHORTCUT_BEACON);
 #endif
+}
+#endif
+
+#if defined(ENABLE_FEAT_F4HWN_APRS) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+void ACTION_Aprs(void)
+{
+    ACTION_LaunchApp(APP_SHORTCUT_APRS);   /* the APRS app, on APRS RX */
 }
 #endif
 
@@ -671,7 +779,27 @@ static void ACTION_1750(void)
 #ifdef ENABLE_VOX
 void ACTION_Vox(void)
 {
-    gEeprom.VOX_SWITCH   = !gEeprom.VOX_SWITCH;
+    const bool enable = !gEeprom.VOX_SWITCH;
+    const bool stopVoxTx = !enable && gVOX_NoiseDetected &&
+        gCurrentFunction == FUNCTION_TRANSMIT && !gPttIsPressed;
+
+    gEeprom.VOX_SWITCH = enable;
+
+    g_VOX_Lost = false;
+    gVOX_NoiseDetected = false;
+    gVoxPauseCountdown = 0;
+    gVoxStopCountdown_10ms = 0;
+    gVoxResumeCountdown = enable ? 80 : 0;
+
+    if (!enable) {
+        BK4819_DisableVox();
+
+        if (stopVoxTx) {
+            APP_HandleEndTransmission();
+            gUpdateDisplay = true;
+        }
+    }
+
     gRequestSaveSettings = true;
     gFlagReconfigureVfos = true;
     gUpdateStatus        = true;

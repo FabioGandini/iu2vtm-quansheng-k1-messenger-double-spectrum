@@ -12,6 +12,8 @@
  *     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  *     See the License for the specific language governing permissions and
  *     limitations under the License.
+ *
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  */
 
 #include <string.h>
@@ -43,7 +45,7 @@
 //   [0x00..0x07] : 8-byte header (reserved for future magic/version/flags)
 //   [0x08..0x407]: 128x64 monochrome bitmap (1024 B)
 //                  ST7565-native: 8 pages * 128 columns, column-major LSB-top
-#define LOGO_FLASH_ADDR     0x011000
+#define LOGO_FLASH_ADDR     0x200000   // UV-K10 Pro compact external-flash map
 #define LOGO_HEADER_SIZE    8
 #define LOGO_BITMAP_ADDR    (LOGO_FLASH_ADDR + LOGO_HEADER_SIZE)
 
@@ -129,10 +131,10 @@ extern uint8_t _Min_Stack_Size;
 
 // Region sizes (must match your linker MEMORY regions)
 #define RAM_SIZE_BYTES     (16u * 1024u)
-#define FLASH_SIZE_BYTES   (118u * 1024u)
+#define FLASH_SIZE_BYTES   (120u * 1024u)
 
 // Base address of FLASH — must match ORIGIN(FLASH) in your linker script
-#define FLASH_BASE         (0x08002800u)
+#define FLASH_BASE         (0x08002000u)
 
 static inline uint32_t span(const void* a, const void* b)
 {

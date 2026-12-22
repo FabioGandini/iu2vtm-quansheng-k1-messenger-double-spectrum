@@ -1,5 +1,6 @@
 /* Copyright 2025 muzkr
  * https://github.com/muzkr
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,27 +26,36 @@ void PY25Q16_ReadBuffer(uint32_t Address, void *pBuffer, uint32_t Size);
 void PY25Q16_ReadBufferSafe(uint32_t Address, void *pBuffer, uint32_t Size);
 void PY25Q16_WriteBuffer(uint32_t Address, const void *pBuffer, uint32_t Size, bool Append);
 void PY25Q16_SectorErase(uint32_t Address);
+/* Resolve a logical configuration address through the active Multiconfig bank.
+ * Addresses in the shared region are returned unchanged. */
+uint32_t PY25Q16_MapAddress(uint32_t Address);
 
 #if defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_FEAT_F4HWN_MULTIBOOT)
 /* Raw read by physical address, bypassing the active config-bank mapping. */
 void PY25Q16_ReadBufferPhysical(uint32_t Address, void *pBuffer, uint32_t Size);
 #endif
 
-#if defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_AIRCOPY_FLASH)
+#if defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_AIRCOPY_FLASH) || \
+    defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
 /* Full external-flash access by TRUE physical address, bypassing the active
  * config-bank mapping (BankMap) and the sector cache. Backs the host
- * dump/restore UART commands and cable AirCopy, so the whole 2 MiB image can be
- * captured and every non-calibration sector can be rewritten regardless of
- * which config bank is currently selected. Callers protect calibration. */
+ * dump/restore UART commands and the overlay flash service, so the whole chip
+ * image can be captured and eligible sectors can be rewritten regardless of
+ * which config bank is currently selected. Callers protect reserved zones. */
 
-/* Total capacity of the external SPI flash (2 MiB). */
-#define PY25Q16_TOTAL_SIZE  0x00200000u
+/* Total capacity of the external SPI flash. The UV-K10 Pro default is the
+ * 4 MiB BY25Q32ES; a UV-K1 firmware port overrides this with its 2 MiB part. */
+#ifndef PY25Q16_TOTAL_SIZE
+#define PY25Q16_TOTAL_SIZE  0x00400000u
+#endif
 
 /* Physical erase granularity exposed by the raw host protocol. */
 #define PY25Q16_SECTOR_SIZE 0x00001000u
 
-/* Device-specific calibration occupies the start of this protected sector. */
-#define PY25Q16_CALIBRATION_SECTOR_BASE 0x00010000u
+/* UV-K10 Pro RFPARA is preserved as one complete 4 KiB erase sector. */
+#define PY25Q16_CALIBRATION_SECTOR_BASE 0x00020000u
+#define PY25Q16_CALIBRATION_SIZE        0x00001000u
+#define PY25Q16_CALIBRATION_SECTOR_SPAN 0x00001000u
 
 /* Largest raw transfer accepted by one host command. */
 #define PY25Q16_RAW_CHUNK_SIZE 128u

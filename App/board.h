@@ -20,6 +20,11 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+/* This port targets the UV-K10 Pro hardware only. Model-specific runtime
+ * protocols must remain conditional on this board identity so the shared
+ * protocol code cannot advertise K10 operations in a K1/K5 build. */
+#define BOARD_UV_K10_PRO 1
+
 void     BOARD_FLASH_Init(void);
 void     BOARD_GPIO_Init(void);
 void     BOARD_ADC_Init(void);

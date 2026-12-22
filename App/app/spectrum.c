@@ -1729,7 +1729,15 @@ static bool SpectrumColumnAtOrAboveY(const uint8_t *topY, uint8_t x, uint8_t y)
 
 static uint8_t GetScanStepTextWidth()
 {
-    return (sprintf(NULL, "%u", GetScanStep() / 100) + 4) * 4; // "%u.%02uk", 4 px advance per char
+    uint32_t value = GetScanStep() / 100;
+    uint8_t digits = 1;
+
+    while (value >= 10u) {
+        value /= 10u;
+        digits++;
+    }
+
+    return (digits + 4u) * 4u; // "%u.%02uk", 4 px advance per char
 }
 
 static uint8_t GetBwTextWidth()
@@ -1801,7 +1809,7 @@ static void DrawArrow(uint8_t x)
 }
 
 static bool GetDirection(KEY_Code_t key) {
-    return (key == KEY_UP) ? gEeprom.SET_NAV : !gEeprom.SET_NAV;
+    return key == KEY_DOWN;  // fixed UV-K1 LEFT/RIGHT navigation
 }
 
 // Returns true if the key was handled (stop state-specific processing).

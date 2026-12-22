@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,6 +24,22 @@
 #include "dcs.h"
 #include "driver/bk4819.h"
 #include "frequencies.h"
+
+// UV-K10 Pro: the SPI area F4HWN reads as RF calibration (0x10000..0x101FF)
+// holds the stock VFOs. The factory calibration starts at 0x20000. Generic
+// writers keep its three sectors protected; only the journalled, CRC-checked
+// UV Studio calibration restore may replace them:
+//   0x20000 + band*24 : squelch record, 6 x (base, signed step) per level
+//   0x200A8 + band*16 : TX power, Low/Mid/High x 3 DAC points + PA gain
+//   0x20118 battery (6 x u16), 0x20128 VOX1, 0x20140 VOX0, 0x20158 mic,
+//   0x20160 crystal correction + volume/DAC gains (UV-K5 0x1F88 layout)
+// The 0x200A8.. part is the UV-K5 0x1ED0.. layout moved by K10_CAL_SHIFT.
+#define K10_STOCK_CAL
+#define K10_CAL_SQUELCH   0x020000u
+#define K10_CAL_SHIFT     (0x0200A8u - 0x0100D0u)   // F4HWN 0x100D0.. -> K10
+
+// TX inhibit for bench work: build with -DK10_TX_INHIBIT to refuse every
+// transmission (RF path validated on 01/12/2026, enabled by default).
 
 enum {
     RADIO_CHANNEL_UP   = 0x01u,
@@ -110,6 +127,7 @@ typedef struct VFO_Info_t
     uint8_t        TX_LOCK;
     uint8_t        OUTPUT_POWER;
     uint8_t        TXP_CalculatedSetting;
+    uint8_t        TXP_CalculatedGain;
     bool           FrequencyReverse;
 
     uint8_t        SCRAMBLING_TYPE;

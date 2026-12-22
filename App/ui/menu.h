@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -142,15 +143,15 @@ enum
     #ifdef ENABLE_FEAT_F4HWN_VOL
         MENU_SET_VOL,
     #endif
-    #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
         MENU_SET_KEY,
-    #endif
     #ifdef ENABLE_NOAA
         MENU_NOAA_S,
     #endif
-    MENU_SET_NAV,
     #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
         MENU_SET_CFG,
+        #ifdef ENABLE_FEAT_F4HWN_CPY_CFG
+        MENU_CPY_CFG,
+        #endif
     #endif
     #ifdef ENABLE_FEAT_F4HWN_AUDIO
         MENU_SET_AUD,
@@ -165,7 +166,33 @@ enum
     MENU_MLONG,
     MENU_BATTYP,
 #if defined(ENABLE_FEAT_F4HWN) && defined(ENABLE_FEAT_F4HWN_LOGO_SAV)
-    MENU_SET_SAV
+    MENU_SET_SAV,
+#endif
+    // UV-K10 Pro blue side key. Appended so the other menu ids keep their values.
+    MENU_F3SHRT,
+    MENU_F3LONG,
+    // UV-K10 Pro RGB backlight. Kept last so existing menu ids stay stable.
+    MENU_SET_RGB,
+    // UV-K10 Pro GNSS. Appended so the other menu ids keep their values.
+    MENU_GPS,
+    MENU_GPS_TZ,
+    MENU_GPS_DST,
+    // Former GpsInf menu (the GPS INFO action shows more): id kept unused so
+    // the ids after it keep their values.
+    MENU_GPS_INF_UNUSED,
+    // UV-K10 Pro keypad mapping profile. Appended to keep existing ids stable.
+    MENU_KEYMAP,
+    // Read-only, paginated help for the active K1/K10 keypad profile.
+    MENU_KEYHELP,
+    // Resident APRS services. Appended to keep existing ids stable.
+    MENU_APRS,
+    MENU_APRS_ACK,
+    MENU_APRS_BCN,
+    // Station callsign read by the apps. Appended to keep existing ids stable.
+    MENU_MY_CALL,
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+    // RX/TX logging on/off. Appended to keep existing ids stable.
+    MENU_RF_LOG,
 #endif
 };
 
@@ -181,6 +208,7 @@ enum {
     CAT_AUDIO,
     CAT_RADIO,
     CAT_DTMF,
+    CAT_GPS,
     CAT_SERVICE,   // menu cache : n'apparait que si gF_LOCK
     CAT_ALL,       // liste plate complete, ordre et numeros d'origine
     CAT_COUNT
@@ -192,12 +220,12 @@ enum {
 extern const char CategoryNames[CAT_COUNT][9];
 extern uint8_t            gMenuCategory;
 extern uint8_t            gMenuLevel;
-extern uint8_t            gCatOrder[];
 extern uint8_t            gMenuCatCursor;
 extern uint8_t            gCatLastPos[];
 
 void UI_MENU_BuildCategoryScreen(void);
 uint8_t UI_MENU_CategoryItemCount(uint8_t cat);
+uint8_t UI_MENU_GetCategoryAt(uint8_t position);
 #endif
 
 extern const uint8_t FIRST_HIDDEN_MENU_ITEM;
@@ -236,9 +264,7 @@ extern const char            gSubMenu_D_RSP[4][11];
     #ifdef ENABLE_FEAT_F4HWN_NARROWER
         extern const char    gSubMenu_SET_NFM[2][9];
     #endif
-    #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
         extern const char    gSubMenu_SET_KEY[5][9];
-    #endif
     #ifdef ENABLE_FEAT_F4HWN_AUDIO
         extern const char    gSubMenu_SET_AUD_FM[5][6];
         extern const char    gSubMenu_SET_AUD_AM[3][6];
@@ -264,8 +290,8 @@ extern const char            gSubMenu_RESET[2][4];
 extern const char            gSubMenu_F_LOCK[F_LOCK_LEN][25];
 extern const char            gSubMenu_RX_TX[4][6];
 extern const char            gSubMenu_BAT_TXT[3][8];
-extern const char            gSubMenu_BATTYP[5][11];
-extern const char            gSubMenu_SET_NAV[2][17];
+extern const char            gSubMenu_BATTYP[BATTERY_TYPE_UNKNOWN][11];
+extern const char            gSubMenu_KEYMAP[2][4];
 
 #ifndef ENABLE_FEAT_F4HWN
     extern const char        gSubMenu_SCRAMBLER[11][7];
@@ -277,7 +303,6 @@ extern const char gSubMenu_SIDEFUNCTIONS[ACTION_OPT_LEN][14];
 extern bool              gIsInSubMenu;
                          
 extern uint8_t           gMenuCursor;
-extern uint8_t           gMenuIndices[];
 
 extern int32_t           gSubMenuSelection;
                          
@@ -287,8 +312,12 @@ extern int               edit_index;
 extern bool              edit_is_uppercase;
 
 void UI_DisplayMenu(void);
+#ifdef ENABLE_FEAT_F4HWN_CPY_CFG
+extern uint8_t gCpyCfgProgress;   // CpyCfg gauge, 0..64 px; 16 steps of 4 (one per 4 KiB sector)
+#endif
 int UI_MENU_GetCurrentMenuId();
 uint8_t UI_MENU_GetMenuIdx(uint8_t id);
+uint8_t UI_MENU_GetViewIndex(uint8_t position);
 uint8_t UI_MENU_GetViewPos(uint8_t id);
 void UI_MENU_BuildView(void);
 

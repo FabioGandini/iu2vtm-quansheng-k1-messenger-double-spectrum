@@ -1,6 +1,7 @@
 /* Copyright 2025 muzkr https://github.com/muzkr
  * Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -29,8 +30,8 @@
 #include "driver/systick.h"
 
 #define PIN_CSN GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_9)
-#define PIN_SCL GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_8)
-#define PIN_SDA GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_9)
+#define PIN_SCL GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_5)   // UV-K10 Pro: BK4829 CLK on PF5 (PB8 on the UV-K1)
+#define PIN_SDA GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_6)   // UV-K10 Pro: BK4829 SDA on PF6 (PB9 on the UV-K1)
 
 static const uint16_t FSK_RogerTable[7] = {0xF1A2, 0x7446, 0x61A4, 0x6544, 0x4E8A, 0xE044, 0xEA84};
 
@@ -195,9 +196,12 @@ void BK4819_Init(void)
     BK4819_WriteRegister(0x4A, 0x5430);
     BK4819_WriteRegister(BK4819_REG_07, 0x61CE);
 
-    gBK4819_GpioOutState = 0x9000;
+    // UV-K10 Pro: 0x8000 like the stock BK4829 init (FUN_08017e6c). The UV-K5
+    // value 0x9000 sets REG_33<12>, "GPIO4 (PIN30) Output Disable": the pin
+    // of the green RX LED (bit 4, see BK4819_ToggleGpioOut) stayed an input.
+    gBK4819_GpioOutState = 0x8000;
 
-    BK4819_WriteRegister(BK4819_REG_33, 0x9000);
+    BK4819_WriteRegister(BK4819_REG_33, 0x8000);
     BK4819_WriteRegister(BK4819_REG_3F, 0);
 }
 
@@ -433,12 +437,47 @@ int16_t BK4819_GetRSSI_dBm(void)
 
 void BK4819_ToggleGpioOut(BK4819_GPIO_PIN_t Pin, bool bSet)
 {
+    // UV-K10 Pro: the two UV-K5 LED outputs are supply enables here, not LEDs:
+    // BK4829 pin 2 (REG_33 bit 0, F4HWN "GPIO5_PIN1_RED") = GPS_EN and pin 1
+    // (bit 1, F4HWN "GPIO6_PIN2_GREEN") = BT_EN, driven by BK4819_K10SetSupply().
+    // The LED calls spread over the firmware would power the GNSS and BLE
+    // modules up and down. The green RX LED is BK4829 GPIO2 (REG_33 bit 4):
+    // the stock firmware sets it when the squelch opens and clears it when it
+    // closes (FUN_08017e48(2, x)), so the green calls go there. The red TX LED
+    // has no output of its own (the stock sets none in TX): it follows the
+    // transmission in hardware, so the red calls are ignored.
+    if (Pin == BK4819_GPIO5_PIN1_RED)
+        return;
+    if (Pin == BK4819_GPIO6_PIN2_GREEN)
+        Pin = BK4819_K10_RX_LED;
+
     if (bSet)
         gBK4819_GpioOutState |=  (0x40u >> Pin);
     else
         gBK4819_GpioOutState &= ~(0x40u >> Pin);
 
     BK4819_WriteRegister(BK4819_REG_33, gBK4819_GpioOutState);
+}
+
+void BK4819_K10SetSupply(BK4819_GPIO_PIN_t Pin, bool on)
+{
+    if (on)
+        gBK4819_GpioOutState |=  (0x40u >> Pin);
+    else
+        gBK4819_GpioOutState &= ~(0x40u >> Pin);
+
+    BK4819_WriteRegister(BK4819_REG_33, gBK4819_GpioOutState);
+}
+
+// UV-K10 Pro power-off, first step of the stock FUN_08018864: REG_33 = 0x8000,
+// every BK4829 GPIO output low, so GPS_EN and BT_EN drop. The stock value is
+// written whatever the driver state, because this runs from the knob
+// interrupt, possibly before BK4819_Init or in the middle of a bus transfer:
+// SDA is taken back as an output in case a register read was interrupted.
+void BK4819_K10AllSuppliesOff(void)
+{
+    SDA_SetDir(true);
+    BK4819_WriteRegister(BK4819_REG_33, 0x8000);
 }
 
 bool BK4819_IsGpioOutSet(BK4819_GPIO_PIN_t Pin)
@@ -618,8 +657,8 @@ void BK4819_EnableVox(uint16_t VoxEnableThreshold, uint16_t VoxDisableThreshold)
 
     const uint16_t REG_31_Value = BK4819_ReadRegister(BK4819_REG_31);
 
-    // 0xA000 is undocumented?
-    BK4819_WriteRegister(BK4819_REG_46, 0xA000 | (VoxEnableThreshold & 0x07FF));
+    // UV-K10 Pro stock firmware keeps REG_46 bits 15:11 at 0x6000.
+    BK4819_WriteRegister(BK4819_REG_46, 0x6000 | (VoxEnableThreshold & 0x07FF));
 
     // 0x1800 is undocumented?
     BK4819_WriteRegister(BK4819_REG_79, 0x1800 | (VoxDisableThreshold & 0x07FF));
@@ -745,10 +784,14 @@ void BK4819_SetupPowerAmplifier(const uint8_t bias, const uint32_t frequency)
     //               0 = min
     //
     //                                  280MHz       g1=1  g2=0 (-14.9dBm),  g1=4  g2=2 (0.13dBm)
-    const uint8_t gain   = (frequency < 28000000) ? // (1u << 3) | (0u << 0) : (4u << 3) | (2u << 0);
-                                                    0x8 : 0x22;
+    const uint8_t gain = (frequency < 28000000) ? 0x08 : 0x22;
+    BK4819_SetupPowerAmplifierWithGain(bias, gain);
+}
+
+void BK4819_SetupPowerAmplifierWithGain(const uint8_t bias, const uint8_t gain)
+{
     const uint8_t enable = 1;
-    BK4819_WriteRegister(BK4819_REG_36, (bias << 8) | (enable << 7) | (gain << 0));
+    BK4819_WriteRegister(BK4819_REG_36, (bias << 8) | (enable << 7) | (gain & 0x3Fu));
 }
 
 void BK4819_SetFrequency(uint32_t Frequency)
@@ -844,6 +887,11 @@ void BK4819_SetAF(BK4819_AF_Type_t AF)
     //
     BK4819_WriteRegister(BK4819_REG_47, 0x6042 | (AF << 8));
     // BK4819_WriteRegister(BK4819_REG_47, (6u << 12) | (AF << 8) | (1u << 6));
+}
+
+BK4819_AF_Type_t BK4819_GetAF(void)
+{
+    return (BK4819_AF_Type_t)((reg_47_cache >> 8) & 0x0Fu);
 }
 
 void BK4819_SetRegValue(RegisterSpec s, uint16_t v) {

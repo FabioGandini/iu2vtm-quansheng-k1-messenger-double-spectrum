@@ -39,6 +39,7 @@ static const uint8_t DTMF_TONE1_GAIN = 65;
 static const uint8_t DTMF_TONE2_GAIN = 93;
 
 static uint16_t gBK4819_GpioOutState;
+static BK4819_AF_Type_t gBK4819Af = BK4819_AF_MUTE;
 
 bool gRxIdleMode;
 
@@ -720,9 +721,14 @@ void BK4819_SetupPowerAmplifier(const uint8_t bias, const uint32_t frequency)
     //               0 = min
     //
     //                                  280MHz       g1=1  g2=0 (-14.9dBm),  g1=4  g2=2 (0.13dBm)
-    const uint8_t gain   = (frequency < 28000000) ? (1u << 3) | (0u << 0) : (4u << 3) | (2u << 0);
+    const uint8_t gain = (frequency < 28000000) ? (1u << 3) | (0u << 0) : (4u << 3) | (2u << 0);
+    BK4819_SetupPowerAmplifierWithGain(bias, gain);
+}
+
+void BK4819_SetupPowerAmplifierWithGain(const uint8_t bias, const uint8_t gain)
+{
     const uint8_t enable = 1;
-    BK4819_WriteRegister(BK4819_REG_36, (bias << 8) | (enable << 7) | (gain << 0));
+    BK4819_WriteRegister(BK4819_REG_36, (bias << 8) | (enable << 7) | (gain & 0x3Fu));
 }
 
 void BK4819_SetFrequency(uint32_t Frequency)
@@ -817,8 +823,14 @@ void BK4819_SetAF(BK4819_AF_Type_t AF)
     // AF Output Inverse Mode = Inverse
     // Undocumented bits 0x2040
     //
+    gBK4819Af = AF;
 //  BK4819_WriteRegister(BK4819_REG_47, 0x6040 | (AF << 8));
     BK4819_WriteRegister(BK4819_REG_47, (6u << 12) | (AF << 8) | (1u << 6));
+}
+
+BK4819_AF_Type_t BK4819_GetAF(void)
+{
+    return gBK4819Af;
 }
 
 void BK4819_SetRegValue(RegisterSpec s, uint16_t v) {

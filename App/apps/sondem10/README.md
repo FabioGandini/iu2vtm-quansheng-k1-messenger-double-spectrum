@@ -45,7 +45,7 @@ samples per chip. The decoder DPLL tracks this small difference.
 | `3` / `F`+`3` | Cycle attenuation forward / backward |
 | `4` | Restore the VFO frequency |
 | `5` | Decode beep on/off, saved |
-| `MENU` | Open GeoNav (bearing, distance from the APRS position) once a position is decoded; its `EXIT` comes back here with the last frame |
+| `MENU` | Open GeoNav (bearing and distance from the live GPS position, or the APRS fallback) once a position is decoded; its `EXIT` comes back here with the last frame |
 | `EXIT` | Quit |
 
 ## Supported frame
@@ -109,6 +109,12 @@ python3 -B App/apps/sondem10/test/flipper_m10.py App/apps/sondem10/test/flipper
 Tune the radio to 433.650 MHz FM wide for this bench test. The generated files
 are synthetic SRD-band transmissions, not recordings of an operational sonde.
 Use only a frequency permitted by the Flipper's configured region.
+
+## Paged Sonde app
+
+The paged **Sonde** app (`../sonde`) includes `decm10.c` as is, with the
+three other decoders: a change to the decoder applies to both apps, and
+its host tests cover both.
 
 ## Version
 

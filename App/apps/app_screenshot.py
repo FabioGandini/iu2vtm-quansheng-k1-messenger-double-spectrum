@@ -200,14 +200,22 @@ def viewer_frame(path):
 
 
 def write_catalog(path, screens):
-    """Merge {catalog id: 1024 LCD bytes} into UV Studio's app-screens.js."""
-    old = {}
+    """Merge {catalog id: 1024 LCD bytes} into UV Studio's app-screens.js.
+
+    Only the screens table is rewritten: what the file holds around it (the
+    aliases and the hand-made screens after it, such as aprs and debug) is
+    kept as it is. A new file takes CATALOG_HEAD and CATALOG_TAIL."""
+    head, tail, old = CATALOG_HEAD, CATALOG_TAIL, {}
     if os.path.exists(path):
-        old = dict(re.findall(r"^ {4}(\w+): '([A-Za-z0-9+/=]+)'", open(path).read(), re.M))
+        text = open(path).read()
+        table = re.search(r"(?s)(.*?const screens = \{\n)(.*?)(\n  \};.*)", text)
+        if table:
+            head, tail = table.group(1), table.group(3)[1:]
+            old = dict(re.findall(r"^ {4}(\w+): '([A-Za-z0-9+/=]+)'", table.group(2), re.M))
     old.update({k: base64.b64encode(v).decode() for k, v in screens.items()})
     body = ",\n".join(f"    {k}: '{old[k]}'" for k in sorted(old))
     with open(path, "w") as f:
-        f.write(CATALOG_HEAD + body + "\n" + CATALOG_TAIL)
+        f.write(head + body + "\n" + tail)
 
 
 def write_png(path, w, h, color_type, lines):
@@ -240,9 +248,6 @@ class Emu:
         self.bursts = audio[2] if len(audio) > 2 else [(0, len(self.audio) * 1000 / self.fs if self.fs else 0)]
         self.audio_at = scenario.get("audio_at", 500.0)
         self.cycle_ms = min(0.03, 250.0 / self.fs) if self.fs else 0.03
-        # A BK4829 FSK modem receiving the scenario's bits from audio_at ms on
-        # (1200 bauds), for an app that decodes with the chip's modem.
-        self.fsk = scenario["fsk"]() if "fsk" in scenario else None
 
         elfs = [p for p in glob.glob(os.path.join(app_dir, "*.elf"))]
         if len(elfs) != 1:
@@ -270,7 +275,10 @@ class Emu:
                 continue                       # .fw_assets lives in external flash
             u.mem_write(addr, data)
         vma = self.fw["__mb_workspace_start"]
-        app_segs, self.app, _ = load_segments(u, elfs[0])
+        app_segs, self.app, app_secs = load_segments(u, elfs[0])
+        # A paged app: leaf_load copies .leafN into its window, as the loader.
+        self.leaves = {int(n[5:]): v for n, v in app_secs.items()
+                       if n.startswith(".leaf") and n[5:].isdigit()}
         if self.app.get("APP_VMA", vma) != vma:
             sys.exit(f"{elfs[0]}: APP_VMA {self.app['APP_VMA']:#x} != firmware overlay {vma:#x}, rebuild the app")
         u.mem_write(vma, bytes(OVERLAY_SZ))    # the loader zeroes the overlay (bss)
@@ -321,6 +329,16 @@ class Emu:
         u.hook_add(UC_HOOK_CODE, self.on_stub, begin=STUB, end=STUB + 4 * len(fields))
         for a in self.patched:
             u.hook_add(UC_HOOK_CODE, self.on_patched, begin=a, end=a + 1)
+        # The scenario's models of the app's own functions (app_hooks: symbol
+        # -> handler(emu)), for a chip the emulator does not have: the function
+        # becomes "bx lr" and the handler sets its result. Root functions only:
+        # a leaf's code is copied over the patch at each leaf_load.
+        self.app_hooks = {}
+        for name, fn in scenario.get("app_hooks", {}).items():
+            a = self.app[name] & ~1
+            u.mem_write(a, b"\x70\x47")
+            self.app_hooks[a] = fn
+            u.hook_add(UC_HOOK_CODE, self.on_app_hook, begin=a, end=a + 1)
         self.t_end = self.shots[-1][1] + 50
 
     # ---- helpers ----
@@ -351,10 +369,6 @@ class Emu:
             self.taken.append((label, t, [row[:] for row in self.lcd.rows()]))
         if not self.shots and self.T >= self.t_end:
             self.u.emu_stop()
-
-    def fsk_bit(self):
-        """The bit period of the modem's line at T (1200 bauds from audio_at)."""
-        return int((self.T - self.audio_at) * 1.2)
 
     def audio_sample(self):
         """The ADC value on PA4 at T: the scenario's audio, else receiver hiss."""
@@ -403,6 +417,9 @@ class Emu:
         if name == "FW_ASSETS_ReadStr" and n:
             d = d[:n - 1] + b"\0"
         u.mem_write(dst, d)
+
+    def on_app_hook(self, u, addr, size, data):
+        self.app_hooks[addr](self)
 
     def on_stub(self, u, addr, size, data):
         name = self.stubs.get(addr)
@@ -481,12 +498,10 @@ class Emu:
         elif name == "bk_write":
             self.tick(0.03)
             self.bk[self.r(0) & 0xFF] = self.r(1) & 0xFFFF
-            if self.fsk:
-                self.fsk.write(self.r(0) & 0xFF, self.r(1) & 0xFFFF, self.fsk_bit())
         elif name == "bk_read":
             self.tick(0.03)
             reg = self.r(0) & 0xFF
-            value = self.fsk.read(reg, self.fsk_bit()) if self.fsk else self.bk.get(reg, 0)
+            value = self.bk.get(reg, 0)
             if reg == REG_0C and sc.get("squelch") == "audio":
                 # squelch open (bit 1) while a carrier burst of the audio is there
                 t = self.T - self.audio_at
@@ -496,7 +511,7 @@ class Emu:
         elif name == "af_capture_sample":
             self.tick(0.005)
             self.ret(self.audio_sample())
-        elif name == "boot_callsign":
+        elif name == "my_call":
             buf, n = self.r(0), self.r(1)
             if n:
                 u.mem_write(buf, sc.get("callsign", "F4HWN").encode()[:n - 1] + b"\0")
@@ -509,13 +524,67 @@ class Emu:
         elif name == "serial_write":
             self.tick(self.r(2) * 0.01)
             self.ret(bool(sc.get("usb_host")))
+        elif name == "rec_log":
+            # The record log without log sectors: no flash, the app's RAM
+            # queue alone (app_log_queue_t).
+            op, arg, rec = self.r(0), self.r(1), self.r(2)
+            q = getattr(self, "log_queue", None)
+            n = u.mem_read(q[1], 1)[0] if q else 0
+            rsize = getattr(self, "log_size", 0)
+            if op == 0:                                   # APP_LOG_OPEN
+                self.log_size = arg & 0xFFFF             # | APP_LOG_LEN_AT(off) << 16
+                self.log_queue = struct.unpack("<II", bytes(u.mem_read(rec, 8))) if rec else None
+                self.ret(-1)                              # APP_LOG_NO_AREA
+            elif op == 2:                                 # APP_LOG_READ
+                if q and arg < n:
+                    ptr = struct.unpack("<I", bytes(u.mem_read(q[0] + 4 * arg, 4)))[0]
+                    u.mem_write(rec, bytes(u.mem_read(ptr, rsize)))
+                    self.ret(rsize + 0x100)                # + APP_LOG_THIS_BOOT
+                else:
+                    if rec and rsize:
+                        u.mem_write(rec, bytes(rsize))
+                    self.ret(-2)                          # APP_LOG_BAD_ARG
+            elif op == 4:                                 # APP_LOG_CLEAR
+                if q:
+                    u.mem_write(q[1], b"\0")
+                self.ret(0)
+            elif op in (1, 3):                            # COUNT, FLUSH
+                self.ret(n)
+            else:
+                self.ret(-2)                              # APP_LOG_BAD_ARG
         elif name == "mr":
             op, index, out = self.r(0), self.r(1), self.r(2)
             chans, lists = sc.get("channels", []), sc.get("lists", [])
-            if op == 0 and index < len(chans):        # APP_MR_READ
-                freq, label, scan = chans[index]
+            if op in (0, 3) and index < len(chans):   # APP_MR_READ / APP_MR_READ_FULL
+                channel = chans[index]
+                freq, label, scan = channel[:3]
+                settings = channel[3] if len(channel) > 3 else {}
                 if out:
-                    u.mem_write(out, struct.pack("<I", freq) + label.encode()[:10].ljust(12, b"\0"))
+                    if op == 0:
+                        data = struct.pack("<I", freq) + label.encode()[:10].ljust(12, b"\0")
+                    else:
+                        data = bytearray(44)
+                        struct.pack_into("<II", data, 0, freq, settings.get("offset", 0))
+                        data[8] = settings.get("rx_code", 0)
+                        data[9] = settings.get("tx_code", 0)
+                        data[10] = settings.get("rx_codetype", 0)
+                        data[11] = settings.get("tx_codetype", 0)
+                        data[12] = settings.get("modulation", 0)
+                        data[13] = settings.get("offset_direction", 0)
+                        data[14] = settings.get("tx_lock", 0)
+                        data[15] = settings.get("busy_channel_lock", 0)
+                        data[16] = settings.get("output_power", 0)
+                        data[17] = settings.get("bandwidth", 0)
+                        data[18] = settings.get("reverse", 0)
+                        data[19] = settings.get("dtmf_ptt_id", 0)
+                        data[20] = settings.get("dtmf_decode", 0)
+                        data[21] = settings.get("step", 0)
+                        data[22] = settings.get("scrambler", 0)
+                        data[23] = settings.get("band", 0)
+                        data[24] = scan
+                        data[25] = settings.get("compander", 0)
+                        data[26:42] = label.encode()[:15].ljust(16, b"\0")
+                    u.mem_write(out, bytes(data))
                 self.ret(scan)
             elif op == 1 and 1 <= index <= len(lists):  # APP_MR_LIST_NAME
                 label = lists[index - 1].encode()[:4]
@@ -531,6 +600,51 @@ class Emu:
             self.ret(875 if name == "fm_lo" else 1080)
         elif name == "fm_valid":
             self.ret(1)
+        elif name == "leaf_load":
+            leaf = self.leaves.get(self.r(0))
+            if leaf:
+                u.mem_write(leaf[0], leaf[1])
+                # Unicorn keeps the code it translated: drop the window's,
+                # else the previous leaf runs on in place of this one.
+                u.ctl_remove_cache(leaf[0], leaf[0] + max(len(d) for _, d in self.leaves.values()))
+            self.ret(1 if leaf else 0)
+        elif name == "radio_ctl" and self.r(0) == 9 and "gnss_tz" in sc:
+            # APP_RADIO_GNSS_TZ: app_gnss_tz_t {int16 zone_min, u8 dst, u8 reserved}.
+            if self.r(2):
+                u.mem_write(self.r(2), struct.pack("<hBB", sc["gnss_tz"][0], sc["gnss_tz"][1], 0))
+            self.ret(0 if self.r(2) else -1)
+        elif name == "radio_ctl" and self.r(0) == 8 and "nmea" in sc:
+            # APP_RADIO_GNSS_LINE: one NMEA sentence per call, a burst each second.
+            out = self.r(2)
+            if out and not getattr(self, "nmea_queue", None) and self.T >= getattr(self, "nmea_at", 0):
+                self.nmea_queue = list(sc["nmea"])
+                self.nmea_at = self.T + 1000
+            if out and getattr(self, "nmea_queue", None):
+                line = self.nmea_queue.pop(0).lstrip("$").encode()[:83]
+                u.mem_write(out, line + b"\0")
+                self.ret(len(line))
+            else:
+                self.ret(0)
+        elif name == "rflog_ctl" and "rflog" in sc:
+            # The scenario's RX/TX log, oldest first, the slot being the index:
+            # STATE, then OLDER (from APP_RFLOG_HEAD: the newest) and NEWER.
+            op, arg, out = self.r(0), self.r(1), self.r(2)
+            log = sc["rflog"]
+            if op == 0:                               # APP_RFLOG_STATE: on, traffic
+                self.ret(3 if log else 1)
+            elif op in (1, 2):
+                s = (len(log) - 1 if arg == 0xFFFF else arg - 1) if op == 1 else arg + 1
+                if out and 0 <= s < len(log):
+                    freq, dur, chan, flags, meter, batt, label = log[s]
+                    number = 0xFFFF if flags & 0x08 else \
+                        sum(1 for e in log[s + 1:] if not e[3] & 0x08)
+                    u.mem_write(out, struct.pack("<IHHBBBBH11s3x", freq, dur, chan, flags, meter,
+                                                 batt, 0, number, label.encode()[:10]))
+                    self.ret(s)
+                else:
+                    self.ret(-1)
+            else:
+                self.ret(0)
         elif name in ("led", "backlight_on", "backlight_update", "battery_sample", "set_agc",
                       "set_af", "audio_path", "prepare_tone", "tones_off_rx", "cfg_save",
                       "audio_scope", "tx_set_params", "tx_tone", "tx_mute", "tx_end",
@@ -565,7 +679,7 @@ class Emu:
 def aprs_home(lat_d, lat_m100, lon_d, lon_m100, hemi=0):
     """APRS TX profile prefix as APRS Edit saves it (aprs_profile.h)."""
     digits = [int(c) for c in f"{lat_d:02d}{lat_m100:04d}{lon_d:03d}{lon_m100:04d}"]
-    return struct.pack("<I", 0x37435041) + bytes([0, 0, 0, hemi]) + bytes(digits)
+    return struct.pack("<I", 0x38435041) + bytes([0, 0, 0, hemi]) + bytes(digits)
 
 
 def fox_rssi(t, rng, f=None):
@@ -654,13 +768,12 @@ def ais_audio():
     return adc, rx.FS_ADC
 
 
-def pocsag_fsk():
-    """Two alphanumeric pages in one transmission, as DAPNET sends them: the
-    bits the BK4829's FSK modem receives (POCSAG RX decodes with it)."""
-    pocsag, fsk = test_module("pocsagrx", "pocsag"), test_module("pocsagrx", "bk4829_fsk")
+def pocsag_audio():
+    """Two alphanumeric pages in one transmission, as DAPNET sends them."""
+    pocsag, rx = test_module("pocsagrx", "pocsag"), test_module("pocsagrx", "model_rx")
     pages = [(2504, 3, "DAPNET time 2026-10-27 14:07"),
              (1234567, 3, "F4HWN: meet at the radio club, 18:00")]
-    return fsk.Modem(pocsag.bits(pages))
+    return rx.channel(rx.nrz_wave(pocsag.bits(pages), dev=rx.PAGER_DEV), 30, 300), rx.FS_ADC
 
 
 def acars_audio():
@@ -704,6 +817,130 @@ def logo_pages(path):
     px = im.load()
     return lcd_pages([[int(px[x, y][3] > 127 and sum(px[x, y][:3]) < 384) for x in range(128)]
                       for y in range(64)])
+
+
+def nmea(body):
+    """A $...*hh sentence with its checksum."""
+    sum_ = 0
+    for c in body:
+        sum_ ^= ord(c)
+    return "$%s*%02X" % (body, sum_)
+
+
+def gpsinfo_nmea():
+    """One second of the ATGM336H with GSA and GSV on: GPS + BeiDou over
+    France, 12 of 17 satellites in the 3D fix."""
+    sky = {"GP": [(2, 55, 312, 42, 1), (5, 22, 48, 35, 1), (7, 12, 260, 28, 0),
+                  (13, 68, 175, 45, 1), (15, 41, 95, 40, 1), (18, 30, 210, 37, 1),
+                  (20, 8, 140, 0, 0), (24, 75, 15, 46, 1), (29, 18, 330, 31, 1)],
+           "BD": [(6, 12, 118, 26, 0), (11, 34, 70, 38, 1), (12, 47, 290, 39, 1),
+                  (23, 60, 200, 41, 1), (25, 50, 35, 36, 1), (34, 25, 240, 30, 0),
+                  (37, 38, 160, 33, 1), (43, 5, 355, 0, 0)]}
+    out = [nmea("GNGGA,143207.000,4851.2345,N,00221.5678,E,1,12,0.9,52.8,M,47.3,M,,")]
+    for talker, sats in sky.items():
+        used = ["%02d" % s[0] for s in sats if s[4]]
+        out.append(nmea("%sGSA,A,3,%s,1.6,0.9,1.3" % (talker, ",".join(used + [""] * (12 - len(used))))))
+    for talker, sats in sky.items():
+        total = (len(sats) + 3) // 4
+        for m in range(total):
+            body = "%sGSV,%d,%d,%02d" % (talker, total, m + 1, len(sats))
+            for prn, el, az, snr, _ in sats[m * 4:m * 4 + 4]:
+                body += ",%02d,%02d,%03d,%s" % (prn, el, az, "%02d" % snr if snr else "")
+            out.append(nmea(body))
+    out.append(nmea("GNRMC,143207.000,A,4851.2345,N,00221.5678,E,0.00,0.00,101226,,,A"))
+    return out
+
+
+def gpsmap_storage():
+    """A small valid UVMP v5 pyramid for the GPSMap catalog screenshot."""
+    base, sector, tile_size = 0x160000, 4096, 1024
+    levels = (10, 20, 50, 100, 250)
+
+    def tile(detail):
+        rows = [[0] * 128 for _ in range(64)]
+
+        def line(x0, y0, x1, y1):
+            dx, sx = abs(x1 - x0), 1 if x0 < x1 else -1
+            dy, sy = -abs(y1 - y0), 1 if y0 < y1 else -1
+            error = dx + dy
+            while True:
+                if 0 <= x0 < 128 and 0 <= y0 < 64:
+                    rows[y0][x0] = 1
+                if x0 == x1 and y0 == y1:
+                    break
+                twice = 2 * error
+                if twice >= dy:
+                    error += dy
+                    x0 += sx
+                if twice <= dx:
+                    error += dx
+                    y0 += sy
+
+        def road(points, offsets=(0,)):
+            for offset in offsets:
+                for start, end in zip(points, points[1:]):
+                    line(start[0] + offset, start[1], end[0] + offset, end[1])
+
+        font = {
+            "0": (7, 5, 5, 5, 7), "1": (2, 6, 2, 2, 7),
+            "2": (7, 1, 7, 4, 7), "3": (7, 1, 7, 1, 7),
+            "7": (7, 1, 2, 2, 2), "9": (7, 5, 7, 1, 7),
+            "A": (2, 5, 7, 5, 5), "D": (6, 5, 5, 5, 6),
+            "E": (7, 4, 6, 4, 7), "L": (4, 4, 4, 4, 7),
+            "M": (5, 7, 7, 5, 5), "N": (5, 7, 7, 7, 5),
+            "S": (7, 4, 7, 1, 7),
+        }
+
+        def label(x, y, text):
+            width = len(text) * 4 - 1
+            for py in range(max(0, y - 1), min(64, y + 6)):
+                for px in range(max(0, x - 1), min(128, x + width + 1)):
+                    rows[py][px] = 0
+            for char in text:
+                glyph = font[char]
+                for gy, bits in enumerate(glyph):
+                    for gx in range(3):
+                        if bits & (1 << (2 - gx)):
+                            rows[y + gy][x + gx] = 1
+                x += 4
+
+        # A restrained road map: one primary north-south route, one regional
+        # east-west route and only the branches that help the card read as a
+        # map at 128 x 64. Labels use a compact three-pixel bitmap alphabet.
+        road(((72, -4), (70, 18), (66, 34), (64, 68)), (-2, 2))
+        road(((-6, 40), (22, 37), (43, 39), (65, 34), (91, 29), (134, 31)))
+        road(((65, 34), (50, 23), (38, 10)))
+        road(((66, 43), (83, 52), (101, 63)))
+        road(((69, 20), (88, 14), (107, 6)))
+        if detail <= 50:
+            road(((22, 37), (13, 26), (3, 21)))
+            road(((43, 39), (35, 51), (21, 60)))
+            road(((91, 29), (103, 40), (126, 45)))
+        if detail <= 20:
+            road(((12, 26), (27, 21), (39, 10)))
+            road(((84, 52), (108, 54), (128, 50)))
+            label(5, 12, "MANSLE")
+            label(82, 35, "D739")
+            label(77, 14, "N10")
+            label(20, 50, "D27")
+        return lcd_pages(rows)
+
+    tiles = [tile(mpp) for mpp in levels]
+    header = bytearray(240)
+    struct.pack_into("<IHHI", header, 0, 0x504D5655, 5, len(header), 1)
+    struct.pack_into("<IHHHH", header, 68, len(tiles) * tile_size,
+                     len(levels), 0, 80, 32)
+    offset = sector
+    home_lat, home_lon = 16571185, 71284
+    for index, mpp in enumerate(levels):
+        struct.pack_into("<HHHHIIiiii", header, 80 + index * 32,
+                         mpp, 1, 1, 0, offset, 1,
+                         home_lat + 360000, home_lon - 360000,
+                         home_lat - 360000, home_lon + 360000)
+        offset += tile_size
+    struct.pack_into("<I", header, 40, zlib.crc32(header))
+    image = bytes(header).ljust(sector, b"\xff") + b"".join(tiles)
+    return {base: image}
 
 
 def tones_audio(*tones, fs=48000, seconds=6):
@@ -756,6 +993,26 @@ def band_rssi(t, rng, f):
     return level + rng.gauss(0, 1.5)
 
 
+def si4732_cmd(e):
+    """Broadcast Radio's si_cmd(c, n, r, rn): a Si4732 that answers every
+    command at once (CTS), is a Si4732 (GET_REV), has its tune done (STCINT)
+    on a valid station (TUNE_STATUS) and holds no RDS group."""
+    c, r, rn = e.r(0), e.r(2), e.r(3)
+    cmd = e.u.mem_read(c, 1)[0]
+    out = bytearray(rn)
+    if rn:
+        out[0] = 0x80                                     # CTS
+        if cmd == 0x10 and rn > 1:                        # GET_REV: part number 0x20
+            out[1] = 0x20
+        elif cmd == 0x14:                                 # GET_INT_STATUS: STCINT
+            out[0] |= 0x01
+        elif cmd in (0x22, 0x42) and rn > 1:              # FM / AM_TUNE_STATUS: VALID
+            out[1] = 0x01
+        e.u.mem_write(r, bytes(out))
+    e.tick(0.5)
+    e.ret(1)
+
+
 def presses(start_ms, *keys, step=250, hold=120):
     """Key presses one after the other from start_ms: (time, code, duration)."""
     return [(start_ms + i * step, KEYS[k], hold) for i, k in enumerate(keys)]
@@ -770,6 +1027,14 @@ SCENARIOS = {
                    handoff=b"V4130237\0\0\0\0" + struct.pack("<iii", cas(48, 58.20), cas(2, 35.40), 12345)
                            + bytes(8),
                    handoff_from="Sonde RS41"),
+    "gpsmap": dict(shots=[("main", 1500)], storage=gpsmap_storage()),
+    # The position after one second of NMEA (UTC+01:00), the sky (MENU),
+    # G13 selected (4 x DOWN: on the K10 nav_dir gives +1, the next
+    # satellite), then the GPS page (MENU).
+    "gpsinfo": dict(shots=[("main", 2500), ("sky", 3600), ("sat", 5200), ("gps", 6200)],
+                    keys=presses(3000, "MENU") + presses(4000, "DOWN", "DOWN", "DOWN", "DOWN")
+                         + presses(5600, "MENU"),
+                    nmea=gpsinfo_nmea(), gnss_tz=(60, 0), card="sky"),
     # The games in play (MENU leaves the title screen), with a few moves.
     "breakout": dict(shots=[("title", 1400), ("game", 12000)], keys=[(2000, KEYS["MENU"], 100)],
                      card="game"),
@@ -808,7 +1073,7 @@ SCENARIOS = {
                      handoff=sonde_meteo("MRZ123456", 63)),
     "aprsrx": dict(shots=[("main", 5500)], audio=aprs_audio, freq=14480000, rssi=steady_rssi(-88)),
     "aisrx": dict(shots=[("main", 3000)], audio=ais_audio, freq=16197500, rssi=steady_rssi(-91)),
-    "pocsagrx": dict(shots=[("main", 4500)], fsk=pocsag_fsk, freq=43998750, rssi=steady_rssi(-79)),
+    "pocsagrx": dict(shots=[("main", 4500)], audio=pocsag_audio, freq=43998750, rssi=steady_rssi(-79)),
     "acarsrx": dict(shots=[("main", 3000)], audio=acars_audio, freq=13152500, rssi=steady_rssi(-94)),
     "atisrx": dict(shots=[("main", 4000)], audio=atis_audio, freq=15665000, rssi=steady_rssi(-86)),
     "atisdscrx": dict(shots=[("main", 5000)], audio=dsc_audio, freq=15652500, rssi=steady_rssi(-83)),
@@ -827,7 +1092,6 @@ SCENARIOS = {
     # The CW keyers on the 2 m CW segment, APRS TX on the APRS frequency.
     "cwkeyer": dict(shots=[("main", 3000)], freq=14405000),
     "cwusb": dict(shots=[("main", 3000)], freq=14405000),
-    "cwqsoauto": dict(shots=[("main", 1500)], freq=14405000),
     "aprstx": dict(shots=[("main", 3000)], freq=14480000),
     "spectrum3d": dict(shots=[("main", 6000)], rssi=band_rssi, freq=14550000),
     # The same APRS traffic: the digipeater relays it, the TNC hands it to the host.
@@ -835,7 +1099,25 @@ SCENARIOS = {
     "kisstnc": dict(shots=[("main", 5500)], audio=aprs_audio, freq=14480000, rssi=steady_rssi(-88),
                     usb_host=True),
     "sigfind": dict(shots=[("main", 3000)], audio=lambda: tones_audio((1000, 200)), rssi=steady_rssi(-82)),
+    # Broadcast Radio's AM page on the Si4732 (F, then BAND = 22, the UV-K10
+    # BAND key), RNE Madrid typed in (585 kHz on MW, 9 kHz step). The emulated
+    # GPIO reads zeros, so the probe sees an ACK; si_cmd is the chip's model.
+    "broadcastradio": dict(shots=[("main", 3500)],
+                           keys=presses(800, "F") + [(1100, 22, 120)] + presses(2200, "5", "8", "5"),
+                           app_hooks={"si_cmd": si4732_cmd}),
     # A few memory channels in three scan lists, for the mr service.
+    # A morning's RX/TX log, newest at the top: (frequency in 10 Hz, seconds,
+    # channel or 0xFFFF for the VFO, flags TX 0x01 / session 0x08, S-meter or
+    # power, battery centivolts above 6 V, channel name).
+    "rflog": dict(shots=[("main", 1500)],
+                  rflog=[(14550000, 0, 0xFFFF, 0x08, 0, 0xFF, ""),
+                         (44600625, 3, 40, 0, 4, 190, "PMR 1"),
+                         (14550000, 15, 0xFFFF, 0x01, 6, 186, ""),
+                         (14480000, 1, 12, 0, 5, 186, "APRS"),
+                         (43350000, 5, 0xFFFF, 0, 3, 185, ""),
+                         (14577500, 23, 3, 0, 7, 184, "PARIS R7"),
+                         (14517500, 8, 3, 0x01, 7, 182, "PARIS R7"),
+                         (14577500, 12, 3, 0, 19, 182, "PARIS R7")]),
     "channelbook": dict(shots=[("main", 1500)], lists=["2M", "70CM", "PMR"],
                         channels=[(14550000, "CALL 2M", 1), (14565000, "R2 RELAIS", 1),
                                   (14480000, "APRS", 1), (14580000, "ISS", 1),

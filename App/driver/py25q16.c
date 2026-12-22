@@ -1,5 +1,6 @@
 /* Copyright 2025 muzkr
  * https://github.com/muzkr
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -86,6 +87,11 @@ static inline uint32_t BankMap(uint32_t Address)
     return Address;
 }
 #endif
+
+uint32_t PY25Q16_MapAddress(uint32_t Address)
+{
+    return BankMap(Address);
+}
 
 static inline void CS_Assert()
 {
@@ -274,10 +280,47 @@ static void ReadBufferRaw(uint32_t Address, void *pBuffer, uint32_t Size, uint8_
 #define CMD_PROGRAM 0x02
 #define CMD_ERASE   0x20      // 4 KiB sector
 
+// UV-K10 Pro: the flash comes back block-protected (seen: SR1 = 0x78, SR2 =
+// 0x7A, i.e. BP4..0 = 11110 with CMP = 1: everything above the first 32 KiB is
+// read-only), set by the stock bootloader/firmware. Program/erase commands are
+// then silently ignored, so settings, channels, multiboot and apps could not be
+// written. Clear BP4..0, SRP0, CMP and SRP1 when any of them is set; QE and the
+// OTP lock bits are kept as read. Non-volatile write, only done when needed.
+// The factory calibration stays protected by the driver guard below.
+static void K10_UnprotectFlash(void)
+{
+    const uint8_t sr1 = ReadStatusReg(0);
+    const uint8_t sr2 = ReadStatusReg(1);
+
+    if ((sr1 & 0xFCu) == 0u && (sr2 & 0x41u) == 0u)
+        return;
+
+    const uint8_t newSr2 = sr2 & (uint8_t)~0x41u;   // CMP, SRP1 off
+
+    WriteEnable();
+    CS_Assert();
+    SPI_WriteByte(0x01);                            // WRSR: SR1 then SR2
+    SPI_WriteByte(0x00);
+    SPI_WriteByte(newSr2);
+    CS_Release();
+    WaitWIP();
+
+    if (ReadStatusReg(1) & 0x40u)                   // two-byte WRSR not taken
+    {
+        WriteEnable();
+        CS_Assert();
+        SPI_WriteByte(0x31);                        // WRSR2
+        SPI_WriteByte(newSr2);
+        CS_Release();
+        WaitWIP();
+    }
+}
+
 void PY25Q16_Init()
 {
     CS_Release();
     SPI_Init();
+    K10_UnprotectFlash();
 }
 
 static void ReadBufferRaw(uint32_t Address, void *pBuffer, uint32_t Size, uint8_t Cmd)
@@ -328,7 +371,8 @@ void PY25Q16_ReadBufferPhysical(uint32_t Address, void *pBuffer, uint32_t Size)
 }
 #endif
 
-#if defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_AIRCOPY_FLASH)
+#if defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_AIRCOPY_FLASH) || \
+    defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
 // Raw physical erase/program backing the host dump/restore UART commands.
 // Every mutation drops the sector cache so the normal logical write path can
 // never trust stale data afterwards.
@@ -566,8 +610,26 @@ static void WriteEnable()
     CS_Release();
 }
 
+// UV-K10 Pro: hard write protection of the factory calibration sector, so the
+// stock firmware always finds it intact. Applied here, at the last step before
+// the SPI opcode is sent, so no caller (settings, multiboot, overlay apps, RX/TX
+// log, raw-flash protocol) can erase or program it. Security registers (their
+// own address space and opcodes) are not concerned.
+#define K10_CAL_SECTOR      0x00020000u
+#define K10_CAL_SECTOR_SIZE 0x00001000u
+#define K10_CAL_SECTOR_SPAN 0x00001000u
+
+static inline bool K10_CalTouched(uint32_t Addr, uint32_t Size)
+{
+    return Addr < K10_CAL_SECTOR + K10_CAL_SECTOR_SPAN &&
+           Addr + Size > K10_CAL_SECTOR;
+}
+
 static void SectorErase(uint32_t Addr, uint8_t Cmd)
 {
+    if (Cmd == CMD_ERASE && K10_CalTouched(Addr & ~(K10_CAL_SECTOR_SIZE - 1u), K10_CAL_SECTOR_SIZE))
+        return;
+
 #ifdef DEBUG
     printf("spi flash sector erase: %06x\n", Addr);
 #endif
@@ -605,6 +667,9 @@ static void SectorProgram(uint32_t Addr, const uint8_t *Buf, uint32_t Size, uint
 
 static void PageProgram(uint32_t Addr, const uint8_t *Buf, uint32_t Size, uint8_t Cmd)
 {
+    if (Cmd == CMD_PROGRAM && K10_CalTouched(Addr, Size))
+        return;
+
 #ifdef DEBUG
     printf("spi flash page program: %06x %ld\n", Addr, Size);
 #endif

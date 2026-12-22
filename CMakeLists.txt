@@ -87,6 +87,17 @@ message("Development build = " ${DEV})
 
 add_executable(${EXE_NAME})
 
+# UV-K10 Pro: the MCU HSE input is 16 MHz. The bootloader runs SYSCLK = PLL =
+# HSE x 3 and hardcodes SystemCoreClock to 48 MHz (confirmed in the stock
+# firmware; also read back live over SWD: PLLSRC=HSE, PLLMUL x3, prescalers /1).
+# The PY32 CMSIS/HAL default HSE_VALUE is 24 MHz, which makes SystemCoreClockUpdate()
+# and LL_RCC_GetSystemClocksFreq() compute 72 MHz instead of 48 (wrong UART BRR,
+# wrong peripheral timings). Define the real value globally so every file picks it
+# up before its own "#if !defined(HSE_VALUE)" fallback. A _Static_assert in
+# App/board.c trips the build if this ever stops reaching the clock code.
+# Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
+add_compile_definitions(HSE_VALUE=16000000U)
+
 add_subdirectory(Drivers)
 add_subdirectory(Middlewares)
 add_subdirectory(Core)
@@ -140,6 +151,7 @@ target_link_options(${EXE_NAME} PRIVATE -Wl,--no-warn-rwx-segment)
 # a global toolchain optimization, independent of multiboot. The linker script
 # reads __min_heap_size when defined, else keeps its 0x200 default.
 if(ENABLE_NO_HEAP)
+    target_compile_definitions(App INTERFACE ENABLE_NO_HEAP)
     target_link_options(${EXE_NAME} PRIVATE "-Wl,--defsym=__min_heap_size=0")
 endif()
 

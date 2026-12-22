@@ -26,8 +26,8 @@
  * SysTick, from the moment RSSI shows a burst. Samples go straight into dec406
  * (see README.md); the last five decoded messages stay in RAM.
  *
- * A decoded message plays three beeps, whatever the speaker setting, then the
- * flashlight blinks until a key acknowledges it (reception goes on meanwhile).
+ * A decoded message plays three beeps, whatever the speaker setting. A key
+ * acknowledges the alert while reception continues meanwhile.
  * Keys (UV-K5 and UV-K1): UP/DOWN scroll, then select the newer / older message
  *   at an end · * normal / compact view · 4/6 tune -/+5 kHz (up to +/-50 kHz)
  *   · 5 back to the VFO frequency · 1 speaker on/off · 0 clear · MENU help
@@ -77,10 +77,6 @@
 #define SPK_X       59u
 #define VIEW_COMPACT 1u
 #define BODY_BOTTOM 39u
-/* The flashlight (PC13, an output from boot), its output data register, as in
- * Scan 406: there is no API service for it. */
-#define GPIOC_ODR   (*(volatile uint32_t *)0x50000814u)
-#define TORCH       (1u << 13)
 #define BEEP_HZ     1536u   /* 3 << 9: a cheap Thumb constant */
 #define BEEP_MS     150u
 #define SETTLE_MS   50u     /* tune(): REG_30 cycle to amplifier on (5 ms clicked) */
@@ -114,14 +110,10 @@ static struct {
     uint8_t  count, cur, prevKey, lastErr; /* bytes up to offset 31: ldrb #imm */
     app_cfg_t cfg;
     bool     running;
-    uint8_t  alarm;                    /* odd: a decode not acknowledged; counts
-                                          main-loop passes (lamp blink)           */
+    uint8_t  alarm;                    /* a decoded message not acknowledged      */
     int16_t  rssi;                     /* current RSSI                             */
     uint16_t vrow, top, lim, nSync, nFail; /* UI and counters */
 } g;
-
-/* The flashlight on (1) or off (0): the decode alarm. */
-static void torch(uint32_t on){ GPIOC_ODR=(GPIOC_ODR&~TORCH)|(on<<13); }
 
 /* ---- formatting ---- */
 static char *put(char *o,const char *s){ while(*s)*o++=*s++; return o; }
@@ -221,7 +213,7 @@ __attribute__((noinline)) static uint8_t capture(void){
     f->rssi=g.rssi;              /* RSSI at the trigger (not updated while sampling) */
     f->seq=g.nSync;
     if(g.count<HISTORY) g.count++;
-    g.alarm=1u;                  /* the flashlight blinks until a key */
+    g.alarm=1u;
     g.cur=0;
     g.top=0;
     /* Decode alert, even with the speaker off: three 150 ms beeps, 150 ms apart.
@@ -493,14 +485,10 @@ void app_main(const app_api_t *api){
             g.A->delay_ms(1);
         }
         if(key==APP_KEY_INVALID) key=g.A->get_key();
-        /* Decode alarm: the flashlight blinks (256 ms) until a new key, which
-         * acknowledges it and does nothing else (remembered as prevKey, so
-         * handleKey() takes it as a key still held). */
+        /* A new key acknowledges the decode and does nothing else (remembered
+         * as prevKey, so handleKey() takes it as a key still held). */
         if(g.alarm){
-            uint8_t a=(uint8_t)(g.alarm+2u);   /* odd from 1: never 0 by itself */
-            if(key<APP_KEY_INVALID && key!=g.prevKey){ a=0; g.prevKey=key; }
-            g.alarm=a;
-            torch((a>>3)&1u);                   /* toggles every 4 passes */
+            if(key<APP_KEY_INVALID && key!=g.prevKey){ g.alarm=0; g.prevKey=key; }
         }
         handleKey(key);
         if(!g.running) break;
@@ -511,7 +499,6 @@ void app_main(const app_api_t *api){
         g.A->backlight_on();         /* keep the screen lit while waiting for bursts (and after a key) */
     }
 
-    torch(0);   /* the alarm may have left it on: the loader does not touch PC13 */
     g.A->af_capture_close();
     g.A->set_af(APP_AF_MUTE);    /* the loader's RADIO_SetupRegisters turns the amplifier off */
 }

@@ -220,8 +220,8 @@ reference) and the channels reserved "not to be assigned" (E, H, I, L, M, P, Q).
 2. Each channel has a bar: its highest level above its own noise floor since
    the last frame, 1 pixel per dB. The dotted line is the trigger (10 dB). The
    channel's kHz above 406.000 MHz is written under its bar.
-3. A burst raises the alarm: a beep every second, the flashlight and the green
-   LED blinking, the screen inverted. Any key acknowledges it, and that key
+3. A burst raises the alarm: a beep every second, the green LED blinking and
+   the screen inverted. Any key acknowledges it, and that key
    does nothing else. Nothing is received while the alarm is on. For a GEN1
    burst in AUTO, the alarm also ends by itself after 30 s.
 4. After the alarm:
@@ -346,15 +346,14 @@ The 1.3 changes still need these bench checks:
 ## Size
 
 The code is limited to the 4 KiB overlay; the build script reports the exact
-1.8 footprint (4088 B of code, 8 B left, 408 B of assets; 1.5 was 2528 B
-and 324 B, the siren watch adds about 1.5 KB: front-end switch, filters, the sawtooth
+current footprint (1.8 used 4088 B of code and 408 B of assets; 1.5 used 2528 B
+and 324 B). The siren watch adds about 1.5 KB: front-end switch, filters, the sawtooth
 correlation, all integer, divisions through the resident `uidivmod`; about
 the 4 KiB overlay is full). The decoder and BCH checks were about 870 B in 1.2, and the
 help page about 80 B, plus the read-only assets. The channels are an 11-byte
 table (kHz above 406.000 MHz). The noise floors start at 0 (the loader zeroes
 the overlay) and fall to the first readings, so there is no first-pass flag.
-The flashlight is driven directly on PC13 (GPIOC ODR, an output from boot):
-there is no API service for it. Its state is restored after each alarm.
+The K10's PC13 is the PTT input and is never driven by the overlay.
 
 ## Tests
 
@@ -374,7 +373,7 @@ cover: a 1G-length burst on every channel, 600 Hz off its centre;
 a continuous carrier, at launch or appearing later, next to a beacon; 2G bursts;
 WATCH; EPIRB 406 not installed; 50 ms and 200 ms blips; the 10 dB threshold;
 AUTO hand-off after 30 s without a key; WATCH still acknowledged after 60 s;
-the flashlight restored whatever the blink count; the help page (shown, no
+the help page (shown, no
 scanning meanwhile, EXIT there only leaves it); the longest last-burst row
 after 20 minutes; TEST mode; inherited VHF, AM and USB profiles; and the
 documented case where either the exact channel or its 3 kHz lower neighbour
@@ -424,4 +423,4 @@ accepts anything, or without the switch back to UHF.
   144.100 MHz behind a 30 dB attenuator, a measurement app for the RSSI after
   a band jump and the PA4 audio in AM, and the Scan 406 1.6 runs above
 - `App/app/spectrum.c` (`SetFScan()`: retuning without waiting),
-  `App/board.c` (PC13, the flashlight, an output from boot)
+  `App/board.c` (PC13, the K10 PTT input)

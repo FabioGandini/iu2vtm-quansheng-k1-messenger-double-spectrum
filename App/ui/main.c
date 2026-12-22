@@ -18,6 +18,7 @@
 #include <stdlib.h>  // abs()
 
 #include "app/app.h"
+#include "app/scan_workspace.h"
 #ifdef ENABLE_FEAT_F4HWN_ACTION_PICKER
     #include "app/action.h"
 #endif
@@ -72,7 +73,6 @@ center_line_t center_line = CENTER_LINE_NONE;
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_SCAN_PROGRESS
-#define SCAN_PROGRESS_MR_CHANNEL_BYTES ((MR_CHANNELS_MAX + 7u) / 8u)
 // Scan-list name hold, in 10 ms ticks. Counted down on the 10 ms timeslice (not the
 // 500 ms one) so the hold is accurate to a single tick instead of +/- 500 ms. Stored
 // in a uint8_t, so the practical ceiling is 255 ticks = 2.55 s.
@@ -85,8 +85,15 @@ static uint32_t gScanProgressSessionRangeStart;
 static uint32_t gScanProgressSessionRangeStop;
 static uint32_t gScanProgressSessionStep;
 static uint16_t gScanProgressMemoryTotal;
+#ifdef ENABLE_FEAT_F4HWN_FULL_WATCH
+#define gScanProgressMemoryMap \
+    gScanWatchWorkspace.scan_progress.memory_map
+#define gScanProgressMemoryExcludeOrdinalMap \
+    gScanWatchWorkspace.scan_progress.memory_exclude_ordinal_map
+#else
 static uint8_t  gScanProgressMemoryMap[SCAN_PROGRESS_MR_CHANNEL_BYTES];
 static uint8_t  gScanProgressMemoryExcludeOrdinalMap[SCAN_PROGRESS_MR_CHANNEL_BYTES];
+#endif
 static bool     gScanProgressPrevResetVfosFlag;
 static bool     gScanProgressForceRebuild;
 static uint16_t gScanProgressLastMemoryIndex;
@@ -449,14 +456,21 @@ static void ScanProgress_DrawGaugeLine(uint8_t line, uint32_t current_index, uin
 
 static inline uint8_t ScanProgress_DecimalDigits(uint32_t value)
 {
-    return sprintf(NULL, "%u", value);
+    uint8_t digits = 1;
+
+    while (value >= 10u) {
+        value /= 10u;
+        digits++;
+    }
+
+    return digits;
 }
 
-static void ScanProgress_FormatIndex(char *out, size_t out_size, uint32_t current_index, uint32_t total, uint8_t width)
+static void ScanProgress_FormatIndex(char *out, uint32_t current_index, uint32_t total, uint8_t width)
 {
-    snprintf(out, out_size, "%0*u/%u",
-             width, (unsigned int)current_index,
-             (unsigned int)total);
+    /* text[] has room for both uint32_t values, the slash and the terminator. */
+    sprintf(out, "%0*u/%u", width,
+            (unsigned int)current_index, (unsigned int)total);
 }
 
 static uint8_t ScanProgress_NextPriorityLabel(uint8_t current_label, uint8_t state_mask)
@@ -655,7 +669,7 @@ static bool UI_DrawScanProgress(void)
 
     const uint8_t width = ScanProgress_DecimalDigits(total);
 
-    ScanProgress_FormatIndex(text, sizeof(text), current_index, total, width);
+    ScanProgress_FormatIndex(text, current_index, total, width);
 
     uint8_t extra_offset = 0;
 
@@ -782,6 +796,32 @@ static uint8_t log2_approx(unsigned int value) {
 #endif
 
 #ifdef ENABLE_AUDIO_BAR
+
+#ifdef ENABLE_VOX
+void UI_DisplayVoxDebug(void)
+{
+    if (!gSetting_mic_bar || !gEeprom.VOX_SWITCH || gRxIdleMode ||
+        gScreenToDisplay != DISPLAY_MAIN)
+        return;
+
+    uint16_t amplitude;
+    char text[24];
+#ifdef ENABLE_FEAT_F4HWN
+    const unsigned int line = isMainOnly() ? 5u : 3u;
+#else
+    const unsigned int line = 3u;
+#endif
+
+    BK4819_GetVoxAmp(&amplitude);
+    sprintf(text, "V%u/%u L%uN%uC%uX%u", amplitude, APP_GetVoxTriggerThreshold(),
+            g_VOX_Lost, gVOX_NoiseDetected, SerialConfigInProgress(),
+            gScanStateDir != SCAN_OFF);
+
+    memset(gFrameBuffer[line], 0, LCD_WIDTH);
+    UI_PrintStringSmallNormal(text, 2, 0, line);
+    ST7565_BlitLine(line);
+}
+#endif
 
 void UI_DisplayAudioBar(void)
 {
@@ -1861,7 +1901,8 @@ void UI_DisplayMain(void)
         {   // user entering a frequency
             const char * ascii = INPUTBOX_GetAscii();
             bool isGigaF = frequency>=_1GHz_in_KHz;
-            sprintf(String, "%.*s.%.3s", 3 + isGigaF, ascii, ascii + 3 + isGigaF);
+            sprintf(String, isGigaF ? "%.4s.%.3s" : "%.3s.%.3s",
+                    ascii, ascii + 3 + isGigaF);
 #ifdef ENABLE_BIG_FREQ
             if(!isGigaF) {
                 // show the remaining 2 small frequency digits

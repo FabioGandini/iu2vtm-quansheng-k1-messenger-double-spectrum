@@ -31,6 +31,9 @@ uint32_t APP_SetFrequencyByStep(VFO_Info_t *pInfo, int8_t direction);
 void     APP_Update(void);
 void     APP_TimeSlice10ms(void);
 void     APP_TimeSlice500ms(void);
+#ifdef ENABLE_VOX
+uint16_t APP_GetVoxTriggerThreshold(void);
+#endif
 bool     APP_IsScreenSaverDisplayed(void);
 void     APP_ModalBacklightTick(bool allowScreenSaver);
 void     APP_ModalScreenSaverExit(void);

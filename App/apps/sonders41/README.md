@@ -99,7 +99,7 @@ version 0.7).
 | `4` | Restore the VFO frequency |
 | `5` | Decode beep on/off, saved |
 | `7` | Show the position as a QR code in QR Map (Google Maps, Apple Maps, `geo:`, OpenStreetMap or text; the serial beside it) once a position is decoded; its `EXIT` starts this app again, with an empty screen |
-| `MENU` | Open GeoNav (bearing, distance from the APRS position) once a position is decoded; its `EXIT` comes back here with the last frame |
+| `MENU` | Open GeoNav (bearing and distance from the live GPS position, or the APRS fallback) once a position is decoded; its `EXIT` comes back here with the last frame |
 | `EXIT` | Quit |
 
 ## Supported frame
@@ -176,6 +176,12 @@ python3 -B App/apps/sonders41/test/flipper_rs41.py App/apps/sonders41/test/flipp
 Tune the radio to 433.650 MHz FM wide for this bench test. The generated files
 are synthetic SRD-band transmissions, not recordings of an operational sonde.
 Use only a frequency permitted by the Flipper's configured region.
+
+## Paged Sonde app
+
+The paged **Sonde** app (`../sonde`) includes `decrs41.c` as is, with the
+three other decoders: a change to the decoder applies to both apps, and
+its host tests cover both.
 
 ## Version
 

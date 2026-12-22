@@ -9,6 +9,12 @@
 **  Abstract    : Linker script for PY32F071xB series
 **                128Kbytes FLASH and 16Kbytes RAM
 **
+**  Modified for the Quansheng UV-K10 Pro: its factory bootloader occupies the
+**  first 8 KiB (0x08000000..0x08002000) and jumps to the application at
+**  0x08002000, so the app is linked there (not 0x08002800 as on the UV-K1),
+**  giving a 120 KiB application region.
+**  Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
+**
 **                Set heap size, stack size and stack location according
 **                to application requirements.
 **
@@ -60,11 +66,19 @@ _estack = ORIGIN(RAM) + LENGTH(RAM);    /* end of RAM */
 _Min_Heap_Size = DEFINED(__min_heap_size) ? __min_heap_size : 0x200;      /* required amount of heap  */
 _Min_Stack_Size = 0x400; /* required amount of stack */
 
+/* Stack floors, checked after .aprs_shared below. Kept apart from
+ * _Min_Stack_Size, which the RAM figure of the boot screen counts as used.
+ * Worst cases from the static audit of the firmware and every overlay app, all
+ * interrupts nested (December 2026): 4336 B in an app that leaves APRS RX off
+ * (AF Spectro), 2388 B while APRS RX runs (APRS RX). */
+_Stack_Floor_App = 0x1280;  /* 4 KiB + 640: APRS RX off, down to __aprs_shared_start */
+_Stack_Floor_Rx  = 0x0A80;  /* 2 KiB + 640: APRS RX on, down to _ebss                */
+
 /* Specify the memory areas */
 MEMORY
 {
 RAM (xrw)      : ORIGIN = 0x20000000, LENGTH = 16K
-FLASH (rx)      : ORIGIN = 0x08002800, LENGTH = 118K
+FLASH (rx)      : ORIGIN = 0x08002000, LENGTH = 120K
 /* Firmware assets (ENABLE_FEAT_F4HWN_FW_ASSETS): link-only addresses that do
    not exist on the MCU. The section is stripped from the .bin/.hex images and
    shipped as an asset pack instead (see App/fw_assets.h). 16 KiB zone minus
@@ -187,6 +201,23 @@ SECTIONS
     . = ALIGN(4);
   } >RAM
 
+  /* Pack selected zero-initialized objects into the otherwise unused space
+     below the fixed community-app VMA. This section stays inside the single
+     _sbss.._ebss range cleared by the startup code. Keep the order explicit:
+     Fusion places the 128-byte status line first, then the 64-byte RX/TX-log
+     anchors, leaving the final bytes as an alignment/collision guard. */
+  .preoverlay_bss (NOLOAD) :
+  {
+    . = ALIGN(4);
+    __preoverlay_bss_start = .;
+    *(.bss.preoverlay.status)
+    *(.bss.preoverlay.status*)
+    *(.bss.preoverlay.rxtx)
+    *(.bss.preoverlay.rxtx*)
+    . = ALIGN(4);
+    __preoverlay_bss_end = .;
+  } >RAM
+
   /* Optional multiboot overlay. The restore stub is linked at the same RAM
      address as the 4 KiB PY25Q16 sector cache, but its load image remains in
      FLASH and is copied into the cache only immediately before reflashing.
@@ -195,10 +226,10 @@ SECTIONS
      overlay-app blob runs on EVERY preset: without pinning, the sector-cache
      VMA shifts with the per-preset .data size (Fusion 0x1dc, Transfer/Max 0x1e0,
      ...), and a blob linked for one preset is refused by the loader's VMA guard
-     on another. 0x280 clears the ~0x1ec of RAM used before it; the assert fails
-     loudly (raise the anchor) if a preset ever needs more. */
-  ASSERT((ADDR(.noncacheable) + SIZEOF(.noncacheable)) <= (ORIGIN(RAM) + 0x280),
-         "RAM before the overlay exceeds the fixed 0x280 anchor - raise MB_OVERLAY_VMA")
+     on another. Keep 0x280 for community-app compatibility; the assert fails
+     loudly if ordinary RAM or the packed pre-overlay objects ever reach it. */
+  ASSERT(__preoverlay_bss_end <= (ORIGIN(RAM) + 0x280),
+         "Pre-overlay RAM overlaps the fixed community-app VMA at 0x20000280")
   OVERLAY (ORIGIN(RAM) + 0x280) : NOCROSSREFS AT (LOADADDR(.data) + SIZEOF(.data))
   {
     .mb_ramfunc
@@ -250,14 +281,38 @@ SECTIONS
   {
     /* _sbss starts at .noncacheable so startup also clears the USB state,
        overlay workspace and alignment gaps before reaching this section. */
-    *(.bss)
-    *(.bss*)
+    *(SORT_BY_ALIGNMENT(.bss*))
     *(COMMON)
 
     . = ALIGN(4);
+  } >RAM
+
+  /* Resident APRS RX buffers (app/aprs.c), the last static RAM, right below
+     the stack. An overlay app runs with APRS RX suspended and its stack may
+     grow down into them, as into this RAM before resident APRS took it: the
+     firmware rebuilds them before decoding again (the frames are in flash).
+     Inside _sbss.._ebss, so startup clears them and the RAM figures and the
+     stack watermark count them as used; an app that reaches them reads 0 free
+     stack in System Info. NOLOAD: zero-initialized, never in the FLASH image. */
+  .aprs_shared (NOLOAD) :
+  {
+    . = ALIGN(4);
+    __aprs_shared_start = .;
+    *(.aprs_shared)
+    *(.aprs_shared*)
+    . = ALIGN(4);
+    __aprs_shared_end = .;
     _ebss = .;         /* define a global symbol at bss end */
     __bss_end__ = _ebss;
   } >RAM
+
+  /* Too much static RAM fails here, at link time, instead of as a stack that
+     overwrites variables on the radio. Free some RAM rather than lower a floor:
+     the floors follow the stack the apps really need. */
+  ASSERT((ABSOLUTE(__aprs_shared_start) + _Stack_Floor_App) <= _estack,
+         "Static RAM leaves overlay apps less stack than _Stack_Floor_App")
+  ASSERT((ABSOLUTE(_ebss) + _Stack_Floor_Rx) <= _estack,
+         "Static RAM leaves less stack than _Stack_Floor_Rx while APRS RX runs")
 
   /* User_heap_stack section, used to check that there is enough RAM left */
   ._user_heap_stack :

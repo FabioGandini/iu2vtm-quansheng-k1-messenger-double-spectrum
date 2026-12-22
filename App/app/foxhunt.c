@@ -110,7 +110,7 @@
 #define FOXHUNT_BEACON_TX_MIN    5              // shortest TX window (s)
 #define FOXHUNT_BEACON_TX_MAX    60             // longest TX window (s)
 #define FOXHUNT_BEACON_TX_STEP   5              // TX adjust step (s)
-#define FOXHUNT_CALLSIGN_MAX     12             // maximum boot-message characters used by the beacon
+#define FOXHUNT_CALLSIGN_MAX     12             // callsign room for the beacon (MyCall holds 10)
 
 // Fox identifier (3 key). MOE..MO5 are the five standard IARU ARDF foxes ("MO" + 1..5
 // dits: E I S H 5); MO is the ARDF finish/home beacon (transmitted continuously on a real
@@ -614,14 +614,12 @@ static void FOXHUNT_AttCycle(int8_t dir)
     FOXHUNT_RebaseMeasurements();
 }
 
-// Convert the two navigation keys into the same semantic value direction used
-// by the resident menus and by the overlay FoxHunt app:
-//   UV-K5 UP/DOWN    -> +1/-1
-//   UV-K1 LEFT/RIGHT -> -1/+1
+// Convert the fixed UV-K1 LEFT/RIGHT layout into the semantic value direction
+// used by the resident menus and by the overlay FoxHunt app.
 static int8_t FOXHUNT_NavDirection(KEY_Code_t key)
 {
     int8_t direction = (key == KEY_UP) ? 1 : -1;
-    return gEeprom.SET_NAV ? direction : -direction;
+    return -direction;
 }
 
 // Fox identifier: MOE -> MOI -> MOS -> MOH -> MO5 -> MO -> CALL (F reverses).
@@ -784,7 +782,7 @@ static void FOXHUNT_HandleKeys(void)
             break;
         case KEY_UP:
         case KEY_DOWN:
-            // Follow SetNav: UP/DOWN on K5, LEFT/RIGHT on K1.
+            // Fixed UV-K1 LEFT/RIGHT navigation.
             FOXHUNT_AttCycle(FOXHUNT_NavDirection(kbd.current));
             break;
         case KEY_MENU:
@@ -1106,9 +1104,14 @@ static void FOXHUNT_BuildBeaconMsg(void)
 }
 
 // Short label for the FOX setting: "FOX CALL", "FOX CALL MOE", or "FOX MOx".
+// A CALL setting without MyCall reads "Set MyCall", as everywhere else: the
+// fox then sends bare MOE.
 static void FOXHUNT_FoxLabel(char *out)
 {
-    if (foxFox == FOXHUNT_FOX_CALL)
+    if ((foxFox == FOXHUNT_FOX_CALL || foxFox == FOXHUNT_FOX_CALL_MOE) &&
+        foxCall[0] == '\0')
+        strcpy(out, "Set MyCall");
+    else if (foxFox == FOXHUNT_FOX_CALL)
         strcpy(out, "FOX CALL");
     else if (foxFox == FOXHUNT_FOX_CALL_MOE)
         strcpy(out, "FOX CALL MOE");
@@ -1432,25 +1435,14 @@ static void FOXHUNT_Begin(void)
     foxRunning = true;
 }
 
+_Static_assert(FOXHUNT_CALLSIGN_MAX >= SETTINGS_MY_CALL_LEN,
+               "foxCall must hold the MyCall callsign");
+
 static void FOXHUNT_LoadCallsign(void)
 {
-    char call[FOXHUNT_CALLSIGN_MAX + 1];
-    uint8_t n = 0;
-
-    // Read the callsign from the boot message (line 1), sanitised to what Morse can
-    // send; empty/erased leaves foxCall empty (both CALL choices then fall back to bare MOE).
-    PY25Q16_ReadBuffer(SETTINGS_BOOT_MESSAGE_LINE1_ADDR, call, FOXHUNT_CALLSIGN_MAX);
-    call[FOXHUNT_CALLSIGN_MAX] = '\0';
-    for (uint8_t i = 0; i < FOXHUNT_CALLSIGN_MAX; i++) {
-        char c = call[i];
-        if (c == '\0' || (uint8_t)c == 0xFF)
-            break;
-        if (c >= 'a' && c <= 'z')
-            c -= 32;
-        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '/')
-            foxCall[n++] = c;
-    }
-    foxCall[n] = '\0';
+    // The MyCall station callsign, already limited to what Morse can send; unset
+    // leaves foxCall empty (both CALL choices then fall back to bare MOE).
+    SETTINGS_FetchMyCall(foxCall);
 }
 
 static void FOXHUNT_End(void)

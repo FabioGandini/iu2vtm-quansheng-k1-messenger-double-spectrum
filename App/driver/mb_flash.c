@@ -12,6 +12,8 @@
  *     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  *     See the License for the specific language governing permissions and
  *     limitations under the License.
+ *
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  */
 
 #include <stddef.h>
@@ -37,10 +39,13 @@
 
 /* LCD control pins used only for RAM-resident progress updates. */
 #define MB_LCD_CS_PIN   (1u << 2)  /* PB2 */
-#define MB_LCD_A0_PIN   (1u << 6)  /* PA6 */
+#define MB_LCD_A0_PIN   (1u << 2)  /* PF2 (UV-K10 Pro; PA6 on the UV-K1) */
+/* UV-K10 Pro: PA6 is the audio PA enable (GPIO_PIN_AUDIO_PATH). The RAM
+ * copier keeps it low so the speaker stays silent during a reflash. */
+#define MB_AUDIO_PA_PIN (1u << 6)  /* PA6 */
 
 /* Rounded progress gauge geometry, matching ScanProgress_DrawGaugeLine(). */
-#define MB_PROGRESS_COLS        118u
+#define MB_PROGRESS_COLS        120u   /* UV-K10 Pro: 120 KiB app = 120 cols (1 per 4 pages) */
 #define MB_PROGRESS_FIRST_COL     5u
 #define MB_PROGRESS_FILLED      0x2Du
 
@@ -184,14 +189,14 @@ __attribute__((always_inline)) static inline bool mb_ram_progress_blit(const uin
 {
     uint32_t ok = 1u;
     GPIOB->BRR = MB_LCD_CS_PIN;
-    GPIOA->BRR = MB_LCD_A0_PIN;       /* command */
+    GPIOF->BRR = MB_LCD_A0_PIN;       /* command */
 
     if (!mb_ram_lcd_spi(0xB7u) ||     /* LCD page 7 */
         !mb_ram_lcd_spi(0x10u) ||     /* column high nibble */
         !mb_ram_lcd_spi(0x04u))       /* visible RAM starts at column 4 */
         ok = 0u;
 
-    GPIOA->BSRR = MB_LCD_A0_PIN;      /* data */
+    GPIOF->BSRR = MB_LCD_A0_PIN;      /* data */
     if (ok)
         for (uint32_t i = 0; i < 128u; i++)
             if (!mb_ram_lcd_spi(line[i]))
@@ -213,7 +218,7 @@ __attribute__((always_inline)) static inline void mb_ram_lcd_clear(void)
     for (uint8_t page = 0; page < 8u; page++)
     {
         GPIOB->BRR = MB_LCD_CS_PIN;
-        GPIOA->BRR = MB_LCD_A0_PIN;             /* command */
+        GPIOF->BRR = MB_LCD_A0_PIN;             /* command */
         if (!mb_ram_lcd_spi((uint8_t)(0xB0u | page)) ||  /* set page 0..7 */
             !mb_ram_lcd_spi(0x10u) ||           /* column high nibble */
             !mb_ram_lcd_spi(0x04u))             /* visible RAM starts at column 4 */
@@ -221,7 +226,7 @@ __attribute__((always_inline)) static inline void mb_ram_lcd_clear(void)
             GPIOB->BSRR = MB_LCD_CS_PIN;
             return;
         }
-        GPIOA->BSRR = MB_LCD_A0_PIN;            /* data */
+        GPIOF->BSRR = MB_LCD_A0_PIN;            /* data */
         for (uint32_t i = 0; i < 128u; i++)
             if (!mb_ram_lcd_spi(0x00u))
             {
@@ -245,6 +250,9 @@ static void MB_RamReflash(uint32_t intAddr, uint32_t extAddr, uint32_t imageSize
 
 
     __disable_irq();
+
+    /* Speaker off for the whole copy (see MB_AUDIO_PA_PIN). */
+    GPIOA->BRR = MB_AUDIO_PA_PIN;
 
     if (FLASH->CR & FLASH_CR_LOCK)
     {
@@ -462,13 +470,15 @@ static void mb_spi_polled_mode(void)
  * CRC-32 of `len` bytes of external flash starting at `addr`, read in ONE
  * continuous polled transfer (command 0x03, CS held low, auto-incrementing
  * address). This avoids issuing hundreds of tiny back-to-back DMA reads through
- * PY25Q16_ReadBuffer(), which is not reliable at that rate.
+ * PY25Q16_ReadBuffer(), which is not reliable at that rate. `crc` is the CRC
+ * of the bytes before (0 for none), as zlib.crc32(data, crc) continues one:
+ * the overlay loader checks an app spread over several pages that way.
  */
 #define MB_READ_CHUNK 2048u
 
-static uint32_t mb_ext_image_crc32(uint32_t addr, uint32_t len)
+static uint32_t mb_ext_crc32(uint32_t crc, uint32_t addr, uint32_t len)
 {
-    uint32_t crc = 0xFFFFFFFFu;
+    crc ^= 0xFFFFFFFFu;
 
     mb_spi_polled_mode();
 
@@ -502,21 +512,31 @@ static uint32_t mb_ext_image_crc32(uint32_t addr, uint32_t len)
 
     return crc ^ 0xFFFFFFFFu;
 }
+#define mb_ext_image_crc32(addr, len) mb_ext_crc32(0u, (addr), (len))
 
-#if defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_AIRCOPY_FLASH)
-uint8_t MB_ExternalFlashCrc32(uint32_t address, uint32_t length, uint32_t *out_crc)
+#if defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_AIRCOPY_FLASH) || \
+    defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+uint8_t MB_ExternalFlashCrc32Continue(uint32_t address, uint32_t length, uint32_t *crc)
 {
-    if (out_crc == NULL || length == 0u ||
+    if (crc == NULL || length == 0u ||
         address > PY25Q16_TOTAL_SIZE || length > PY25Q16_TOTAL_SIZE - address)
         return MB_ERR_SIZE;
 
     mb_spi_err = 0;
-    const uint32_t crc = mb_ext_image_crc32(address, length);
+    const uint32_t out = mb_ext_crc32(*crc, address, length);
     if (mb_spi_err)
         return MB_ERR_SPI;
 
-    *out_crc = crc;
+    *crc = out;
     return MB_OK;
+}
+
+uint8_t MB_ExternalFlashCrc32(uint32_t address, uint32_t length, uint32_t *out_crc)
+{
+    if (out_crc == NULL)
+        return MB_ERR_SIZE;
+    *out_crc = 0u;
+    return MB_ExternalFlashCrc32Continue(address, length, out_crc);
 }
 #endif
 
@@ -595,8 +615,21 @@ static bool mb_ext_wait_wip(void)
     return false;
 }
 
+/* Generic writers never touch the erase sector occupied by
+ * RFPARA. Only the private, journalled recovery copier may lift this guard. */
+static bool mb_k10_cal_commit_active;
+
+static inline bool mb_k10_cal_touched(uint32_t addr, uint32_t len)
+{
+    return addr < MB_K10_CAL_BASE + MB_K10_CAL_SECTOR_SPAN &&
+           addr + len > MB_K10_CAL_BASE;
+}
+
 static bool mb_ext_sector_erase(uint32_t addr)
 {
+    if (!mb_k10_cal_commit_active &&
+        mb_k10_cal_touched(addr & ~(MB_EXT_SECTOR - 1u), MB_EXT_SECTOR))
+        return false;
     mb_ext_wren();
     if (mb_spi_err)
         return false;
@@ -619,6 +652,8 @@ static bool mb_ext_sector_erase(uint32_t addr)
 /* Program up to one 256-byte page; the caller must not cross a page boundary. */
 static bool mb_ext_page_program(uint32_t addr, const uint8_t *data, uint32_t len)
 {
+    if (!mb_k10_cal_commit_active && mb_k10_cal_touched(addr, len))
+        return false;
     mb_ext_wren();
     if (mb_spi_err)
         return false;
@@ -655,6 +690,204 @@ static bool mb_ext_program(uint32_t addr, const uint8_t *data, uint32_t len)
         len  -= n;
     }
     return true;
+}
+
+/* Power-loss recovery journal for K10 RFPARA restore. The marker is written
+ * only after the staged 0x1000-byte image has been verified. A valid marker
+ * therefore always points to a complete recovery source. */
+#define MB_K10_CAL_MARKER_MAGIC   0x314C4143u /* "CAL1" */
+#define MB_K10_CAL_MARKER_VERSION 1u
+
+_Static_assert(MB_K10_CAL_SIZE == MB_K10_CAL_SECTOR_SPAN,
+               "K10 calibration backup must cover one complete sector");
+_Static_assert(MB_K10_CAL_MARKER_BASE ==
+               MB_K10_CAL_STAGE_BASE + MB_K10_CAL_SECTOR_SPAN,
+               "K10 calibration marker must follow the staged sector");
+
+typedef struct {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t destination;
+    uint32_t payload_size;
+    uint32_t payload_crc32;
+    uint32_t image_crc32;
+    uint32_t header_crc32;
+    uint32_t reserved;
+} mb_k10_cal_marker_t;
+
+_Static_assert(sizeof(mb_k10_cal_marker_t) == 32u,
+               "K10 calibration marker must stay 32 bytes");
+
+static uint8_t mb_k10_cal_crc(uint32_t address, uint32_t size, uint32_t *out_crc)
+{
+    mb_spi_err = 0;
+    const uint32_t crc = mb_ext_image_crc32(address, size);
+    if (mb_spi_err)
+        return MB_ERR_SPI;
+    *out_crc = crc;
+    return MB_OK;
+}
+
+static bool mb_k10_cal_marker_valid(const mb_k10_cal_marker_t *marker)
+{
+    return marker->magic == MB_K10_CAL_MARKER_MAGIC &&
+           marker->version == MB_K10_CAL_MARKER_VERSION &&
+           marker->destination == MB_K10_CAL_BASE &&
+           marker->payload_size == MB_K10_CAL_SIZE &&
+           marker->header_crc32 ==
+               MB_Crc32Bytes((const uint8_t *)marker,
+                             offsetof(mb_k10_cal_marker_t, header_crc32));
+}
+
+static uint8_t mb_k10_cal_read_marker(mb_k10_cal_marker_t *marker)
+{
+    mb_spi_err = 0;
+    mb_ext_read(MB_K10_CAL_MARKER_BASE, (uint8_t *)marker, sizeof(*marker));
+    return mb_spi_err ? MB_ERR_SPI : MB_OK;
+}
+
+static uint8_t mb_k10_cal_restore_stage(const mb_k10_cal_marker_t *marker)
+{
+    uint8_t chunk[128];
+    uint32_t crc;
+    uint8_t status = mb_k10_cal_crc(MB_K10_CAL_STAGE_BASE,
+                                    MB_K10_CAL_SECTOR_SPAN, &crc);
+    if (status != MB_OK || crc != marker->image_crc32)
+        return status != MB_OK ? status : MB_ERR_CRC;
+    status = mb_k10_cal_crc(MB_K10_CAL_STAGE_BASE, MB_K10_CAL_SIZE, &crc);
+    if (status != MB_OK || crc != marker->payload_crc32)
+        return status != MB_OK ? status : MB_ERR_CRC;
+
+    mb_k10_cal_commit_active = true;
+    for (uint32_t off = 0; off < MB_K10_CAL_SECTOR_SPAN; off += MB_EXT_SECTOR)
+    {
+        if (!mb_ext_sector_erase(MB_K10_CAL_BASE + off))
+        {
+            mb_k10_cal_commit_active = false;
+            return MB_ERR_SPI;
+        }
+    }
+    for (uint32_t off = 0; off < MB_K10_CAL_SECTOR_SPAN; off += sizeof(chunk))
+    {
+        uint32_t len = MB_K10_CAL_SECTOR_SPAN - off;
+        if (len > sizeof(chunk)) len = sizeof(chunk);
+        mb_ext_read(MB_K10_CAL_STAGE_BASE + off, chunk, len);
+        if (mb_spi_err || !mb_ext_program(MB_K10_CAL_BASE + off, chunk, len))
+        {
+            mb_k10_cal_commit_active = false;
+            return MB_ERR_SPI;
+        }
+    }
+    mb_k10_cal_commit_active = false;
+
+    status = mb_k10_cal_crc(MB_K10_CAL_BASE, MB_K10_CAL_SECTOR_SPAN, &crc);
+    if (status != MB_OK || crc != marker->image_crc32)
+        return status != MB_OK ? status : MB_ERR_CRC;
+
+    /* Commit is durable. Erasing the marker last makes every earlier power
+     * loss recoverable; a loss during this erase is harmless because RFPARA
+     * has already passed the complete-image CRC. */
+    if (!mb_ext_sector_erase(MB_K10_CAL_MARKER_BASE))
+        return MB_ERR_SPI;
+    return MB_OK;
+}
+
+uint8_t MB_K10CalibrationCrc(uint32_t *out_crc)
+{
+    if (out_crc == NULL)
+        return MB_ERR_SIZE;
+    return mb_k10_cal_crc(MB_K10_CAL_BASE, MB_K10_CAL_SIZE, out_crc);
+}
+
+uint8_t MB_K10CalibrationRead(uint32_t offset, uint8_t *data, uint16_t len)
+{
+    if (data == NULL || len == 0u || len > 128u ||
+        offset > MB_K10_CAL_SIZE || len > MB_K10_CAL_SIZE - offset)
+        return MB_ERR_SIZE;
+    mb_spi_err = 0;
+    mb_ext_read(MB_K10_CAL_BASE + offset, data, len);
+    return mb_spi_err ? MB_ERR_SPI : MB_OK;
+}
+
+uint8_t MB_K10CalibrationStageBegin(void)
+{
+    mb_spi_err = 0;
+    for (uint32_t off = 0; off < MB_K10_CAL_SECTOR_SPAN + MB_EXT_SECTOR;
+         off += MB_EXT_SECTOR)
+        if (!mb_ext_sector_erase(MB_K10_CAL_STAGE_BASE + off))
+            return MB_ERR_SPI;
+    return MB_OK;
+}
+
+uint8_t MB_K10CalibrationStageWrite(uint32_t offset, const uint8_t *data, uint16_t len)
+{
+    if (data == NULL || len == 0u || len > 128u ||
+        offset > MB_K10_CAL_SIZE || len > MB_K10_CAL_SIZE - offset)
+        return MB_ERR_SIZE;
+    mb_spi_err = 0;
+    return mb_ext_program(MB_K10_CAL_STAGE_BASE + offset, data, len)
+         ? MB_OK : MB_ERR_SPI;
+}
+
+uint8_t MB_K10CalibrationCommit(uint32_t expected_crc, uint32_t *out_crc)
+{
+    uint32_t crc;
+    uint8_t status;
+    mb_k10_cal_marker_t marker;
+
+    if (out_crc == NULL)
+        return MB_ERR_SIZE;
+    status = mb_k10_cal_crc(MB_K10_CAL_STAGE_BASE, MB_K10_CAL_SIZE, &crc);
+    if (status != MB_OK || crc != expected_crc)
+        return status != MB_OK ? status : MB_ERR_CRC;
+
+    status = mb_k10_cal_crc(MB_K10_CAL_STAGE_BASE,
+                            MB_K10_CAL_SECTOR_SPAN, &crc);
+    if (status != MB_OK)
+        return status;
+
+    memset(&marker, 0, sizeof(marker));
+    marker.magic         = MB_K10_CAL_MARKER_MAGIC;
+    marker.version       = MB_K10_CAL_MARKER_VERSION;
+    marker.destination   = MB_K10_CAL_BASE;
+    marker.payload_size  = MB_K10_CAL_SIZE;
+    marker.payload_crc32 = expected_crc;
+    marker.image_crc32   = crc;
+    marker.header_crc32  = MB_Crc32Bytes((const uint8_t *)&marker,
+                                         offsetof(mb_k10_cal_marker_t, header_crc32));
+    if (!mb_ext_program(MB_K10_CAL_MARKER_BASE,
+                        (const uint8_t *)&marker, sizeof(marker)))
+        return MB_ERR_SPI;
+
+    mb_k10_cal_marker_t check;
+    status = mb_k10_cal_read_marker(&check);
+    if (status != MB_OK || !mb_k10_cal_marker_valid(&check) ||
+        memcmp(&check, &marker, sizeof(marker)) != 0)
+        return status != MB_OK ? status : MB_ERR_CRC;
+
+    status = mb_k10_cal_restore_stage(&marker);
+    if (status != MB_OK)
+        return status;
+    *out_crc = expected_crc;
+    return MB_OK;
+}
+
+uint8_t MB_K10CalibrationRecover(void)
+{
+    mb_k10_cal_marker_t marker;
+    uint8_t status = mb_k10_cal_read_marker(&marker);
+    if (status != MB_OK)
+        return status;
+    if (marker.magic == 0xFFFFFFFFu)
+        return MB_OK;
+    if (!mb_k10_cal_marker_valid(&marker))
+        return MB_ERR_CRC;
+
+    uint32_t crc;
+    status = mb_k10_cal_crc(MB_K10_CAL_BASE, MB_K10_CAL_SECTOR_SPAN, &crc);
+    if (status == MB_OK && crc == marker.image_crc32)
+        return mb_ext_sector_erase(MB_K10_CAL_MARKER_BASE) ? MB_OK : MB_ERR_SPI;
+    return mb_k10_cal_restore_stage(&marker);
 }
 
 /* Read + validate a slot header only (no CRC recompute), via polled reads. */
@@ -798,8 +1031,8 @@ _Static_assert(sizeof(fw_assets_header_t) == MB_ASSET_HEADER_SIZE,
 _Static_assert((MB_ASSET_REGION_BASE % MB_EXT_SECTOR) == 0u &&
                (MB_ASSET_SLOT_SIZE % MB_EXT_SECTOR) == 0u,
                "asset zones must be whole 4 KiB sectors");
-_Static_assert(MB_ASSET_REGION_BASE + MB_SLOT_COUNT * MB_ASSET_SLOT_SIZE <= 0x001DE000u,
-               "asset zones must end below the Sonic 4K reserve");
+_Static_assert(MB_ASSET_REGION_BASE + MB_SLOT_COUNT * MB_ASSET_SLOT_SIZE == 0x00400000u,
+               "asset zones must end at the external flash boundary");
 
 static uint32_t mb_asset_base(uint8_t slot)
 {
@@ -1170,6 +1403,52 @@ uint8_t MB_BankErase(uint8_t bank)
 
     return MB_OK;
 }
+
+#ifdef ENABLE_FEAT_F4HWN_CPY_CFG
+uint8_t MB_BankCopy(uint8_t src, uint8_t dst, mb_progress_fn progress)
+{
+    if (src >= MB_BANK_COUNT || dst >= MB_BANK_COUNT || src == dst)
+        return MB_ERR_SLOT;
+
+    const uint32_t from = MB_BankBase(src);
+    const uint32_t to   = MB_BankBase(dst);
+    uint8_t page[MB_EXT_PAGE];
+
+    /* The destination changes behind the driver's back (see MB_BankErase). */
+    PY25Q16_InvalidateCache();
+
+    mb_spi_err = 0;
+    mb_spi_polled_mode();
+    for (uint32_t off = 0; off < MB_BANK_SIZE; off += MB_EXT_PAGE)
+    {
+        if ((off & (MB_EXT_SECTOR - 1u)) == 0u)
+        {
+            if (!mb_ext_sector_erase(to + off))
+                return MB_ERR_SPI;
+            if (progress)
+                progress(off, MB_BANK_SIZE);
+        }
+
+        mb_ext_read(from + off, page, MB_EXT_PAGE);
+        if (mb_spi_err)
+            return MB_ERR_SPI;
+
+        bool erased = true;
+        for (uint32_t i = 0; i < MB_EXT_PAGE && erased; i++)
+            erased = page[i] == 0xFFu;
+        if (!erased && !mb_ext_page_program(to + off, page, MB_EXT_PAGE))
+            return MB_ERR_SPI;
+    }
+
+    const uint32_t crc_from = mb_ext_image_crc32(from, MB_BANK_SIZE);
+    const uint32_t crc_to   = mb_ext_image_crc32(to, MB_BANK_SIZE);
+    if (mb_spi_err)
+        return MB_ERR_SPI;
+    if (progress)
+        progress(MB_BANK_SIZE, MB_BANK_SIZE);
+    return crc_from == crc_to ? MB_OK : MB_ERR_CRC;
+}
+#endif
 
 /* -------------------------------------------------------------------------- */
 /* Slot 0 self-backup (base firmware).                                        */

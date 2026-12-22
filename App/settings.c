@@ -1,6 +1,7 @@
 /* Copyright 2025 muzkr https://github.com/muzkr
  * Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,7 +24,9 @@
 #endif
 #include "driver/bk1080.h"
 #include "driver/bk4819.h"
+#include "driver/backlight.h"
 #include "driver/py25q16.h"
+#include "external/printf/printf.h"
 #ifdef ENABLE_FEAT_F4HWN_SET_FNT
     #include "font.h"
 #endif
@@ -85,7 +88,7 @@ void SETTINGS_InitEEPROM(void)
             configByte[4] &= (uint8_t)~0x01;  // KEY_LOCK = 0
             configByte[4] &= (uint8_t)~0x02;  // MENU_LOCK = 0
             configByte[4] &= (uint8_t)~0x3C;  // SET_KEY = 0
-            //configByte[4] &= (uint8_t)~0x40;  // SET_NAV = 0
+            configByte[4] &= (uint8_t)~0x40;  // legacy SET_NAV bit: fixed K1 layout
 
             PY25Q16_WriteBuffer(0x00A000, configByte, sizeof(configByte), false);
 
@@ -185,11 +188,18 @@ void SETTINGS_InitEEPROM(void)
         gEeprom.NOAA_AUTO_SCAN   = (Data[3] <  2) ? Data[3] : false;
     #endif
     gEeprom.KEY_LOCK = (Data[4] & 0x01) != 0;
-    gEeprom.SET_NAV = (Data[4] & 0x40) != 0;
-    #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
-        gEeprom.MENU_LOCK = (Data[4] & 0x02) != 0;
-        gEeprom.SET_KEY = ((Data[4] >> 2) & 0x0F) > 4 ? 0 : (Data[4] >> 2) & 0x0F;
-    #endif
+    // MENU_LOCK and SET_KEY act only with RescueOps, but every edition keeps
+    // them, so the SetKey menu (N/A without RescueOps) shows the same value.
+    {
+        // An erased config byte (0xFF, e.g. written by a non-RescueOps build)
+        // has SET_KEY = 15, out of range: do not read its MENU_LOCK bit as a
+        // lock. On the UV-K10 Pro the RescueOps power-on combo (PTT + key)
+        // starts the stock bootloader instead, so a stray lock could not be
+        // undone from the radio.
+        const uint8_t rawKey = (Data[4] >> 2) & 0x0F;
+        gEeprom.SET_KEY   = rawKey > 4 ? 0 : rawKey;
+        gEeprom.MENU_LOCK = (Data[4] & 0x02) != 0 && rawKey <= 4;
+    }
     #ifdef ENABLE_VOX
         gEeprom.VOX_SWITCH       = (Data[5] <  2) ? Data[5] : false;
         gEeprom.VOX_LEVEL        = (Data[6] < 10) ? Data[6] : 1;
@@ -270,6 +280,11 @@ gEeprom.FreqChannel[1]   = IS_FREQ_CHANNEL(Data16[5]) ? Data16[5] : (FREQ_CHANNE
         } __attribute__((packed)) fmCfg;
         PY25Q16_ReadBuffer(0x00A020, &fmCfg, 4);
 
+        // Never saved (erased flash): band would read 3 (64-76 MHz), default
+        // to 87.5-108 MHz instead. A saved block always has a valid frequency.
+        if (fmCfg.selFreq == 0xFFFF)
+            fmCfg.band = 0;
+
         gEeprom.FM_Band = fmCfg.band;
         //gEeprom.FM_Space = fmCfg.space;
 
@@ -296,6 +311,28 @@ gEeprom.FreqChannel[1]   = IS_FREQ_CHANNEL(Data16[5]) ? Data16[5] : (FREQ_CHANNE
     gEeprom.KEY_1_LONG_PRESS_ACTION      = (Data[2] < ACTION_OPT_LEN) ? Data[2] : ACTION_OPT_NONE;
     gEeprom.KEY_2_SHORT_PRESS_ACTION     = (Data[3] < ACTION_OPT_LEN) ? Data[3] : ACTION_OPT_SCAN;
     gEeprom.KEY_2_LONG_PRESS_ACTION      = (Data[4] < ACTION_OPT_LEN) ? Data[4] : ACTION_OPT_NONE;
+    {   // UV-K10 Pro blue side key
+        uint8_t k3[2];
+        PY25Q16_ReadBuffer(K10_KEY3_ADDR, k3, sizeof(k3));
+        gK10Key3ShortAction = (k3[0] < ACTION_OPT_LEN) ? k3[0] : ACTION_OPT_NONE;
+        gK10Key3LongAction  = (k3[1] < ACTION_OPT_LEN) ? k3[1] : ACTION_OPT_NONE;
+    }
+    {   // UV-K10 Pro RGB backlight
+        uint8_t rgb[4];
+        PY25Q16_ReadBuffer(K10_RGB_ADDR, rgb, sizeof(rgb));
+        if (rgb[3] != K10_RGB_MAGIC)
+        {
+            rgb[0] = K10_RGB_DEFAULT_RED;
+            rgb[1] = K10_RGB_DEFAULT_GREEN;
+            rgb[2] = K10_RGB_DEFAULT_BLUE;
+        }
+        BACKLIGHT_SetRGB(rgb[0], rgb[1], rgb[2]);
+    }
+    {   // UV-K10 Pro keypad mapping profile
+        uint8_t keymap;
+        PY25Q16_ReadBuffer(K10_KEYPAD_MAP_ADDR, &keymap, sizeof(keymap));
+        gK10KeypadMap = keymap <= K10_KEYPAD_MAP_K10 ? keymap : K10_KEYPAD_MAP_K1;
+    }
     gEeprom.SCAN_RESUME_MODE             = (Data[5] < 105)            ? Data[5] : 14;
     gEeprom.AUTO_KEYPAD_LOCK             = (Data[6] < 41)             ? Data[6] : 0;
 #ifdef ENABLE_FEAT_F4HWN
@@ -331,7 +368,10 @@ gEeprom.FreqChannel[1]   = IS_FREQ_CHANNEL(Data16[5]) ? Data16[5] : (FREQ_CHANNE
     gEeprom.ROGER                          = (Data[1] <  3) ? Data[1] : ROGER_MODE_OFF;
     gEeprom.REPEATER_TAIL_TONE_ELIMINATION = (Data[2] < 11) ? Data[2] : 0;
     gEeprom.TX_VFO                         = (Data[3] <  2) ? Data[3] : 0;
-    gEeprom.BATTERY_TYPE                   = (Data[4] < BATTERY_TYPE_UNKNOWN) ? Data[4] : BATTERY_TYPE_1600_MAH;
+    // Only the types the menu offers are kept (on the UV-K10 Pro: K10 packs).
+    // A UV-K1/K5 type left by an older build switches to the K10 default.
+    gEeprom.BATTERY_TYPE                   = (Data[4] >= BATTERY_TYPE_MENU_MIN && Data[4] <= BATTERY_TYPE_MENU_MAX)
+                                           ? Data[4] : BATTERY_TYPE_DEFAULT;
 
     // 0ED0..0ED7
     PY25Q16_ReadBuffer(0x00A0A8 + 0x40, Data, 8);
@@ -567,6 +607,12 @@ gEeprom.FreqChannel[1]   = IS_FREQ_CHANNEL(Data16[5]) ? Data16[5] : (FREQ_CHANNE
     #endif
 }
 
+#ifdef K10_STOCK_CAL
+#define K10_SHIFT + K10_CAL_SHIFT     // read the K10 factory calibration
+#else
+#define K10_SHIFT
+#endif
+
 void SETTINGS_LoadCalibration(void)
 {
 //  uint8_t Mic;
@@ -583,7 +629,7 @@ void SETTINGS_LoadCalibration(void)
     memcpy(gEEPROM_RSSI_CALIB[2], gEEPROM_RSSI_CALIB[0], 8);
 
     // 0x1F40
-    PY25Q16_ReadBuffer(0x010000 + 0x140, gBatteryCalibration, 12);
+    PY25Q16_ReadBuffer(0x010000 + 0x140 K10_SHIFT, gBatteryCalibration, 12);
     if (gBatteryCalibration[0] >= 5000)
     {
         gBatteryCalibration[0] = 1900;
@@ -595,15 +641,27 @@ void SETTINGS_LoadCalibration(void)
     // service -> reset (reboot loop). Fall back to a nominal value (RAM only).
     // Bounds match the MENU_BATCAL accepted range [1500, 3500] so a legitimate
     // calibration is never overwritten.
+    // UV-K10 Pro: its battery divider differs from the UV-K1. Measured: ADC
+    // IN8 raw 2624 at 8.054 V (BP1826SA 2S pack) -> 2624 * 760 / 805 = 2476.
+    // The UV-K1 value (2000) read 9.97 V and blocked TX ("voltage high").
     if (gBatteryCalibration[3] < 1500 || gBatteryCalibration[3] > 3500)
-        gBatteryCalibration[3] = 2000;
+        gBatteryCalibration[3] = 2476;
+#ifdef K10_STOCK_CAL
+    {   // BatCal set on this radio overrides the factory value (read-only)
+        uint8_t rec[3];
+        PY25Q16_ReadBuffer(K10_BATCAL_ADDR, rec, sizeof(rec));
+        const uint16_t cal = (uint16_t)(rec[0] | ((uint16_t)rec[1] << 8));
+        if (rec[2] == K10_BATCAL_MAGIC && cal >= 1500 && cal <= 3500)
+            gBatteryCalibration[3] = cal;
+    }
+#endif
     gBatteryCalibration[5] = 2300;
 
     #ifdef ENABLE_VOX
         // 0x1F50
-        PY25Q16_ReadBuffer(0x010000 + 0x150 + (gEeprom.VOX_LEVEL * 2), &gEeprom.VOX1_THRESHOLD, 2);
+        PY25Q16_ReadBuffer(0x010000 + 0x150 K10_SHIFT + (gEeprom.VOX_LEVEL * 2), &gEeprom.VOX1_THRESHOLD, 2);
         // 0x1F68
-        PY25Q16_ReadBuffer(0x010000 + 0x168 + (gEeprom.VOX_LEVEL * 2), &gEeprom.VOX0_THRESHOLD, 2);
+        PY25Q16_ReadBuffer(0x010000 + 0x168 K10_SHIFT + (gEeprom.VOX_LEVEL * 2), &gEeprom.VOX0_THRESHOLD, 2);
     #endif
 
     //PY25Q16_ReadBuffer(0x1F80 + gEeprom.MIC_SENSITIVITY, &Mic, 1);
@@ -623,13 +681,14 @@ void SETTINGS_LoadCalibration(void)
         // radio 1 .. 04 00 46 00 50 00 2C 0E
         // radio 2 .. 05 00 46 00 50 00 2C 0E
         // 0x1F88
-        PY25Q16_ReadBuffer(0x010000 + 0x188, &Misc, 8);
+        PY25Q16_ReadBuffer(0x010000 + 0x188 K10_SHIFT, &Misc, 8);
 
         gEeprom.BK4819_XTAL_FREQ_LOW = (Misc.BK4819_XtalFreqLow >= -1000 && Misc.BK4819_XtalFreqLow <= 1000) ? Misc.BK4819_XtalFreqLow : 0;
         gEEPROM_1F8A                 = Misc.EEPROM_1F8A & 0x01FF;
         gEEPROM_1F8C                 = Misc.EEPROM_1F8C & 0x01FF;
         gEeprom.VOLUME_GAIN          = (Misc.VOLUME_GAIN < 64) ? Misc.VOLUME_GAIN : 58;
         gEeprom.DAC_GAIN             = (Misc.DAC_GAIN    < 16) ? Misc.DAC_GAIN    : 8;
+
 
         #ifdef ENABLE_FEAT_F4HWN
             gEeprom.VOLUME_GAIN_BACKUP   = gEeprom.VOLUME_GAIN;
@@ -855,20 +914,21 @@ void SETTINGS_FactoryReset(bool bIsAll)
         PY25Q16_SectorErase(0x00A000);
     }
 
-    // Reset navigation in every edition and lock controls in RescueOps editions.
+    // Reset the legacy navigation bit and lock controls in RescueOps editions.
     uint8_t Data8[0x10];
     PY25Q16_ReadBuffer(0x00A000, Data8, sizeof(Data8));
 
-    // SET_NAV to false
-    Data8[4] &= (uint8_t)~0x40;  // Clear bit 6 (SET_NAV) for UV-K1 by default
+    // Navigation is permanently the UV-K1 layout; bit 6 is now reserved.
+    Data8[4] &= (uint8_t)~0x40;
+
+    // MENU_LOCK, KEY_LOCK and SET_KEY to 0 in every edition: the sector was
+    // just erased (0xFF), and a build without RescueOps would otherwise leave
+    // a MENU_LOCK that a RescueOps build sharing the config then honours.
+    Data8[4] &= (uint8_t)~0x01;
+    Data8[4] &= (uint8_t)~0x02;
+    Data8[4] &= (uint8_t)~0x3C;  // Clear bits 2-5 (SET_KEY)
 
     #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
-        // MENU_LOCK & KEY_LOCK to 0
-        Data8[4] &= (uint8_t)~0x01;
-        Data8[4] &= (uint8_t)~0x02;
-
-        // SET_KEY to 0
-        Data8[4] &= (uint8_t)~0x3C;  // Clear bits 2-5 (SET_KEY)
 
         #ifdef ENABLE_FEAT_F4HWN_RESET_VFO
             Data8[7] = (1 & 0x01);
@@ -878,14 +938,12 @@ void SETTINGS_FactoryReset(bool bIsAll)
     PY25Q16_WriteBuffer(0x00A000, Data8, sizeof(Data8), false);
 
     // Keep RAM consistent with the persisted defaults.
-    gEeprom.SET_NAV = false;
     #ifdef ENABLE_FEAT_F4HWN_SET_FNT
         if (bIsAll)
             gSetting_set_fnt = FONT_VARIANT_DEFAULT;
     #endif
-    #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
-        gEeprom.MENU_LOCK = 0;
-    #endif
+    gEeprom.MENU_LOCK = 0;
+    gEeprom.SET_KEY = 0;
 
     // Reset VFO for the first time...
     #ifdef ENABLE_FEAT_F4HWN_RESET_VFO
@@ -935,6 +993,28 @@ void SETTINGS_SaveFM(void)
         PY25Q16_WriteBuffer(0x00A028, gFM_Channels, sizeof(gFM_Channels), false);
     }
 #endif
+
+uint8_t gK10Key3ShortAction;
+uint8_t gK10Key3LongAction;
+uint8_t gK10KeypadMap;
+
+void SETTINGS_K10SaveKey3(void)
+{
+    const uint8_t k3[2] = { gK10Key3ShortAction, gK10Key3LongAction };
+    PY25Q16_WriteBuffer(K10_KEY3_ADDR, k3, sizeof(k3), false);
+}
+
+void SETTINGS_K10SaveRgb(uint8_t red, uint8_t green, uint8_t blue)
+{
+    const uint8_t rgb[4] = { red, green, blue, K10_RGB_MAGIC };
+    PY25Q16_WriteBuffer(K10_RGB_ADDR, rgb, sizeof(rgb), false);
+}
+
+void SETTINGS_K10SaveKeypadMap(void)
+{
+    PY25Q16_WriteBuffer(K10_KEYPAD_MAP_ADDR, &gK10KeypadMap,
+                        sizeof(gK10KeypadMap), false);
+}
 
 void SETTINGS_SaveVfoIndices(void)
 {
@@ -1001,20 +1081,10 @@ void SETTINGS_SaveSettings(void)
         State[3] = false;
     #endif
 
-    #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
-        State[4] =
-            (gEeprom.KEY_LOCK        ? 0x01 : 0) |
-            (gEeprom.MENU_LOCK       ? 0x02 : 0) |
-            ((gEeprom.SET_KEY & 0x0F) << 2)      |
-            (gEeprom.SET_NAV  ? 0x40 : 0);
-    #else
-        // A non-RescueOps preset owns KEY_LOCK and SET_NAV. Preserve the
-        // RescueOps-only MENU_LOCK and SET_KEY fields plus the reserved bit.
-        PY25Q16_ReadBuffer(0x00A004, &State[4], 1);
-        State[4] = (State[4] & 0xBEu) |
-                   (gEeprom.KEY_LOCK ? 0x01u : 0u) |
-                   (gEeprom.SET_NAV ? 0x40u : 0u);
-    #endif
+    State[4] =
+        (gEeprom.KEY_LOCK        ? 0x01 : 0) |
+        (gEeprom.MENU_LOCK       ? 0x02 : 0) |
+        ((gEeprom.SET_KEY & 0x0F) << 2);
 
     #ifdef ENABLE_VOX
         State[5] = gEeprom.VOX_SWITCH;
@@ -1338,8 +1408,125 @@ void SETTINGS_SaveChannel(uint16_t Channel, uint8_t VFO, const VFO_Info_t *pVFO,
 
 void SETTINGS_SaveBatteryCalibration(const uint16_t * batteryCalibration)
 {
+#ifdef K10_STOCK_CAL
+    // UV-K10 Pro: the factory calibration sector (0x20000) is read-only for
+    // this firmware and 0x10140 holds stock VFOs: the BatCal divisor goes to
+    // the settings sector instead, and is read back over the factory value.
+    const uint16_t cal = batteryCalibration[3];
+    const uint8_t rec[3] = { (uint8_t)cal, (uint8_t)(cal >> 8), K10_BATCAL_MAGIC };
+    PY25Q16_WriteBuffer(K10_BATCAL_ADDR, rec, sizeof(rec), false);
+#else
     // 0x1F40
     PY25Q16_WriteBuffer(0x010000 + 0x140, batteryCalibration, 12, false);
+#endif
+}
+
+/* Keep the callsign characters of s[0..SETTINGS_MY_CALL_LEN), upper-cased, in
+ * place; NUL-pad up to s[SETTINGS_MY_CALL_LEN]. Erased bytes, spaces and
+ * padding drop out. */
+void SETTINGS_CleanMyCall(char *s)
+{
+    uint8_t n = 0;
+    for (uint8_t i = 0; i < SETTINGS_MY_CALL_LEN; i++) {
+        char c = s[i];
+        if (c >= 'a' && c <= 'z')
+            c -= 32;
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '/')
+            s[n++] = c;
+    }
+    memset(s + n, 0, SETTINGS_MY_CALL_LEN + 1u - n);
+}
+
+void SETTINGS_FetchMyCall(char *call)
+{
+    PY25Q16_ReadBuffer(SETTINGS_MY_CALL_ADDR, call, SETTINGS_MY_CALL_LEN);
+    SETTINGS_CleanMyCall(call);
+}
+
+void SETTINGS_SaveMyCall(const char *call)
+{
+    char buf[SETTINGS_MY_CALL_LEN + 1];
+    memcpy(buf, call, SETTINGS_MY_CALL_LEN);
+    SETTINGS_CleanMyCall(buf);
+    PY25Q16_WriteBuffer(SETTINGS_MY_CALL_ADDR, buf, SETTINGS_MY_CALL_LEN, false);
+}
+
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+/* RfLog: on/off and a format marker; off without the marker. */
+bool SETTINGS_FetchRfLog(void)
+{
+    uint8_t rec[2];
+    PY25Q16_ReadBuffer(SETTINGS_RF_LOG_ADDR, rec, sizeof(rec));
+    return rec[1] == SETTINGS_RF_LOG_MAGIC && rec[0] == 1u;
+}
+
+void SETTINGS_SaveRfLog(bool on)
+{
+    const uint8_t rec[2] = { on ? 1u : 0u, SETTINGS_RF_LOG_MAGIC };
+    PY25Q16_WriteBuffer(SETTINGS_RF_LOG_ADDR, rec, sizeof(rec), false);
+}
+#endif
+
+/* The APRS options: packed flags and a format marker. The legacy record held
+ * only AprsRx, as byte 0. */
+uint8_t SETTINGS_FetchAprsOptions(void)
+{
+    uint8_t rec[2];
+    PY25Q16_ReadBuffer(K10_APRS_ADDR, rec, sizeof(rec));
+    if (rec[1] == K10_APRS_MAGIC)
+        return rec[0] & APRS_OPT_MASK;
+    if (rec[1] == K10_APRS_MAGIC_LEGACY && rec[0] != 0u)
+        return APRS_OPT_LISTEN;
+    return 0u;
+}
+
+void SETTINGS_SaveAprsOptions(uint8_t options)
+{
+    const uint8_t rec[2] = { (uint8_t)(options & APRS_OPT_MASK), K10_APRS_MAGIC };
+    PY25Q16_WriteBuffer(K10_APRS_ADDR, rec, sizeof(rec), false);
+}
+
+// UV-K10 Pro GNSS: 4 bytes at K10_GPS_ADDR = enabled, tz index, dst, marker.
+void SETTINGS_FetchGps(gps_settings_t *gps)
+{
+    uint8_t rec[4];
+    PY25Q16_ReadBuffer(K10_GPS_ADDR, rec, sizeof(rec));
+    if (rec[3] == K10_GPS_MAGIC) {
+        gps->enabled = rec[0] != 0;
+        gps->tz      = rec[1] < GPS_TZ_COUNT ? rec[1] : GPS_TZ_DEFAULT;
+        gps->dst     = rec[2] != 0;
+    } else {
+        gps->enabled = 0;   // off until switched on in the menu (still experimental)
+        gps->tz      = GPS_TZ_DEFAULT;
+        gps->dst     = 0;
+    }
+}
+
+void SETTINGS_SaveGps(const gps_settings_t *gps)
+{
+    const uint8_t rec[4] = { gps->enabled, gps->tz, gps->dst, K10_GPS_MAGIC };
+    PY25Q16_WriteBuffer(K10_GPS_ADDR, rec, sizeof(rec), false);
+}
+
+/* Every UTC offset in use, in quarter hours (Nepal +5:45, Chatham +12:45,
+ * Eucla +8:45, Marquesas -9:30, Newfoundland -3:30...). */
+static const int8_t gpsTzQuarters[GPS_TZ_COUNT] = {
+    -48, -44, -40, -38, -36, -32, -28, -24, -20, -16,
+    -14, -12,  -8,  -4,   0,   4,   8,  12,  14,  16,
+     18,  20,  22,  23,  24,  26,  28,  32,  35,  36,
+     38,  40,  42,  44,  48,  51,  52,  56
+};
+
+void SETTINGS_FormatGpsTz(char *s, uint8_t tz)
+{
+    const int8_t q = gpsTzQuarters[tz < GPS_TZ_COUNT ? tz : GPS_TZ_UTC];
+    const uint8_t a = (uint8_t)(q < 0 ? -q : q);
+    sprintf(s, "UTC%c%02u:%02u", q < 0 ? '-' : '+', a / 4, (a % 4) * 15);
+}
+
+int16_t SETTINGS_GpsTzMinutes(uint8_t tz)
+{
+    return (int16_t)(gpsTzQuarters[tz < GPS_TZ_COUNT ? tz : GPS_TZ_UTC] * 15);
 }
 
 void SETTINGS_SaveChannelName(uint16_t channel, const char * name)
@@ -1413,11 +1600,16 @@ void SETTINGS_UpdateChannel(uint16_t channel, const VFO_Info_t *pVFO, bool keep)
 #ifdef ENABLE_FEAT_F4HWN_VOL
     void SETTINGS_WriteCurrentVol(void)
     {
+#ifdef K10_STOCK_CAL
+        // UV-K10 Pro: never write the calibration sector; not persisted.
+        return;
+#else
         uint8_t State[8];
         // 0x1F88
         PY25Q16_ReadBuffer(0x010000 + 0x188, State, sizeof(State));
         State[6] = gEeprom.VOLUME_GAIN;
         PY25Q16_WriteBuffer(0x010000 + 0x188, State, sizeof(State), false);
+#endif
     }
 #endif
 

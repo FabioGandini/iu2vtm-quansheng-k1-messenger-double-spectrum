@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,6 +20,9 @@
 
 #ifdef ENABLE_FEAT_F4HWN_FULL_WATCH
     #include "app/app.h"
+#endif
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    #include "app/aprs.h"
 #endif
 #include "app/dtmf.h"
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
@@ -46,6 +50,46 @@ VFO_Info_t    *gRxVfo;
 VFO_Info_t    *gCurrentVfo;
 DCS_CodeType_t gCurrentCodeType;
 VfoState_t     VfoState[2];
+
+#ifdef K10_STOCK_CAL
+static uint8_t RADIO_InterpolateK10Power(
+    const uint8_t settingLow,
+    const uint8_t settingHigh,
+    const int32_t frequencyLow,
+    const int32_t frequencyHigh,
+    const int32_t frequency)
+{
+    // Work in 1 kHz units so the signed 32-bit product cannot overflow on
+    // the extended receive ranges. TX power calibration does not need finer
+    // frequency resolution.
+    const int32_t span   = (frequencyHigh - frequencyLow) / 100;
+    const int32_t offset = (frequency - frequencyLow) / 100;
+    const int32_t delta  = (int32_t)settingHigh - settingLow;
+
+    return (uint8_t)(settingLow + (delta * offset) / span);
+}
+
+static uint8_t RADIO_CalculateK10OutputPower(
+    const uint8_t settingLow,
+    const uint8_t settingMid,
+    const uint8_t settingHigh,
+    const int32_t lowerLimit,
+    const int32_t middle,
+    const int32_t upperLimit,
+    const int32_t frequency)
+{
+    if (frequency <= lowerLimit)
+        return settingLow;
+
+    if (frequency >= upperLimit)
+        return settingHigh;
+
+    if (frequency <= middle)
+        return RADIO_InterpolateK10Power(settingLow, settingMid, lowerLimit, middle, frequency);
+
+    return RADIO_InterpolateK10Power(settingMid, settingHigh, middle, upperLimit, frequency);
+}
+#endif
 
 const char gModulationStr[MODULATION_UKNOWN][4] = {
     [MODULATION_FM]="FM",
@@ -575,14 +619,38 @@ void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
             &pInfo->SquelchOpenGlitchThresh      // 100   100
         };
 
+#ifdef K10_STOCK_CAL
+        // K10 record: (base, step) pairs in the order rssiOpen, rssiClose,
+        // noiseOpen, noiseClose, glitchOpen, glitchClose; value = base +
+        // (level - 1) * step, noise clipped to 127 (stock FUN_080056cc).
+        (void)Base;
+        {
+            static const uint8_t k10Order[6] = {0, 1, 2, 3, 4, 5}; // sq_ptrs index -> record pair
+            // (stock: pair 4 -> REG_4D = close glitch, pair 5 -> REG_4E = open glitch)
+            int8_t rec[12];
+            PY25Q16_ReadBuffer(K10_CAL_SQUELCH + (uint32_t)Band * 24u, rec, sizeof(rec));
+            const int lvl = gEeprom.SQUELCH_LEVEL - 1;
+            for (uint8_t i = 0; i < 6; i++) {
+                const uint8_t k = k10Order[i];
+                int v = (uint8_t)rec[2 * k] + lvl * rec[2 * k + 1];
+                if (v < 0)   v = 0;
+                if (v > 255) v = 255;
+                if (k == 2 || k == 3) { if (v > 127) v = 127; }
+                *sq_ptrs[i] = (uint8_t)v;
+            }
+        }
+#else
         for(uint8_t i = 0; i < 6; i++) {
             PY25Q16_ReadBuffer(Base + (i * 0x10), sq_ptrs[i], 1);
         }
+#endif
 
         uint16_t noise_open   = pInfo->SquelchOpenNoiseThresh;
         uint16_t noise_close  = pInfo->SquelchCloseNoiseThresh;
 
-#if ENABLE_SQUELCH_MORE_SENSITIVE
+#if ENABLE_SQUELCH_MORE_SENSITIVE && !defined(K10_STOCK_CAL)
+        // (K10: the stock thresholds are used as is, like the stock firmware;
+        //  halving rssi_open put it below rssi_close and the squelch never held)
         uint16_t rssi_open    = pInfo->SquelchOpenRSSIThresh;
         uint16_t rssi_close   = pInfo->SquelchCloseRSSIThresh;
         uint16_t glitch_open  = pInfo->SquelchOpenGlitchThresh;
@@ -636,13 +704,42 @@ void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
     //      32 32 32 64 64 64 94 8c 8c ff ff ff ff ff ff ff 470 MHz
 
     uint8_t Txp[3];
-    uint8_t Op = 0; // Low eeprom calibration data 
     uint8_t currentPower = pInfo->OUTPUT_POWER;
 
     if (currentPower == OUTPUT_POWER_USER)
         currentPower = gSetting_set_pwr;
     else
         currentPower--;
+
+#ifdef K10_STOCK_CAL
+    // The K10 record contains the three bias points for Low, Mid and High,
+    // followed by the PA gain used by the stock firmware. The UV-K1-derived
+    // power divisors put the K10 LDMOS below its useful control range. Its
+    // response also differs sharply between VHF and UHF, so use separate
+    // empirical scaling around the calibrated Low and Mid settings.
+    static const uint8_t lowPercentVhf[5] = {76, 82, 86, 87, 92};
+    static const uint8_t lowPercentUhf[5] = {82, 86, 89, 92, 100};
+    static const uint8_t midPercentVhf = 105;
+    static const uint8_t midPercentUhf = 102;
+    const uint8_t *lowPercent = (Band == BAND3_137MHz) ? lowPercentVhf : lowPercentUhf;
+    const uint8_t midPercent = (Band == BAND3_137MHz) ? midPercentVhf : midPercentUhf;
+    uint8_t calibration[10];
+
+    PY25Q16_ReadBuffer(0x100D0 + K10_CAL_SHIFT + (Band * 16), calibration, sizeof(calibration));
+
+    for (uint8_t p = 0; p < ARRAY_SIZE(Txp); p++)
+    {
+        if (currentPower < ARRAY_SIZE(lowPercentVhf))
+            Txp[p] = ((uint16_t)calibration[p] * lowPercent[currentPower] + 50u) / 100u;
+        else if (currentPower == 5)
+            Txp[p] = MIN(((uint16_t)calibration[3 + p] * midPercent + 50u) / 100u, 255u);
+        else
+            Txp[p] = calibration[6 + p];
+    }
+
+    pInfo->TXP_CalculatedGain = calibration[9] & 0x3Fu;
+#else
+    uint8_t Op = 0; // Low eeprom calibration data
 
     if (currentPower == 5)
         Op = 1; // Mid eeprom calibration data
@@ -738,8 +835,13 @@ void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
         }
     #endif
 #endif
+#endif
 
+#ifdef K10_STOCK_CAL
+    pInfo->TXP_CalculatedSetting = RADIO_CalculateK10OutputPower(
+#else
     pInfo->TXP_CalculatedSetting = FREQUENCY_CalculateOutputPower(
+#endif
         Txp[0],
         Txp[1],
         Txp[2],
@@ -829,10 +931,16 @@ void RADIO_SetupRegisters(bool switchToForeground)
 
     BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE, false);
 
+    // BK4829 (UV-K10 Pro): REG_0C bit0 can stay asserted where the BK4819 would
+    // clear it, so this startup interrupt-drain never exits. Bound it so init
+    // proceeds. Harmless on a BK4819 (it exits on bit0==0 well before the cap).
+    uint16_t bkDrainGuard = 0;
     while (1)
     {
         const uint16_t Status = BK4819_ReadRegister(BK4819_REG_0C);
         if ((Status & 1u) == 0) // INTERRUPT REQUEST
+            break;
+        if (++bkDrainGuard > 50u)
             break;
 
         BK4819_WriteRegister(BK4819_REG_02, 0);
@@ -853,6 +961,10 @@ void RADIO_SetupRegisters(bool switchToForeground)
         Frequency = gRxVfo->pRX->Frequency;
     #endif
     BK4819_SetFrequency(Frequency);
+
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    APRS_OnRadioRetune();
+#endif
 
     // Keep the demodulator in sync when retuning without entering RX audio.
     RADIO_SetModulation(gRxVfo->Modulation);
@@ -1061,7 +1173,11 @@ static void RADIO_SetTxParametersEx(bool fm)
 
     SYSTEM_DelayMs(fm * 5);
 
+#ifdef K10_STOCK_CAL
+    BK4819_SetupPowerAmplifierWithGain(gCurrentVfo->TXP_CalculatedSetting, gCurrentVfo->TXP_CalculatedGain);
+#else
     BK4819_SetupPowerAmplifier(gCurrentVfo->TXP_CalculatedSetting, gCurrentVfo->pTX->Frequency);
+#endif
 
     SYSTEM_DelayMs(fm * 10);
 
@@ -1244,6 +1360,13 @@ void RADIO_SetVfoState(VfoState_t State)
 void RADIO_PrepareTX(void)
 {
     VfoState_t State = VFO_STATE_NORMAL;  // default to OK to TX
+
+#ifdef K10_TX_INHIBIT
+    // UV-K10 Pro: RF path not validated yet, never key the PA.
+    RADIO_SetVfoState(VFO_STATE_TX_DISABLE);
+    gFlagEndTransmission = false;
+    return;
+#endif
 
     if (gEeprom.DUAL_WATCH != DUAL_WATCH_OFF)
     {   // dual-RX is enabled

@@ -1,4 +1,5 @@
 /* Copyright 2025 muzkr https://github.com/muzkr
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -58,7 +59,7 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
                                                 // (written directly by app/foxhunt.c; concatenated
                                                 // here so aircopy clones them with the VFOs)
 
-    _MK_MAPPING(0x00A000, 0x00A000, 0x00A178),  // Settings * 16 Bytes (ex 0x004000)        0x00A000 -> 0x00A010
+    _MK_MAPPING(0x00A000, 0x00A000, 0x00A18B),  // Settings * 16 Bytes (ex 0x004000)        0x00A000 -> 0x00A010
                                                 // Settings * 16 Bytes (ex 0x005000)        0x00A010 -> 0x00A020
                                                 // Settings FM * 8 Bytes (0x006000)         0x00A020 -> 0x00A028
                                                 // MR FM * 128 Bytes (0x003000)             0x00A028 -> 0x00A0A8
@@ -71,10 +72,27 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
                                                 // Settings F4HWN * 8 Bytes (0x00C000)      0x00A158 -> 0x00A160
                                                 // Settings Version * 16 Bytes              0x00A160 -> 0x00A170
                                                 // Settings Mixed Scan Lists * 8 Bytes      0x00A170 -> 0x00A178
+                                                // UV-K10 Pro blue key F3 short/long         0x00A180 -> 0x00A182
+                                                // UV-K10 Pro RGB backlight + format marker  0x00A182 -> 0x00A186
+                                                // UV-K10 Pro GNSS settings + format marker  0x00A186 -> 0x00A18A
+                                                // UV-K10 Pro keypad mapping profile         0x00A18A -> 0x00A18B
 
-    _MK_MAPPING(0x010000, 0x00B000, 0x00B200),  // Calibration 512 Bytes!!!
+    // UV-K10 Pro resident APRS options + format marker (K10_APRS_ADDR,
+    // app/aprs.c) 0x00A18E -> 0x00A190, the MyCall station callsign
+    // (SETTINGS_MY_CALL_ADDR) 0x00A190 -> 0x00A19A, then RfLog + format
+    // marker (SETTINGS_RF_LOG_ADDR) 0x00A19A -> 0x00A19C. Mapped on their own
+    // so the BatCal record right before them (0x00A18B -> 0x00A18E) stays out
+    // of the view. CHIRP (its K10 driver uploads through 0x00A1A0) and
+    // AirCopy (its settings block at 0x00A180) carry them.
+    _MK_MAPPING(0x00A18E, 0x00A18E, 0x00A19C),
 
-    _MK_MAPPING(0x011000, 0x00C000, 0x00D000),  // Boot Logo sector (4 KB):
+    // UV-K10 Pro: the factory calibration is the stock sector 0x020000 (0x010000
+    // holds the stock VFOs). Keep this historical 512-byte read window for old
+    // tools only. UV Studio uses the dedicated 4 KiB RFPARA protocol;
+    // writes through EEPROM remain refused by the SPI driver guard.
+    _MK_MAPPING(0x020000, 0x00B000, 0x00B200),
+
+    _MK_MAPPING(0x200000, 0x00C000, 0x00D000),  // Boot Logo sector (4 KB), UV-K10 Pro compact map
                                                 // [0x00..0x07] 8-byte header (reserved)
                                                 // [0x08..0x407] 128x64 monochrome bitmap, 1024 Bytes
                                                 // ST7565-native: 8 pages * 128 columns, column-major LSB-top
@@ -82,7 +100,16 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
     // Not mapped, for documentation only (the EEPROM API uses 16-bit
     // addresses and could not reach a 32 KB window anyway):
     //
-    // 0x018000 -> 0x020000: RX/TX append-only log * 32 KB / 8 sectors
+    // 0x00A18B -> 0x00A18E (UV-K10 Pro): BatCal divisor + format marker
+    //                       (K10_BATCAL_ADDR). Per radio: kept out of the
+    //                       settings window so backups and AirCopy do not
+    //                       carry it to another radio.
+    //
+    // 0x0DE000 -> 0x0E0000 (UV-K10 Pro): APRS RX log * 8 KB / 2 sectors
+    //                       (ENABLE_FEAT_F4HWN_APRS, accessed directly by
+    //                       app/aprs.c, not through this layer)
+    //
+    // 0x201000 -> 0x209000 (UV-K10 Pro): RX/TX append-only log * 32 KB / 8 sectors
     //                       (ENABLE_FEAT_F4HWN_RXTX_LOG, accessed directly
     //                       by app/rxtx_log.c, not through this layer)
 };
@@ -140,8 +167,21 @@ static void AddrTranslate(uint16_t EEPROM_Addr, uint16_t Size, uint32_t *PY25Q16
         }
     }
 
+    // A hole ends where the next mapping starts: clip it there, so a read or
+    // write that crosses the hole still reaches that mapping (e.g. a CHIRP
+    // block at 0x00A180 must reach the APRS record at 0x00A18E).
+    uint32_t HoleEnd = (uint32_t)EEPROM_Addr + Size;
+    for (uint32_t i = 0, N = sizeof(ADDR_MAPPINGS) / sizeof(AddrMapping_t); i < N; i++)
+    {
+        const uint32_t From = ADDR_MAPPINGS[i].EEPROM_Addr;
+        if (From > EEPROM_Addr && From < HoleEnd)
+        {
+            HoleEnd = From;
+        }
+    }
+
     *PY25Q16_Addr_out = HOLE_ADDR;
-    *Size_out = Size;
+    *Size_out = (uint16_t)(HoleEnd - EEPROM_Addr);
     return;
 
 HIT:
@@ -157,6 +197,11 @@ HIT:
 
     if (End_out && HOLE_ADDR != p->PY25Q16_Addr)
     {
-        *End_out = (Size == Rem);
+        // A write that ends a mapping may erase the rest of its sector only
+        // when the mapping ends with that sector. The settings mapping ends
+        // at 0x00A18B, and BatCal, the APRS options and MyCall follow it in
+        // the same sector: a CHIRP block ending there must keep them.
+        *End_out = (Size == Rem) &&
+                   ((p->PY25Q16_Addr + p->Size) & 0xFFFu) == 0u;
     }
 }

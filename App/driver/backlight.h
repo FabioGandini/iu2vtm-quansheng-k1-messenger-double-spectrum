@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -39,5 +40,9 @@ bool BACKLIGHT_IsOn();
 void BACKLIGHT_SetBrightness(uint8_t brigtness);
 void BACKLIGHT_Update(void);
 uint8_t BACKLIGHT_GetBrightness(void);
+void BACKLIGHT_K10_HardOff(void);
+void BACKLIGHT_SetRGB(uint8_t red, uint8_t green, uint8_t blue);
+void BACKLIGHT_PreviewRGB(uint8_t red, uint8_t green, uint8_t blue);
+void BACKLIGHT_GetRGB(uint8_t *red, uint8_t *green, uint8_t *blue);
 
 #endif

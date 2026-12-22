@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,11 +28,13 @@
     #include "app/beam.h"
 #endif
 #include "app/app.h"
+#include "app/aprs.h"
 #include "app/chFrScanner.h"
-#include "app/dtmf.h"
-#ifdef ENABLE_FLASHLIGHT
-    #include "app/flashlight.h"
+#include "app/scan_workspace.h"
+#ifdef ENABLE_FEAT_K10_GPS
+    #include "app/gps.h"
 #endif
+#include "app/dtmf.h"
 #ifdef ENABLE_FMRADIO_EMBEDDED
     #include "app/fm.h"
 #endif
@@ -94,6 +97,24 @@ static bool flagSaveVfo;
 static bool flagSaveSettings;
 static bool flagSaveChannel;
 
+#ifdef ENABLE_VOX
+enum {
+    VOX_ATTACK_COUNTDOWN_10MS = 50 / 10,
+    VOX_USER_INPUT_BLANK_COUNTDOWN_10MS = 800 / 10,
+    VOX_NOISE_LOW_SAMPLE_COUNT = 8,
+    VOX_NOISE_MARGIN_STEP = 15,
+};
+
+static bool     gVoxAttackPending;
+static uint8_t  gVoxAttackCountdown_10ms;
+static bool     gVoxNoiseLearning;
+static uint16_t gVoxNoiseLastTick;
+static uint16_t gVoxNoiseFloor;
+static uint16_t gVoxTriggerThreshold;
+static uint16_t gVoxReleaseThreshold;
+static uint16_t gVoxNoiseLowSamples[VOX_NOISE_LOW_SAMPLE_COUNT];
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN_SLEEP
 static KEY_Code_t gSleepWakeKey = KEY_INVALID;
 #endif
@@ -127,9 +148,6 @@ void (*const ProcessKeysFunctions[])(KEY_Code_t Key, bool bKeyPressed, bool bKey
     [DISPLAY_AIRCOPY] = &AIRCOPY_ProcessKeys,
 #endif
 
-#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
-    [DISPLAY_RXTX_LOG] = &RXTX_LOG_ProcessKeys,
-#endif
 };
 
 static_assert(ARRAY_SIZE(ProcessKeysFunctions) == DISPLAY_N_ELEM);
@@ -910,7 +928,12 @@ uint32_t APP_SetFrequencyByStep(VFO_Info_t *pInfo, int8_t direction)
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN_FULL_WATCH
+#ifdef ENABLE_FEAT_F4HWN_SCAN_PROGRESS
+ScanWatchWorkspace_t gScanWatchWorkspace;
+#define gFullWatchPriorityVfo gScanWatchWorkspace.full_watch_priority_vfo
+#else
 static VFO_Info_t gFullWatchPriorityVfo[2];
+#endif
 static VFO_Info_t *gFullWatchForegroundVfo;
 static VFO_Info_t *gFullWatchBackgroundVfo[2];
 static uint8_t    gFullWatchCurrentBackground = 0xFFu;
@@ -1126,7 +1149,10 @@ static void CheckRadioInterrupts(void)
     if (SCANNER_IsScanning())
         return;
 
+    uint16_t irqGuard = 0;  // BK4829: bound the drain so a stuck REG_0C bit0 can't freeze the main loop
     while (BK4819_ReadRegister(BK4819_REG_0C) & 1u) { // BK chip interrupt request
+        if (++irqGuard > 32u)
+            break;
         // clear interrupts
         BK4819_WriteRegister(BK4819_REG_02, 0);
         // fetch interrupt status bits
@@ -1336,6 +1362,125 @@ void APP_HandleEndTransmission(void) {
 }
 
 #ifdef ENABLE_VOX
+static void VoxUpdateThresholds(void)
+{
+    uint8_t level = gEeprom.VOX_LEVEL;
+    if (level >= 10)
+        level = 9;
+
+    uint16_t trigger = gEeprom.VOX1_THRESHOLD;
+    uint16_t release = gEeprom.VOX0_THRESHOLD;
+
+    if (gVoxNoiseFloor > 0) {
+        const uint16_t margin = (uint16_t)(level + 1u) * VOX_NOISE_MARGIN_STEP;
+        const uint16_t adaptiveTrigger = gVoxNoiseFloor + margin;
+        const uint16_t adaptiveRelease = gVoxNoiseFloor + (margin / 2u);
+
+        if (trigger < adaptiveTrigger)
+            trigger = adaptiveTrigger;
+        if (release < adaptiveRelease)
+            release = adaptiveRelease;
+    }
+
+    if (release >= trigger)
+        release = trigger > 0 ? trigger - 1u : 0u;
+
+    gVoxTriggerThreshold = trigger;
+    gVoxReleaseThreshold = release;
+}
+
+uint16_t APP_GetVoxTriggerThreshold(void)
+{
+    return gVoxTriggerThreshold > 0 ? gVoxTriggerThreshold : gEeprom.VOX1_THRESHOLD;
+}
+
+static void VoxNoiseLearningStart(void)
+{
+    for (uint8_t i = 0; i < VOX_NOISE_LOW_SAMPLE_COUNT; i++)
+        gVoxNoiseLowSamples[i] = UINT16_MAX;
+
+    gVoxNoiseLastTick = (uint16_t)(gUiTick10ms - 1u);
+    gVoxNoiseLearning = true;
+}
+
+static void VoxNoiseLearningSample(void)
+{
+    if (gVoxNoiseLastTick == gUiTick10ms || gRxIdleMode ||
+        gCurrentFunction == FUNCTION_TRANSMIT || FUNCTION_IsRx())
+        return;
+
+    gVoxNoiseLastTick = gUiTick10ms;
+
+    uint16_t amplitude;
+    BK4819_GetVoxAmp(&amplitude);
+    if (amplitude == 0)
+        return;
+
+    for (uint8_t i = 0; i < VOX_NOISE_LOW_SAMPLE_COUNT; i++) {
+        if (amplitude < gVoxNoiseLowSamples[i]) {
+            for (uint8_t j = VOX_NOISE_LOW_SAMPLE_COUNT - 1u; j > i; j--)
+                gVoxNoiseLowSamples[j] = gVoxNoiseLowSamples[j - 1u];
+            gVoxNoiseLowSamples[i] = amplitude;
+            break;
+        }
+    }
+}
+
+static void VoxNoiseLearningFinish(void)
+{
+    if (!gVoxNoiseLearning)
+        return;
+
+    uint32_t sum = 0;
+    uint8_t count = 0;
+    for (uint8_t i = 0; i < VOX_NOISE_LOW_SAMPLE_COUNT; i++) {
+        if (gVoxNoiseLowSamples[i] != UINT16_MAX) {
+            sum += gVoxNoiseLowSamples[i];
+            count++;
+        }
+    }
+
+    if (count > 0)
+        gVoxNoiseFloor = (uint16_t)(sum / count);
+
+    gVoxNoiseLearning = false;
+    VoxUpdateThresholds();
+}
+
+static void VoxResetDetector(void)
+{
+    g_VOX_Lost = false;
+    gVoxPauseCountdown = 0;
+    gVoxAttackPending = false;
+    gVoxAttackCountdown_10ms = 0;
+}
+
+static void VoxSuspendForUserInput(void)
+{
+    const bool stopVoxTx = gVOX_NoiseDetected &&
+        gCurrentFunction == FUNCTION_TRANSMIT && !gPttIsPressed;
+
+    gVoxResumeCountdown = VOX_USER_INPUT_BLANK_COUNTDOWN_10MS;
+    gVoxNoiseLearning = false;
+    VoxResetDetector();
+    gVOX_NoiseDetected = false;
+    gVoxStopCountdown_10ms = 0;
+
+    if (stopVoxTx) {
+        APP_HandleEndTransmission();
+
+        // A keypad action must be handled immediately. Do not leave it in
+        // the TX key path while a configured repeater-tail delay expires.
+        if (gCurrentFunction == FUNCTION_TRANSMIT) {
+            gRTTECountdown_10ms = 0;
+            FUNCTION_Select(FUNCTION_FOREGROUND);
+        }
+
+        gUpdateStatus = true;
+        gUpdateDisplay = true;
+    }
+}
+
 static void HandleVox(void)
 {
 #ifdef ENABLE_DTMF_CALLING
@@ -1343,13 +1488,65 @@ static void HandleVox(void)
         return;
 #endif
 
-    if (gVoxResumeCountdown == 0) {
-        if (gVoxPauseCountdown)
-            return;
+    // Keep menu navigation safe from key clicks and UI beeps. VOX remains a
+    // saved/enabled setting, but detection resumes only after the menu has
+    // fully closed and the normal 800 ms blanking period has elapsed.
+    if (gScreenToDisplay == DISPLAY_MENU || gRequestDisplayScreen == DISPLAY_MENU) {
+        VoxSuspendForUserInput();
+        return;
+    }
+
+    if (gVoxResumeCountdown > 0) {
+        if (!gVoxNoiseLearning)
+            VoxNoiseLearningStart();
+        VoxNoiseLearningSample();
+        VoxResetDetector();
+    }
+    else if (gRxIdleMode) {
+        VoxResetDetector();
     }
     else {
-        g_VOX_Lost         = false;
-        gVoxPauseCountdown = 0;
+        VoxNoiseLearningFinish();
+
+        if (gVoxPauseCountdown > 0)
+            return;
+
+        // BK4829 on the UV-K10 Pro exposes a valid microphone amplitude in
+        // REG_64 but no usable VOX interrupt. Recreate its hysteresis in
+        // software and reject impulses shorter than the attack time.
+        uint16_t amplitude;
+        BK4819_GetVoxAmp(&amplitude);
+
+        // Follow a quieter environment quickly, but only while no possible
+        // speech event is pending. A louder floor is learned on the next
+        // normal VOX arming period instead of chasing the user's voice.
+        if (amplitude > 0 && !gVoxAttackPending && !g_VOX_Lost) {
+            if (gVoxNoiseFloor == 0)
+                gVoxNoiseFloor = amplitude;
+            else if (amplitude < gVoxNoiseFloor)
+                gVoxNoiseFloor = (uint16_t)((3u * gVoxNoiseFloor + amplitude + 2u) / 4u);
+        }
+        VoxUpdateThresholds();
+
+        if (!g_VOX_Lost) {
+            if (amplitude > gVoxTriggerThreshold) {
+                if (!gVoxAttackPending) {
+                    gVoxAttackPending = true;
+                    gVoxAttackCountdown_10ms = VOX_ATTACK_COUNTDOWN_10MS;
+                }
+                else if (gVoxAttackCountdown_10ms == 0) {
+                    gVoxAttackPending = false;
+                    g_VOX_Lost = true;
+                }
+            }
+            else {
+                gVoxAttackPending = false;
+                gVoxAttackCountdown_10ms = 0;
+            }
+        }
+        else if (amplitude < gVoxReleaseThreshold) {
+            g_VOX_Lost = false;
+        }
     }
 
 #ifdef ENABLE_FMRADIO_EMBEDDED
@@ -1362,6 +1559,13 @@ static void HandleVox(void)
 
     if (gScanStateDir != SCAN_OFF)
         return;
+
+    // A previous VOX request may have been rejected (serial session, invalid
+    // TX state, etc.). Do not let its software latch prevent a later retry.
+    if (gVOX_NoiseDetected && gCurrentFunction != FUNCTION_TRANSMIT) {
+        gVOX_NoiseDetected = false;
+        gVoxStopCountdown_10ms = 0;
+    }
 
     if (gVOX_NoiseDetected) {
         if (g_VOX_Lost)
@@ -1379,8 +1583,6 @@ static void HandleVox(void)
     }
 
     if (g_VOX_Lost) {
-        gVOX_NoiseDetected = true;
-
         if (gCurrentFunction == FUNCTION_POWER_SAVE)
             FUNCTION_Select(FUNCTION_FOREGROUND);
 
@@ -1389,6 +1591,12 @@ static void HandleVox(void)
             gDTMF_ReplyState = DTMF_REPLY_NONE;
 #endif
             RADIO_PrepareTX();
+            gVOX_NoiseDetected = gCurrentFunction == FUNCTION_TRANSMIT;
+
+            if (!gVOX_NoiseDetected) {
+                g_VOX_Lost = false;
+                gVoxResumeCountdown = VOX_USER_INPUT_BLANK_COUNTDOWN_10MS;
+            }
             gUpdateDisplay = true;
         }
     }
@@ -1421,26 +1629,17 @@ void APP_Update(void)
 #ifdef ENABLE_FEAT_F4HWN
     if (gCurrentFunction == FUNCTION_TRANSMIT && (gTxTimeoutReachedAlert || SerialConfigInProgress()))
     {
-        if(gSetting_set_tot >= 2)
+        if(gSetting_set_tot >= 2 && gEeprom.BACKLIGHT_TIME != 0)
         {
-            if (gEeprom.BACKLIGHT_TIME == 0) {
-                if (gBlinkCounter == 0 || gBlinkCounter == 250)
-                {
-                    GPIO_TogglePin(GPIO_PIN_FLASHLIGHT);
-                }
-            }
-            else
+            if (gBlinkCounter == 0)
             {
-                if (gBlinkCounter == 0)
-                {
-                    //BACKLIGHT_TurnOn();
-                    BACKLIGHT_SetBrightness(gEeprom.BACKLIGHT_MAX);
-                }
-                else if(gBlinkCounter == 15000)
-                {
-                    //BACKLIGHT_TurnOff();
-                    BACKLIGHT_SetBrightness(gEeprom.BACKLIGHT_MIN);
-                }
+                //BACKLIGHT_TurnOn();
+                BACKLIGHT_SetBrightness(gEeprom.BACKLIGHT_MAX);
+            }
+            else if(gBlinkCounter == 15000)
+            {
+                //BACKLIGHT_TurnOff();
+                BACKLIGHT_SetBrightness(gEeprom.BACKLIGHT_MIN);
             }
         }
 
@@ -1532,11 +1731,14 @@ void APP_Update(void)
     }
 
 #ifdef ENABLE_NOAA
+        if (gEeprom.DUAL_WATCH == DUAL_WATCH_OFF && gIsNoaaMode && gScheduleNOAA
 #ifdef ENABLE_VOICE
-        if (gEeprom.DUAL_WATCH == DUAL_WATCH_OFF && gIsNoaaMode && gScheduleNOAA && gVoiceWriteIndex == 0)
-#else
-        if (gEeprom.DUAL_WATCH == DUAL_WATCH_OFF && gIsNoaaMode && gScheduleNOAA)
+            && gVoiceWriteIndex == 0
 #endif
+#ifdef ENABLE_FEAT_F4HWN_APRS
+            && !APRS_IsBusy()
+#endif
+        )
         {
             NOAA_IncreaseChannel();
             RADIO_SetupRegisters(false);
@@ -1550,6 +1752,9 @@ void APP_Update(void)
     if (!SCANNER_IsScanning()
         && gEeprom.DUAL_WATCH != DUAL_WATCH_OFF
         && gScheduleDualWatch
+#ifdef ENABLE_FEAT_F4HWN_APRS
+        && !APRS_IsBusy()
+#endif
         && gScanStateDir == SCAN_OFF
         && !gPttIsPressed
         && gCurrentFunction != FUNCTION_POWER_SAVE
@@ -1598,6 +1803,9 @@ void APP_Update(void)
             || gScanStateDir != SCAN_OFF
             || gCssBackgroundScan
             || gScreenToDisplay != DISPLAY_MAIN
+#ifdef ENABLE_FEAT_F4HWN_APRS
+            || gAprsRxActive      // power save calls BK4819_Sleep() which kills APRS RX
+#endif
 #ifdef ENABLE_FMRADIO_EMBEDDED
             || gFmRadioMode
 #endif
@@ -1800,6 +2008,14 @@ void CheckKeys(void)
     // scan the hardware keys
     KEY_Code_t Key = KEYBOARD_Poll();
 
+#ifdef ENABLE_VOX
+    // Act on the first raw sample, before the normal 20 ms key debounce. A
+    // K10 key click can otherwise start VOX TX before ProcessKey() sees it,
+    // after which the TX key path would swallow (notably) a short MENU press.
+    if (Key != KEY_INVALID)
+        VoxSuspendForUserInput();
+#endif
+
     if (Key != KEY_INVALID) // any key pressed
         boot_counter_10ms = 0;   // cancel boot screen/beeps if any key pressed
 
@@ -1869,13 +2085,14 @@ void APP_TimeSlice10ms(void)
 
     SETTINGS_SaveVfoIndicesFlush();
 
-#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
-    RXTX_LOG_Task10ms();
+#ifdef ENABLE_FEAT_K10_GPS
+    GPS_Poll();
 #endif
 
     BACKLIGHT_Update();
 
-    gFlashLightBlinkCounter++;
+    gUiTick10ms++;
+    MENU_RgbBlinkTick10ms();
 
 #ifdef ENABLE_UART
     if (UART_IsCommandAvailable(UART_PORT_UART)) {
@@ -1903,13 +2120,20 @@ void APP_TimeSlice10ms(void)
     if (gCurrentFunction == FUNCTION_TRANSMIT)
     {   // transmitting
 #if defined(ENABLE_AUDIO_BAR) && !defined(ENABLE_FEAT_F4HWN_AUDIO_SCOPE)
-        if (gSetting_mic_bar && (gFlashLightBlinkCounter % (150 / 10)) == 0) // once every 150ms
+        if (gSetting_mic_bar && (gUiTick10ms % (150 / 10)) == 0) // once every 150ms
             UI_DisplayAudioBar();
 #endif
     }
 
+#if defined(ENABLE_VOX) && defined(ENABLE_AUDIO_BAR)
+    // Temporary VOX diagnostic; uncomment to replace MicBar while testing.
+    // if (gSetting_mic_bar && gEeprom.VOX_SWITCH &&
+    //     (gUiTick10ms % (150 / 10)) == 0)
+    //     UI_DisplayVoxDebug();
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN_AUDIO_SCOPE
-    if (gSetting_mic_bar && (gFlashLightBlinkCounter % (20 / 10)) == 0) // once every 20ms
+    if (gSetting_mic_bar && (gUiTick10ms % (20 / 10)) == 0) // once every 20ms
         // Sample audio amplitude and refresh display during TX only (FM RX has no usable audio register)
         UI_DisplayAudioScope();
 #endif
@@ -1969,18 +2193,15 @@ void APP_TimeSlice10ms(void)
         return;
 #endif
 
-#if !defined(ENABLE_FEAT_F4HWN) || defined(ENABLE_FEAT_F4HWN_RESCUE_OPS)
-    #ifdef ENABLE_FLASHLIGHT
-        FlashlightTimeSlice();
-    #endif
-#endif
-
 #ifdef ENABLE_VOX
     if (gVoxResumeCountdown > 0)
         gVoxResumeCountdown--;
 
     if (gVoxPauseCountdown > 0)
         gVoxPauseCountdown--;
+
+    if (gVoxAttackCountdown_10ms > 0)
+        gVoxAttackCountdown_10ms--;
 #endif
 
     if (gCurrentFunction == FUNCTION_TRANSMIT) {
@@ -2046,6 +2267,10 @@ void cancelUserInputModes(void)
 void APP_TimeSlice500ms(void)
 {
     gNextTimeslice_500ms = false;
+
+#ifdef ENABLE_FEAT_K10_GPS
+    GPS_Tick500ms();
+#endif
 #ifdef ENABLE_FEAT_F4HWN_ACTION_PICKER
     if (gActionPickerKey != 0 && gActionPickerTimeout_500ms > 0 &&
         --gActionPickerTimeout_500ms == 0)
@@ -2161,7 +2386,10 @@ void APP_TimeSlice500ms(void)
 #ifdef ENABLE_FEAT_F4HWN_LOGO_SAV
         ScreenSaverExit();
 #endif
-        BK4819_ToggleGpioOut(BK4819_GPIO5_PIN1_RED, false);
+        // Sleep heartbeat off, unless an RX woke the radio: the LED then
+        // tells that the squelch is open.
+        if (!FUNCTION_IsRx())
+            BK4819_ToggleGpioOut(BK4819_GPIO6_PIN2_GREEN, false);
         gPowerSave_10ms = gEeprom.BATTERY_SAVE * 10;
         gWakeUp = false;
         gUpdateDisplay = true;
@@ -2208,10 +2436,13 @@ void APP_TimeSlice500ms(void)
         gSleepModeCountdown_500ms = gSetting_set_off * 120;
     }
 
-    if (gWakeUp) {
+    // Sleep heartbeat: 500 ms every 2 s. On the K10 the K5 red LED output is
+    // the GNSS supply (bk4829.c ignores it), so the green RX LED blinks,
+    // except while receiving, when it shows the squelch.
+    if (gWakeUp && !FUNCTION_IsRx()) {
         static uint8_t counter = 0;
         counter = (counter + 1) % 4;
-        BK4819_ToggleGpioOut(BK4819_GPIO5_PIN1_RED, (counter == 0));
+        BK4819_ToggleGpioOut(BK4819_GPIO6_PIN2_GREEN, (counter == 0));
     }
 #endif
 
@@ -2287,6 +2518,7 @@ void APP_TimeSlice500ms(void)
         if (exit_menu) {
             gMenuCountdown = 0;
             gScanMixEditorActive = false;
+            MENU_CancelRgbEditor();
 
             const int m = UI_MENU_GetCurrentMenuId();
 
@@ -2420,6 +2652,14 @@ static void TX1750_Off(void)
 
 static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 {
+#ifdef ENABLE_VOX
+    // Key clicks are picked up very strongly by the K10 microphone. Blank VOX
+    // as soon as any non-PTT key event is decoded, including the release click.
+    // The usual audio/voice paths use the same 800 ms resume delay.
+    if (Key != KEY_PTT && Key != KEY_INVALID)
+        VoxSuspendForUserInput();
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN_SLEEP
     if (gSleepWakeKey != KEY_INVALID) {
         if (Key == gSleepWakeKey && !bKeyPressed)
@@ -2534,6 +2774,7 @@ static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             }
 
             // cancel user input
+            MENU_CancelRgbEditor();
             cancelUserInputModes();
             gBeepToPlay = BEEP_1KHZ_60MS_OPTIONAL;
 
@@ -2595,7 +2836,7 @@ static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         // locked: this block is also entered for the low battery popup, where
         // action keys must keep working as before
         const bool passActionKey = ((gSetting_set_lck & SET_LCK_ACTIONS) == 0 || !gEeprom.KEY_LOCK) &&
-                                   (Key == KEY_SIDE1 || Key == KEY_SIDE2 || (Key == KEY_MENU && bKeyHeld));
+                                   (Key == KEY_SIDE1 || Key == KEY_SIDE2 || Key == KEY_K10_SIDE3 || (Key == KEY_MENU && bKeyHeld));
 
         if (Key == KEY_F) { // function/key-lock key
             if (!bKeyPressed)
@@ -2667,6 +2908,41 @@ static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
     }
 
     if (gCurrentFunction == FUNCTION_TRANSMIT) {
+#ifdef ENABLE_VOX
+        // On the K10 keypad map the built-in VOX shortcut is F+2, not the K1
+        // long-7 action. Preserve that two-key sequence while a VOX-started
+        // TX would normally consume both keys as DTMF input.
+        if (gEeprom.VOX_SWITCH && gK10KeypadMap == K10_KEYPAD_MAP_K10) {
+            if (Key == KEY_F) {
+                GENERIC_Key_F(bKeyPressed, bKeyHeld);
+                goto Skip;
+            }
+
+            if (gWasFKeyPressed && Key == KEY_2) {
+                if (!bKeyPressed && !bKeyHeld) {
+                    HideFKeyIcon();
+                    ACTION_Vox();
+                }
+                goto Skip;
+            }
+        }
+
+        // A VOX-started TX must always remain cancellable from the same long
+        // key action. The normal TX key path below consumes action keys as
+        // DTMF/1750 input and would otherwise never reach ACTION_Handle().
+        const bool voxOffLongPress = bKeyHeld && gEeprom.VOX_SWITCH &&
+            ((gK10KeypadMap == K10_KEYPAD_MAP_K1 && Key == KEY_7) ||
+             (Key == KEY_SIDE1 && gEeprom.KEY_1_LONG_PRESS_ACTION == ACTION_OPT_VOX) ||
+             (Key == KEY_SIDE2 && gEeprom.KEY_2_LONG_PRESS_ACTION == ACTION_OPT_VOX) ||
+             (Key == KEY_K10_SIDE3 && gK10Key3LongAction == ACTION_OPT_VOX) ||
+             (Key == KEY_MENU && gEeprom.KEY_M_LONG_PRESS_ACTION == ACTION_OPT_VOX));
+
+        if (voxOffLongPress) {
+            ACTION_Vox();
+            goto Skip;
+        }
+#endif
+
 #ifdef ENABLE_TX1750
         if (!gTx1750Active)
 #endif
@@ -2741,7 +3017,7 @@ static void ProcessKey(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             gBeamActive ||
 #endif
             (gScreenToDisplay != DISPLAY_INVALID && (
-            (Key != KEY_SIDE1 && Key != KEY_SIDE2)
+            (Key != KEY_SIDE1 && Key != KEY_SIDE2 && !KEY_IS_K10_ACTION(Key))
 #ifdef ENABLE_FEAT_F4HWN // For F + SIDE1 or F + SIDE2
             || (gWasFKeyPressed && (Key == KEY_SIDE1 || Key == KEY_SIDE2))
 #endif

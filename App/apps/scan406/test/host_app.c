@@ -27,13 +27,10 @@
  * audio (a strong beacon close by, as on the bench of 03/11/2026). Each
  * scenario runs app_main until it returns: a hand-off, or EXIT pressed
  * from a given time. An alarm is acknowledged ackMs after its first beep
- * (key 1); the flashlight register is a variable. */
+ * (key 1). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-static volatile uint32_t torch_odr;
-#define GPIOC_ODR torch_odr
 
 /* app_main's section is ELF-only: keep the "used", drop the section. */
 #define section(x) used
@@ -61,9 +58,9 @@ static struct {
     unsigned eltTunes, exTunes;   /* REG_38 writes of 121.500 / 121.375 MHz */
     char handedTo[16];
     bool handMsg;
-    bool installed, led, ledEver, handed, alarm, torchFlashed;
+    bool installed, led, ledEver, handed, alarm;
     unsigned beeps, acks;
-    uint32_t ackMs, alarmAt, torch0;
+    uint32_t ackMs, alarmAt;
     uint32_t seed;
     char lastText[2][40];      /* rows 43 and 49 of the last frame */
     char helpLine[40];         /* the first help row */
@@ -153,7 +150,6 @@ static uint8_t s_get_key(void){
     for (unsigned k = 0; k < S.nPress; k++)
         if (S.now >= S.press[k].at && S.now < S.press[k].at + 60u) return S.press[k].key;
     if (S.alarm) {
-        S.torchFlashed |= (torch_odr ^ S.torch0) != 0;
         if (S.now >= S.alarmAt + S.ackMs) { S.alarm = false; S.acks++; return APP_KEY_1; }
         return APP_KEY_INVALID;
     }
@@ -255,7 +251,6 @@ static void setup(uint32_t vfo, uint8_t cfg, uint32_t endMs){
     S.vfo = vfo; S.cfgIn = cfg; S.endMs = endMs; S.win = 150; S.installed = true;
     S.uhfPath = vfo >= 28000000u;
     S.seed = 1; S.ackMs = 2000;
-    torch_odr = S.torch0 = 0x2000u * (cfg == 1u);   /* flashlight on before WATCH runs */
 }
 static void emit(uint32_t f, int dbm, uint32_t start, uint32_t period, uint32_t dur, uint32_t count){
     S.em[S.nEm++] = (emitter_t){ f, dbm, start, period, dur, count, NULL, 0, 0, false, false };
@@ -299,7 +294,6 @@ int main(int argc, char **argv){
     CHECK("1G 406.076 auto: RX profile", S.prepared && S.uhfPath && S.rxMod == 0);
     CHECK("1G 406.076 auto: after the ack", S.stagedAt >= 5440 + 2000 && S.stagedAt < 5700 + 2300);
     CHECK("1G 406.076 auto: alarm, one ack", S.acks == 1 && S.beeps >= 2 && S.ledEver && !S.led);
-    CHECK("1G 406.076 auto: flashlight flashed, restored", S.torchFlashed && torch_odr == S.torch0);
     CHECK("1G 406.076 auto: cfg AUTO saved", S.cfgOut == 0);
 
     /* every scanned channel, long message, beacon 600 Hz off its centre */
@@ -342,23 +336,8 @@ int main(int argc, char **argv){
     run();
     CHECK("watch: three 1G", g.n[0] == 3 && !S.handed && !S.staged);
     CHECK("watch: three alarms, LED off", S.acks == 3 && S.ledEver && !S.led);
-    CHECK("watch: flashlight left on", S.torchFlashed && torch_odr == 0x2000u);
     CHECK("watch: cfg WATCH saved", S.cfgOut == 1);
     CHECK("watch: counts shown", !strcmp(S.lastText[1], "BURSTS GEN1 3 GEN2 0"));
-
-    /* the flashlight comes back as it was, whatever the blink count at the ack */
-    for (uint32_t ack = 300; ack <= 1100; ack += 260) {
-        for (uint32_t on = 0; on <= 0x2000u; on += 0x2000u) {
-            setup(VFO406, 1, 20000);
-            S.ackMs = ack;
-            torch_odr = S.torch0 = on | 0x11u;    /* other PC pins untouched */
-            emit(F(25), -100, 3000, 50000, 440, 1);
-            run();
-            char n[40];
-            snprintf(n, sizeof n, "flashlight %s, ack %u ms", on ? "on" : "off", ack);
-            CHECK(n, S.acks == 1 && S.torchFlashed && torch_odr == S.torch0);
-        }
-    }
 
     /* EPIRB 406 not installed: as WATCH */
     setup(VFO406, 0, 20000);

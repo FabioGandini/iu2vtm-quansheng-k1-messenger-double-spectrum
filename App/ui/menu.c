@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -45,6 +46,9 @@
 #include "menu.h"
 #include "ui.h"
 #include "welcome.h"
+#ifdef ENABLE_FEAT_K10_GPS
+    #include "app/gps.h"
+#endif
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
     #include "driver/mb_flash.h"
     #include "multiboot.h"
@@ -68,6 +72,19 @@ const char MenuListName[][MENU_NAME_SIZE] FW_ASSET =
 _Static_assert(ARRAY_SIZE(MenuListId) == ARRAY_SIZE(MenuListName), "menu list tables out of sync");
 
 const uint8_t FIRST_HIDDEN_MENU_ITEM = MENU_F_LOCK;
+
+static const char gBatCalLabel[][4] FW_ASSET =
+{
+    "CAL"
+};
+
+static const char gRgbLabels[][6] FW_ASSET =
+{
+    "RED",
+    "GREEN",
+    "BLUE"
+};
+_Static_assert(ARRAY_SIZE(gRgbLabels) == 3u, "one asset label per RGB channel");
 
 #ifdef ENABLE_FEAT_F4HWN_SET_FNT
 static const char gSetFntLabels[][19] FW_ASSET =
@@ -120,7 +137,107 @@ const char gSubMenu_OFF_ON[][4] FW_ASSET =
     "ON"
 };
 
+const char gSubMenu_KEYMAP[][4] FW_ASSET =
+{
+    "K1",
+    "K10"
+};
+
+typedef struct {
+    char long_action[11];
+    char f_action[11];
+} key_help_entry_t;
+
+#ifdef ENABLE_FMRADIO
+    #define KEY_HELP_FM "FM RADIO"
+#else
+    #define KEY_HELP_FM "N/A"
+#endif
+
+#ifdef ENABLE_VOX
+    #define KEY_HELP_VOX "VOX"
+#else
+    #define KEY_HELP_VOX "N/A"
+#endif
+
+#ifdef ENABLE_NOAA
+    #define KEY_HELP_K1_F5 "WEATHER"
+    #define KEY_HELP_WEATHER "WEATHER"
+#elif defined(ENABLE_SPECTRUM) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+    #define KEY_HELP_K1_F5 "SPECTRUM"
+    #define KEY_HELP_WEATHER "N/A"
+#else
+    #define KEY_HELP_K1_F5 "N/A"
+    #define KEY_HELP_WEATHER "N/A"
+#endif
+
+#if defined(ENABLE_SPECTRUM) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+    #define KEY_HELP_SPECTRUM "SPECTRUM"
+#else
+    #define KEY_HELP_SPECTRUM "N/A"
+#endif
+
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+    #define KEY_HELP_F7 "APP MENU"
+#elif defined(ENABLE_FEAT_F4HWN_GAME)
+    #define KEY_HELP_F7 "GAME"
+#else
+    #define KEY_HELP_F7 KEY_HELP_VOX
+#endif
+
+static const key_help_entry_t gKeyHelpK1[15] FW_ASSET =
+{
+    { KEY_HELP_FM,    KEY_HELP_FM    }, // 0
+    { "BAND",         "BAND"         }, // 1
+    { "VFO A/B",      "VFO A/B"      }, // 2
+    { "VFO/MEM",      "VFO/MEM"      }, // 3
+    { "FREQ COPY",    "FREQ COPY"    }, // 4
+    { "RANGE/LIST",   KEY_HELP_K1_F5 }, // 5
+    { "POWER",        "POWER"        }, // 6
+    { KEY_HELP_VOX,   KEY_HELP_F7    }, // 7
+    { "REVERSE",      "BL DEMAND"    }, // 8
+    { "CALL",         "BACKLIGHT"    }, // 9
+    { "SCAN",         "CSS SEARCH"   }, // *
+    { "F MODE",       "KEY LOCK"     }, // #
+    { "VFO A/B",      "VFO A/B"      }, // dedicated A/B
+    { "VFO/MEM",      "VFO/MEM"      }, // dedicated V/M
+    { "BAND/COPY",    "BAND/COPY"    }  // dedicated BAND
+};
+
+static const key_help_entry_t gKeyHelpK10[15] FW_ASSET =
+{
+    { KEY_HELP_FM,       KEY_HELP_FM       }, // 0
+    { "SQL +1",          "MONITOR"         }, // 1
+    { "MSG N/A",         KEY_HELP_VOX      }, // 2
+    { "MODE",            "REVERSE"         }, // 3
+    { "FREQ COPY",       "FREQ COPY"       }, // 4
+    { "CSS SEARCH",      "RANGE/LIST"      }, // 5
+    { KEY_HELP_WEATHER,  KEY_HELP_WEATHER  }, // 6
+    { "POWER",           KEY_HELP_F7       }, // 7
+    { KEY_HELP_SPECTRUM, "BL DEMAND"       }, // 8
+    { "CALL",            "BACKLIGHT"       }, // 9
+    { "SCAN",            "CSS SEARCH"      }, // *
+    { "F MODE",          "KEY LOCK"        }, // #
+    { "VFO A/B",         "VFO A/B"         }, // dedicated A/B
+    { "VFO/MEM",         "VFO/MEM"         }, // dedicated V/M
+    { "BAND/COPY",       "BAND/COPY"       }  // dedicated BAND
+};
+
+_Static_assert(ARRAY_SIZE(gKeyHelpK1) == ARRAY_SIZE(gKeyHelpK10),
+               "one help entry per key and profile");
+
+#undef KEY_HELP_FM
+#undef KEY_HELP_VOX
+#undef KEY_HELP_K1_F5
+#undef KEY_HELP_WEATHER
+#undef KEY_HELP_SPECTRUM
+#undef KEY_HELP_F7
+
 const char* gSubMenu_NA = "N/A";
+
+#ifdef ENABLE_FEAT_F4HWN_CPY_CFG
+uint8_t gCpyCfgProgress;
+#endif
 
 const char gSubMenu_RXMode[][16] FW_ASSET =
 {
@@ -251,13 +368,8 @@ const char gSubMenu_BATTYP[][11] FW_ASSET =
     "2200mAh K5",
     "3500mAh K5",
     "1400mAh K1",
-    "2500mAh K1"
-};
-
-const char gSubMenu_SET_NAV[][17] FW_ASSET =
-{
-    "LEFT\nRIGHT\nUV-K1",
-    "UP\nDOWN\nUV-K5(8)",
+    "2500mAh K1",
+    "2600 K10"      // BATTERY_TYPE_BP1826SA_2600_K10 (UV-K10 Pro BP1826SA)
 };
 
 #ifndef ENABLE_FEAT_F4HWN
@@ -285,8 +397,13 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
         "250m",
         "500m",
         "1",
+#if BOARD_UV_K10_PRO
+        "5",
+        "9"
+#else
         "2",
         "5"
+#endif
     };
 
     const char gSubMenu_SET_PTT[][8] FW_ASSET =
@@ -351,7 +468,6 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
         };
     #endif
 
-    #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
         const char gSubMenu_SET_KEY[][9] FW_ASSET =
         {
             "KEY_MENU",
@@ -360,12 +476,10 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
             "KEY_EXIT",
             "KEY_STAR"
         };
-    #endif
 #endif
 
 #define SIDEFUNCTION_NAMES(X) \
     X(ACTION_OPT_NONE,           "NONE") \
-    X(ACTION_OPT_FLASHLIGHT,     "FLASH\nLIGHT") \
     X(ACTION_OPT_POWER,          "POWER") \
     X(ACTION_OPT_MONITOR,        "MONITOR") \
     X(ACTION_OPT_SCAN,           "SCAN") \
@@ -388,7 +502,10 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
     X(ACTION_OPT_REMOVE_OFFSET,  "REMOVE\nOFFSET") \
     X(ACTION_OPT_FOXHUNT,        "FOX HUNT") \
     X(ACTION_OPT_BEACON,         "BEACON") \
-    X(ACTION_OPT_TONECALL,       "TONE CALL")
+    X(ACTION_OPT_TONECALL,       "TONE CALL") \
+    X(ACTION_OPT_GPS,            "GPS") \
+    X(ACTION_OPT_GPS_INFO,       "GPS INFO") \
+    X(ACTION_OPT_APRS,           "APRS")
 
 #define SIDEFUNCTION_NAME_ENTRY(action, name) [action] = name,
 const char gSubMenu_SIDEFUNCTIONS[ACTION_OPT_LEN][14] FW_ASSET =
@@ -414,7 +531,6 @@ static_assert(SIDEFUNCTION_NAME_MASK == ((1u << ACTION_OPT_LEN) - 1u));
 
 bool    gIsInSubMenu;
 uint8_t gMenuCursor;
-uint8_t gMenuIndices[ARRAY_SIZE(MenuListId)]; // Etape 1: table position affichee -> index MenuList (vue courante)
 
 int UI_MENU_GetCurrentMenuId() {
 #ifdef ENABLE_FEAT_F4HWN_MENU_CAT
@@ -422,7 +538,7 @@ int UI_MENU_GetCurrentMenuId() {
         return 0xFF;   // pas d'item courant au niveau categories
 #endif
     if(gMenuCursor < gMenuListCount)
-        return MenuListId[gMenuIndices[gMenuCursor]];
+        return MenuListId[UI_MENU_GetViewIndex(gMenuCursor)];
 
     return MenuListId[ARRAY_SIZE(MenuListId)-1];
 }
@@ -435,13 +551,11 @@ uint8_t UI_MENU_GetMenuIdx(uint8_t id)
     return 0;
 }
 
-// Position dans la vue courante (gMenuIndices) du menu_id, ou gMenuCursor si absent.
-// En vue All (identite) equivaut a UI_MENU_GetMenuIdx ; en vue categorie, donne la
-// position filtree correcte.
+// Position dans la vue courante du menu_id, ou gMenuCursor si absent.
 uint8_t UI_MENU_GetViewPos(uint8_t id)
 {
     for (uint8_t i = 0; i < gMenuListCount; i++)
-        if (MenuListId[gMenuIndices[i]] == id)
+        if (MenuListId[UI_MENU_GetViewIndex(i)] == id)
             return i;
     return gMenuCursor;
 }
@@ -461,6 +575,7 @@ const char CategoryNames[CAT_COUNT][9] FW_ASSET = {
     [CAT_AUDIO]    = "Audio",
     [CAT_RADIO]    = "Radio",
     [CAT_DTMF]     = "DTMF",
+    [CAT_GPS]      = "GPS",
     [CAT_SERVICE]  = "Service",
     [CAT_ALL]      = "All",
 };
@@ -479,6 +594,9 @@ static const uint8_t CatChannels[] = {
     MENU_MEM_CH, MENU_DEL_CH, MENU_MEM_NAME,
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
     MENU_SET_CFG,
+#ifdef ENABLE_FEAT_F4HWN_CPY_CFG
+    MENU_CPY_CFG,
+#endif
 #endif
 };
 static const uint8_t CatScan[]    = {
@@ -488,11 +606,9 @@ static const uint8_t CatScan[]    = {
 #endif
 };
 static const uint8_t CatKeys[]    = {
-    MENU_F1SHRT, MENU_F1LONG, MENU_F2SHRT, MENU_F2LONG, MENU_MLONG, MENU_AUTOLK, MENU_SET_LCK,
-#ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
+    MENU_F1SHRT, MENU_F1LONG, MENU_F2SHRT, MENU_F2LONG, MENU_F3SHRT, MENU_F3LONG, MENU_MLONG, MENU_AUTOLK, MENU_SET_LCK,
     MENU_SET_KEY,
-#endif
-    MENU_SET_PTT, MENU_1_CALL,
+    MENU_SET_PTT, MENU_1_CALL, MENU_KEYMAP, MENU_KEYHELP,
 };
 static const uint8_t CatPower[]   = {
     MENU_SAVE, MENU_BAT_TXT,
@@ -510,6 +626,7 @@ static const uint8_t CatDisplay[] = {
 #ifdef ENABLE_FEAT_F4HWN_SET_FNT
     MENU_SET_FNT,
 #endif
+    MENU_SET_RGB,
 };
 static const uint8_t CatTimers[]  = { MENU_TOT, MENU_SET_TOT, MENU_SET_EOT, MENU_SET_TMR };
 static const uint8_t CatAudio[]   = {
@@ -521,9 +638,17 @@ static const uint8_t CatAudio[]   = {
     MENU_SET_AUD, MENU_SET_RXG,
 #endif
 };
-static const uint8_t CatRadio[]   = { MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR };
+static const uint8_t CatRadio[]   = {
+    MENU_SQL, MENU_STE, MENU_RP_STE, MENU_ROGER, MENU_VOX, MENU_TDR,
+    MENU_MY_CALL,
+    MENU_APRS, MENU_APRS_ACK, MENU_APRS_BCN,
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+    MENU_RF_LOG,
+#endif
+};
 static const uint8_t CatDtmf[]    = { MENU_UPCODE, MENU_DWCODE, MENU_D_ST, MENU_D_PRE, MENU_D_LIVE_DEC };
-static const uint8_t CatService[] = { MENU_F_LOCK, MENU_350EN, MENU_BATCAL, MENU_BATTYP, MENU_SET_NAV, MENU_RESET };
+static const uint8_t CatGps[]     = { MENU_GPS, MENU_GPS_TZ, MENU_GPS_DST };
+static const uint8_t CatService[] = { MENU_F_LOCK, MENU_350EN, MENU_BATCAL, MENU_BATTYP, MENU_RESET };
 
 typedef struct { const uint8_t *ids; uint8_t len; } cat_list_t;
 
@@ -537,6 +662,7 @@ static const cat_list_t CategoryLists[CAT_COUNT] = {
     [CAT_AUDIO]    = { CatAudio,    ARRAY_SIZE(CatAudio)    },
     [CAT_RADIO]    = { CatRadio,    ARRAY_SIZE(CatRadio)    },
     [CAT_DTMF]     = { CatDtmf,     ARRAY_SIZE(CatDtmf)     },
+    [CAT_GPS]      = { CatGps,      ARRAY_SIZE(CatGps)      },
     [CAT_SERVICE]  = { CatService,  ARRAY_SIZE(CatService)  },
     [CAT_ALL]      = { NULL, 0 },
 };
@@ -553,26 +679,29 @@ static uint8_t menu_find_idx(uint8_t id)
 }
 
 uint8_t gMenuLevel     = MENU_LEVEL_CAT;
-uint8_t gCatOrder[CAT_COUNT];
 uint8_t gMenuCatCursor = 0;
 uint8_t gCatLastPos[CAT_COUNT];   // derniere position du curseur item, par categorie
+
+_Static_assert(CAT_ALL == CAT_SERVICE + 1, "Service must immediately precede All");
+_Static_assert(CAT_COUNT == CAT_ALL + 1, "All must remain the final category");
+
+// Categorie a la position affichee. Quand Service est masque, All prend sa place.
+uint8_t UI_MENU_GetCategoryAt(uint8_t position)
+{
+    if (!gF_LOCK && position >= CAT_SERVICE)
+        position++;
+
+    return position < CAT_COUNT ? position : CAT_ALL;
+}
 
 // Nombre d'items presents (compiles) dans une categorie.
 uint8_t UI_MENU_CategoryItemCount(uint8_t cat)
 {
-    uint8_t n = 0;
-
     if (cat == CAT_ALL)
-    {
-        for (uint8_t i = 0; MenuListId[i] != 0xFF; i++)
-        {
-            if (!gF_LOCK && MenuListId[i] == FIRST_HIDDEN_MENU_ITEM)
-                break;
-            n++;
-        }
-        return n;
-    }
+        return gF_LOCK ? ARRAY_SIZE(MenuListId) - 1u
+                       : UI_MENU_GetMenuIdx(FIRST_HIDDEN_MENU_ITEM);
 
+    uint8_t n = 0;
     const cat_list_t *cl = &CategoryLists[cat];
     for (uint8_t k = 0; k < cl->len; k++)
         if (menu_find_idx(cl->ids[k]) != 0xFF)
@@ -580,17 +709,10 @@ uint8_t UI_MENU_CategoryItemCount(uint8_t cat)
     return n;
 }
 
-// Construit l'ecran niveau categories : gCatOrder = categories visibles,
-// gMenuListCount = leur nombre. Service n'apparait que si gF_LOCK.
+// Construit l'ecran niveau categories. Service n'apparait que si gF_LOCK.
 void UI_MENU_BuildCategoryScreen(void)
 {
-    gMenuListCount = 0;
-    for (uint8_t c = 0; c < CAT_COUNT; c++)
-    {
-        if (c == CAT_SERVICE && !gF_LOCK)
-            continue;
-        gCatOrder[gMenuListCount++] = c;
-    }
+    gMenuListCount = CAT_COUNT - (gF_LOCK ? 0u : 1u);
 }
 
 // Rendu de l'ecran des categories (niveau 1).
@@ -615,21 +737,21 @@ static void UI_MENU_DrawCategories(void)
 
     if (count > 1)
     {
-        FW_ASSETS_STRCPY(str, CategoryNames, gCatOrder[prev]);
+        FW_ASSETS_STRCPY(str, CategoryNames, UI_MENU_GetCategoryAt(prev));
         UI_PrintStringSmallNormal(str, 0, 0, 1);
     }
-    FW_ASSETS_STRCPY(str, CategoryNames, gCatOrder[cur]);
+    FW_ASSETS_STRCPY(str, CategoryNames, UI_MENU_GetCategoryAt(cur));
     UI_PrintString(str, 0, 0, 2, 8);
     if (count > 1)
     {
-        FW_ASSETS_STRCPY(str, CategoryNames, gCatOrder[next]);
+        FW_ASSETS_STRCPY(str, CategoryNames, UI_MENU_GetCategoryAt(next));
         UI_PrintStringSmallNormal(str, 0, 0, 4);
     }
 
     sprintf(str, "%02u/%02u", 1 + cur, count);
     UI_PrintStringSmallNormal(str, 6, 0, 6);
 
-    sprintf(str, "%02u", UI_MENU_CategoryItemCount(gCatOrder[cur]));
+    sprintf(str, "%02u", UI_MENU_CategoryItemCount(UI_MENU_GetCategoryAt(cur)));
     UI_PrintString(str, x1, x2, 1, 8);
     UI_PrintStringSmallNormal("items", x1, x2, 5);
 
@@ -637,34 +759,42 @@ static void UI_MENU_DrawCategories(void)
 }
 #endif
 
-// Construit la "vue" courante = table position affichee -> index MenuList.
-// Unique endroit qui fixe gMenuListCount + gMenuIndices.
-// CAT_ALL (defaut) = liste plate, identite -> ordre/numeros d'origine preserves.
-void UI_MENU_BuildView(void)
+// Calcule l'index MenuList correspondant a une position de la vue courante.
+// Les vues sont assez petites pour que ce parcours a la demande soit moins couteux
+// que de conserver une table de correspondance en RAM.
+uint8_t UI_MENU_GetViewIndex(uint8_t position)
 {
-    gMenuListCount = 0;
-
 #ifdef ENABLE_FEAT_F4HWN_MENU_CAT
     if (gMenuCategory != CAT_ALL)
     {
         const cat_list_t *cl = &CategoryLists[gMenuCategory];
         for (uint8_t k = 0; k < cl->len; k++)
         {
-            uint8_t idx = menu_find_idx(cl->ids[k]);
-            if (idx != 0xFF)
-                gMenuIndices[gMenuListCount++] = idx;
+            const uint8_t idx = menu_find_idx(cl->ids[k]);
+            if (idx != 0xFF && position-- == 0)
+                return idx;
         }
+        return 0;
+    }
+#endif
+
+    // All follows MenuListId directly: normal entries first, then service items.
+    return position;
+}
+
+// Recalcule uniquement le nombre d'elements de la vue courante.
+void UI_MENU_BuildView(void)
+{
+#ifdef ENABLE_FEAT_F4HWN_MENU_CAT
+    if (gMenuCategory != CAT_ALL)
+    {
+        gMenuListCount = UI_MENU_CategoryItemCount(gMenuCategory);
         return;
     }
 #endif
 
-    for (uint8_t i = 0; MenuListId[i] != 0xFF; i++)
-    {
-        if (!gF_LOCK && MenuListId[i] == FIRST_HIDDEN_MENU_ITEM)
-            break;
-
-        gMenuIndices[gMenuListCount++] = i;
-    }
+    gMenuListCount = gF_LOCK ? ARRAY_SIZE(MenuListId) - 1u
+                             : UI_MENU_GetMenuIdx(FIRST_HIDDEN_MENU_ITEM);
 }
 
 int32_t gSubMenuSelection;
@@ -763,6 +893,70 @@ static void UI_MENU_DrawFixedCapsule(const char *text, uint8_t cap_left,
     }
 }
 
+static void UI_MENU_DrawKeyHelp(uint8_t page)
+{
+    const key_help_entry_t *table = gK10KeypadMap == K10_KEYPAD_MAP_K10
+                                  ? gKeyHelpK10 : gKeyHelpK1;
+    char capsule[8];
+    char action[sizeof(gKeyHelpK1[0].long_action)];
+
+    for (uint8_t slot = 0; slot < 3u; slot++)
+    {
+        const uint8_t key = (uint8_t)(page * 3u + slot);
+        const uint8_t first_line = (uint8_t)(1u + slot * 2u);
+        const bool dedicated = key >= 12u;
+        const uint8_t capsule_w = dedicated ? 31u : 23u;
+        const uint8_t action_x = dedicated ? 84u : 76u;
+
+        if (key < 10u)
+        {
+            strcpy(capsule, "LNG 0");
+            capsule[4] = (char)('0' + key);
+        }
+        else if (key == 10u)
+            strcpy(capsule, "LNG *");
+        else if (key == 11u)
+            strcpy(capsule, "SHT #");
+        else if (key == 12u)
+            strcpy(capsule, "SHT A/B");
+        else if (key == 13u)
+            strcpy(capsule, "SHT V/M");
+        else
+            strcpy(capsule, "SHT BND");
+
+        UI_MENU_DrawFixedCapsule(capsule, 50u, capsule_w,
+                                 (uint8_t)(first_line * 8u + 1u));
+        FW_ASSETS_ReadStr(action, table[key].long_action,
+                          sizeof(table[key].long_action));
+        GUI_DisplaySmallest(action, action_x,
+                            (uint8_t)(first_line * 8u + 1u), false, true);
+
+        if (key < 10u)
+        {
+            strcpy(capsule, "F + 0");
+            capsule[4] = (char)('0' + key);
+        }
+        else if (key == 10u)
+            strcpy(capsule, "F + *");
+        else if (key == 11u)
+            strcpy(capsule, "LNG #");
+        else if (key == 12u)
+            strcpy(capsule, "LNG A/B");
+        else if (key == 13u)
+            strcpy(capsule, "LNG V/M");
+        else
+            strcpy(capsule, "LNG BND");
+
+        UI_MENU_DrawFixedCapsule(capsule, 50u, capsule_w,
+                                 (uint8_t)((first_line + 1u) * 8u + 1u));
+        FW_ASSETS_ReadStr(action, table[key].f_action,
+                          sizeof(table[key].f_action));
+        GUI_DisplaySmallest(action, action_x,
+                            (uint8_t)((first_line + 1u) * 8u + 1u),
+                            false, true);
+    }
+}
+
 static void UI_MENU_DrawScanMixSummary(const uint8_t area_x1,
                                        const uint8_t area_x2)
 {
@@ -816,11 +1010,96 @@ static void UI_MENU_DrawScanMixEditor(void)
     }
 }
 
+static void UI_MENU_DrawRgbEditor(void)
+{
+    const uint8_t tag_x = 54u;
+    const uint8_t tag_w = 23u;
+    const uint8_t gauge_right = 122u;
+    char label[6];
+    char value[4];
+
+    for (uint8_t channel = 0; channel < 3u; channel++)
+    {
+        // Leave the first row clear, then alternate label and gauge rows.
+        const uint8_t label_line = 1u + channel * 2u;
+        const uint8_t gauge_line = label_line + 1u;
+        const uint8_t label_y = label_line * 8u + 1u;
+
+        const bool active = gRgbMenuEditorActive && channel == gRgbMenuChannel;
+        if (!active || gRgbMenuLabelVisible)
+        {
+            FW_ASSETS_STRCPY(label, gRgbLabels, channel);
+            UI_MENU_DrawFixedCapsule(label, tag_x, tag_w, label_y);
+        }
+
+        sprintf(value, "%u", (unsigned)gRgbMenuValues[channel]);
+        const uint8_t value_width = (uint8_t)(strlen(value) * (FONT_SMALL_WIDTH + 1u));
+        UI_PrintStringSmallNormal(value,
+                                  (uint8_t)(gauge_right + 1u - value_width),
+                                  0, label_line);
+
+        ST7565_Gauge(gauge_line, 0u, 255u, gRgbMenuValues[channel]);
+    }
+
+    if (gRgbMenuEditorActive)
+        BACKLIGHT_PreviewRGB(gRgbMenuValues[0], gRgbMenuValues[1],
+                             gRgbMenuValues[2]);
+}
+
 // Name of MenuList entry `index`, read into `buffer` (MENU_NAME_SIZE bytes).
 static const char *UI_MENU_Name(uint8_t index, char *buffer)
 {
     FW_ASSETS_STRCPY(buffer, MenuListName, index);
     return buffer;
+}
+
+/* Format the bottom-left counter for the menus whose selection is a page,
+ * rather than a setting.  The total comes from the same limits used by the
+ * navigation, so SysInf automatically follows its optional pages. */
+static bool UI_MENU_FormatPageIndicator(char *buffer, int menu)
+{
+    if (!gIsInSubMenu ||
+        (menu != MENU_VOL && menu != MENU_KEYHELP))
+        return false;
+
+    int32_t minimum;
+    int32_t maximum;
+    if (MENU_GetLimits((uint8_t)menu, &minimum, &maximum) != 0 ||
+        maximum < minimum || gSubMenuSelection < minimum ||
+        gSubMenuSelection > maximum)
+        return false;
+
+    sprintf(buffer, "P%u/%u",
+            (unsigned)(gSubMenuSelection - minimum + 1),
+            (unsigned)(maximum - minimum + 1));
+    return true;
+}
+
+/* The 10-character edit box shared by ChName and MyCall: the text on line 2,
+ * a dash under each cell with a caret at the cursor, and the letter case. */
+static void UI_MENU_DrawEditBox(uint8_t x1, uint8_t x2)
+{
+    UI_PrintString(edit, x1, x2, 2, 8);
+    if (edit_index >= 10)
+        return;
+
+    uint8_t x = x1 - 1;
+    for (uint8_t i = 0; i < 10; i++)
+    {
+        if (i != edit_index)
+        {
+            if (edit[i] != 'g' && edit[i] != 'j')
+                UI_DrawLineBuffer(gFrameBuffer, x, 29, x + 6, 29, 1);
+        }
+        else
+        {
+            UI_DrawLineBuffer(gFrameBuffer, x + 2, 30, x + 4, 30, 1);
+            UI_DrawPixelBuffer(gFrameBuffer, x + 3, 29, 1);
+        }
+        x += 8;
+    }
+
+    UI_PrintStringSmallNormal(edit_is_uppercase ? "ABC" : "abc", 77, 0, 4);
 }
 
 void UI_DisplayMenu(void)
@@ -868,7 +1147,7 @@ void UI_DisplayMenu(void)
     for (i = 0; i < 3; i++)
         if (gMenuCursor > 0 || i > 0)
             if ((gMenuListCount - 1) != gMenuCursor || i != 2)
-                UI_PrintString(UI_MENU_Name(gMenuIndices[gMenuCursor + i - 1], menuName), 0, 0, i * 2, 8);
+                UI_PrintString(UI_MENU_Name(UI_MENU_GetViewIndex(gMenuCursor + i - 1), menuName), 0, 0, i * 2, 8);
 
     // invert the current menu list item pixels
     for (i = 0; i < (8 * menu_list_width); i++)
@@ -885,8 +1164,9 @@ void UI_DisplayMenu(void)
     if (gIsInSubMenu)
         FW_ASSETS_COPY(gFrameBuffer[0] + (8 * menu_list_width) + 1, BITMAP_CurrentIndicator);
 
-    // draw the menu index number/count
-    sprintf(String, "%2u.%u", 1 + gMenuCursor, gMenuListCount);
+    // Draw the menu index, or the current page for a paginated submenu.
+    if (!UI_MENU_FormatPageIndicator(String, m))
+        sprintf(String, "%2u.%u", 1 + gMenuCursor, gMenuListCount);
 
     UI_PrintStringSmallNormal(String, 2, 0, 6);
 
@@ -904,17 +1184,17 @@ void UI_DisplayMenu(void)
                 if (prev_index < 0) {
                     prev_index = menu_count - 1;
                 }
-                UI_PrintStringSmallNormal(UI_MENU_Name(gMenuIndices[prev_index], menuName), 0, 0, 1);
+                UI_PrintStringSmallNormal(UI_MENU_Name(UI_MENU_GetViewIndex(prev_index), menuName), 0, 0, 1);
 
                 // current menu item - keep big n fat
-                UI_PrintString(UI_MENU_Name(gMenuIndices[menu_index], menuName), 0, 0, 2, 8);
+                UI_PrintString(UI_MENU_Name(UI_MENU_GetViewIndex(menu_index), menuName), 0, 0, 2, 8);
 
                 // trailing menu item - small text
                 int next_index = menu_index + 1;
                 if (next_index >= menu_count) {
                     next_index = 0;
                 }
-                UI_PrintStringSmallNormal(UI_MENU_Name(gMenuIndices[next_index], menuName), 0, 0, 4);
+                UI_PrintStringSmallNormal(UI_MENU_Name(UI_MENU_GetViewIndex(next_index), menuName), 0, 0, 4);
 
 
                 // draw the menu index number/count
@@ -927,12 +1207,13 @@ void UI_DisplayMenu(void)
             {   
                 // current menu item
 //              strcat(String, ":");
-                UI_PrintString(UI_MENU_Name(gMenuIndices[menu_index], menuName), 0, 0, 0, 8);
+                UI_PrintString(UI_MENU_Name(UI_MENU_GetViewIndex(menu_index), menuName), 0, 0, 0, 8);
 //              UI_PrintStringSmallNormal(String, 0, 0, 0);
             }
 
     #ifdef ENABLE_FEAT_F4HWN
-            sprintf(String, "%02u/%02u", 1 + menu_index, menu_count);
+            if (!UI_MENU_FormatPageIndicator(String, m))
+                sprintf(String, "%02u/%02u", 1 + menu_index, menu_count);
             UI_PrintStringSmallNormal(String, 6, 0, 6);
     #endif
         }
@@ -972,6 +1253,16 @@ void UI_DisplayMenu(void)
 
     switch (m)
     {
+        case MENU_KEYHELP:
+            UI_MENU_DrawKeyHelp(gIsInSubMenu
+                              ? (uint8_t)gSubMenuSelection : 0u);
+            already_printed = true;
+            break;
+
+        case MENU_KEYMAP:
+            FW_ASSETS_STRCPY(String, gSubMenu_KEYMAP, gSubMenuSelection);
+            break;
+
         case MENU_SQL:
             sprintf(String, "%d", gSubMenuSelection);
             break;
@@ -1237,32 +1528,7 @@ void UI_DisplayMenu(void)
                     UI_PrintString(pPrintStr, menu_item_x1, menu_item_x2, 2, 8);
                 }
                 else
-                {   // show the channel name being edited
-                    //UI_PrintString(edit, menu_item_x1, 0, 2, 8);
-                    UI_PrintString(edit, menu_item_x1, menu_item_x2, 2, 8);
-                    if (edit_index < 10) {
-                        // UI_PrintString("^", menu_item_x1 - 1 + (8 * edit_index),0, 4, 8); // show the cursor
-                        uint8_t x = menu_item_x1 - 1;
-                        for (uint8_t i = 0; i < 10; i++) 
-                        {
-                            if (i != edit_index) 
-                            {
-                                if (edit[i] != 'g' && edit[i] != 'j')
-                                {
-                                    UI_DrawLineBuffer(gFrameBuffer, x, 29, x + 6, 29, 1);
-                                }
-                            }
-                            else 
-                            {
-                                UI_DrawLineBuffer(gFrameBuffer, x + 2, 30, x + 4, 30, 1);
-                                UI_DrawPixelBuffer(gFrameBuffer, x + 3, 29, 1);
-                            }
-                            x += 8;
-                        }
-                        
-                        UI_PrintStringSmallNormal(edit_is_uppercase ? "ABC" : "abc", 77, 0, 4);
-                    }
-                }
+                    UI_MENU_DrawEditBox(menu_item_x1, menu_item_x2);
 
                 if (!gAskForConfirmation)
                 {   // show the frequency so that the user knows the channels frequency
@@ -1274,6 +1540,19 @@ void UI_DisplayMenu(void)
             already_printed = true;
             break;
         }
+
+        case MENU_MY_CALL:
+            if (!gIsInSubMenu)
+                edit_index = -1;
+            if (edit_index < 0)
+            {   // show the stored callsign, or NONE as other empty menu values
+                SETTINGS_FetchMyCall(String);
+                UI_PrintString(String[0] ? String : "NONE", menu_item_x1, menu_item_x2, 2, 8);
+            }
+            else
+                UI_MENU_DrawEditBox(menu_item_x1, menu_item_x2);
+            already_printed = true;
+            break;
 
         case MENU_SAVE:
             if (gSubMenuSelection == 0)
@@ -1566,8 +1845,10 @@ void UI_DisplayMenu(void)
 
         case MENU_BATCAL:
         {
+            char label[sizeof(gBatCalLabel[0])];
             const uint16_t vol = (uint32_t)gBatteryVoltageAverage * gBatteryCalibration[3] / gSubMenuSelection;
-            sprintf(String, "%u.%02uV\n%u", vol / 100, vol % 100, gSubMenuSelection);
+            FW_ASSETS_STRCPY(label, gBatCalLabel, 0);
+            sprintf(String, "%u.%02uV\n%s %u", vol / 100, vol % 100, label, gSubMenuSelection);
             break;
         }
 
@@ -1575,9 +1856,28 @@ void UI_DisplayMenu(void)
             MENU_SET_CHOICES(gSubMenu_BATTYP);
             goto copy_menu_choice;
 
-        case MENU_SET_NAV:
-            MENU_SET_CHOICES(gSubMenu_SET_NAV);
-            goto copy_menu_choice;
+        case MENU_SET_RGB:
+            UI_MENU_DrawRgbEditor();
+            already_printed = true;
+            break;
+
+        case MENU_APRS:
+        case MENU_APRS_ACK:
+        case MENU_APRS_BCN:
+#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
+        case MENU_RF_LOG:
+#endif
+            FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, gSubMenuSelection);
+            break;
+
+        case MENU_GPS:
+        case MENU_GPS_DST:
+        case MENU_GPS_TZ:
+            if (m == MENU_GPS_TZ)
+                SETTINGS_FormatGpsTz(String, gSubMenuSelection);
+            else
+                FW_ASSETS_STRCPY(String, gSubMenu_OFF_ON, gSubMenuSelection);
+            break;
 
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
         case MENU_SET_CFG:
@@ -1585,6 +1885,28 @@ void UI_DisplayMenu(void)
             if (gSubMenuSelection != 0)
                 String[4] = (char)('0' + gSubMenuSelection);
             break;
+
+#ifdef ENABLE_FEAT_F4HWN_CPY_CFG
+        case MENU_CPY_CFG:
+        {   /* "M TO C2": the active bank onto the chosen one, the gauge below
+             * while the copy runs */
+            const uint8_t src = MB_GetActiveBank();
+            const uint8_t dst = MB_CopyTarget((uint8_t)gSubMenuSelection);
+            char *out = String;
+            if (src != 0u)
+                *out++ = 'C';
+            *out++ = src ? (char)('0' + src) : 'M';
+            strcpy(out, " TO ");
+            out += 4;
+            if (dst != 0u)
+                *out++ = 'C';
+            *out++ = dst ? (char)('0' + dst) : 'M';
+            *out = '\0';
+            if (gAskForConfirmation == 2)
+                ST7565_Gauge(4, 0, 64, gCpyCfgProgress);
+            break;
+        }
+#endif
 #endif
 
         case MENU_F1SHRT:
@@ -1592,6 +1914,8 @@ void UI_DisplayMenu(void)
         case MENU_F2SHRT:
         case MENU_F2LONG:
         case MENU_MLONG:
+        case MENU_F3SHRT:
+        case MENU_F3LONG:
         {
             const uint8_t action = gSubMenuSelection;
             FW_ASSETS_STRCPY(String, gSubMenu_SIDEFUNCTIONS, gSubMenuSelection);
@@ -1737,11 +2061,9 @@ void UI_DisplayMenu(void)
                 break;
         #endif
 
-        #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
             case MENU_SET_KEY:
                 FW_ASSETS_STRCPY(String, gSubMenu_SET_KEY, gSubMenuSelection);
-                break;                
-        #endif
+                break;
 #endif
 
         copy_menu_choice:
@@ -1843,12 +2165,12 @@ void UI_DisplayMenu(void)
                 DCS_GetCtcssApprovedIndex(gSubMenuSelection - 1) : 
                 DCS_GetDcsApprovedIndex(gSubMenuSelection - 1);
                 
-            const uint8_t width = is_ctcs ? 2 : 3;
-
             if (approved_index != 0xFF) {
-                sprintf(top_right_badge, "%0*u/%02u", width, (unsigned)gSubMenuSelection, (unsigned)approved_index + 1);
+                sprintf(top_right_badge, is_ctcs ? "%02u/%02u" : "%03u/%02u",
+                        (unsigned)gSubMenuSelection, (unsigned)approved_index + 1);
             } else {
-                sprintf(top_right_badge, "%0*u/--", width, (unsigned)gSubMenuSelection);
+                sprintf(top_right_badge, is_ctcs ? "%02u/--" : "%03u/--",
+                        (unsigned)gSubMenuSelection);
             }
         }
     }
@@ -1858,6 +2180,11 @@ void UI_DisplayMenu(void)
         sprintf(top_right_badge, "%03d", gSubMenuSelection);
     }
 #endif
+
+    if (MENU_IsUnavailable(m)) {
+        strcpy(top_right_badge, "N/A");
+        top_right_badge_line = 5;
+    }
 
     if (top_right_badge[0] != '\0') {
         UI_MENU_DrawTopRightRoundedBadge(top_right_badge, top_right_badge_line, true, menu_item_x1, menu_item_x2);
@@ -1871,8 +2198,12 @@ void UI_DisplayMenu(void)
     if ((m == MENU_RESET    ||
          m == MENU_MEM_CH   ||
          m == MENU_MEM_NAME ||
+         m == MENU_MY_CALL  ||
 #ifdef ENABLE_FEAT_F4HWN_MULTIBOOT
          m == MENU_SET_CFG  ||
+#ifdef ENABLE_FEAT_F4HWN_CPY_CFG
+         m == MENU_CPY_CFG  ||
+#endif
 #endif
          m == MENU_DEL_CH) && gAskForConfirmation)
     {   // display confirmation

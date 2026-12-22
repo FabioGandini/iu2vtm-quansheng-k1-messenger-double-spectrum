@@ -46,6 +46,9 @@ extern center_line_t center_line;
 
 #ifdef ENABLE_AUDIO_BAR
 void UI_DisplayAudioBar(void);
+#ifdef ENABLE_VOX
+void UI_DisplayVoxDebug(void);
+#endif
 #endif
 #if defined(ENABLE_FEAT_F4HWN_AUDIO_SCOPE) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
 void UI_DisplayAudioScopeOverlay(uint8_t line, bool active);

@@ -96,6 +96,13 @@ if(ENABLE_AIRCOPY OR ENABLE_UART OR ENABLE_USB)
     )
 endif()
 
+enable_feature(ENABLE_FEAT_K10_GPS
+    app/gps.c
+)
+if(ENABLE_FEAT_K10_GPS AND ENABLE_UART)
+    message(FATAL_ERROR "ENABLE_FEAT_K10_GPS uses USART1 (PA9/PA10), the port of ENABLE_UART: disable ENABLE_UART.")
+endif()
+
 enable_feature(ENABLE_UART
     driver/uart.c
     # driver/aes.c
@@ -152,10 +159,6 @@ enable_feature(ENABLE_PWRON_PASSWORD
     ui/lock.c
 )
 enable_feature(ENABLE_DTMF_CALLING)
-enable_feature(ENABLE_FLASHLIGHT
-    app/flashlight.c
-)
-
 # ---- CUSTOM MODS ----
 
 enable_feature(ENABLE_SPECTRUM
@@ -227,6 +230,12 @@ endif()
 if(ENABLE_FEAT_F4HWN_OVERLAY_INFO AND NOT ENABLE_FEAT_F4HWN_OVERLAY_APPS)
     message(FATAL_ERROR "Overlay system information requires ENABLE_FEAT_F4HWN_OVERLAY_APPS.")
 endif()
+# Debug builds: measure how deep each overlay app takes the stack (stack_usage.c,
+# about 96 bytes of RAM); the Debug app shows it through sys_debug.
+enable_feature(ENABLE_STACK_PROBE)
+if(ENABLE_STACK_PROBE AND NOT ENABLE_FEAT_F4HWN_OVERLAY_INFO)
+    message(FATAL_ERROR "ENABLE_STACK_PROBE requires ENABLE_FEAT_F4HWN_OVERLAY_INFO (stack_usage.c, the overlay apps).")
+endif()
 enable_feature(ENABLE_FEAT_F4HWN_K5VIEWER 
     k5viewer.c
 )
@@ -262,13 +271,15 @@ enable_feature(ENABLE_FEAT_F4HWN_BEACON)
 if(ENABLE_FEAT_F4HWN_FOXHUNT OR ENABLE_FEAT_F4HWN_BEACON)
     target_sources(App INTERFACE app/foxhunt.c)
 endif()
+enable_feature(ENABLE_FEAT_F4HWN_APRS
+    app/aprs.c
+)
 enable_feature(ENABLE_FEAT_F4HWN_ACTION_PICKER)
 
 if(ENABLE_FEAT_F4HWN_ACTION_PICKER AND NOT ENABLE_FEAT_F4HWN)
     message(FATAL_ERROR "ENABLE_FEAT_F4HWN_ACTION_PICKER requires ENABLE_FEAT_F4HWN.")
 endif()
 
-enable_feature(ENABLE_FEAT_F4HWN_RXTX_LOG_WRAP)
 enable_feature(ENABLE_FEAT_F4HWN_RXTX_LOG_K5VIEWER)
 
 if(ENABLE_FEAT_F4HWN_RXTX_LOG_K5VIEWER AND NOT (ENABLE_FEAT_F4HWN_RXTX_LOG AND ENABLE_FEAT_F4HWN_K5VIEWER))
@@ -290,6 +301,11 @@ if(ENABLE_FEAT_F4HWN_MULTIBOOT_HOT_CFG AND NOT ENABLE_FEAT_F4HWN_MULTIBOOT)
     message(FATAL_ERROR "ENABLE_FEAT_F4HWN_MULTIBOOT_HOT_CFG requires ENABLE_FEAT_F4HWN_MULTIBOOT.")
 endif()
 enable_feature(ENABLE_FEAT_F4HWN_MULTIBOOT_OVERLAY)
+# CpyCfg menu: copy the active config bank onto another, with a gauge.
+enable_feature(ENABLE_FEAT_F4HWN_CPY_CFG)
+if(ENABLE_FEAT_F4HWN_CPY_CFG AND NOT ENABLE_FEAT_F4HWN_MULTIBOOT)
+    message(FATAL_ERROR "ENABLE_FEAT_F4HWN_CPY_CFG requires ENABLE_FEAT_F4HWN_MULTIBOOT.")
+endif()
 
 if(ENABLE_FEAT_F4HWN_MULTIBOOT_OVERLAY AND NOT ENABLE_FEAT_F4HWN_MULTIBOOT)
     message(FATAL_ERROR "ENABLE_FEAT_F4HWN_MULTIBOOT_OVERLAY requires ENABLE_FEAT_F4HWN_MULTIBOOT.")

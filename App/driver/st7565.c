@@ -1,5 +1,6 @@
 /* Copyright 2023 Dual Tachyon
  * https://github.com/DualTachyon
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,9 +33,10 @@
 #define SPIx SPI1
 
 #define PIN_CS GPIO_MAKE_PIN(GPIOB, LL_GPIO_PIN_2)
-#define PIN_A0 GPIO_MAKE_PIN(GPIOA, LL_GPIO_PIN_6)
+#define PIN_A0 GPIO_MAKE_PIN(GPIOF, LL_GPIO_PIN_2)   // UV-K10 Pro: LCD A0 is PF2 (PA6 on the UV-K1)
 
-uint8_t gStatusLine[LCD_WIDTH];
+uint8_t gStatusLine[LCD_WIDTH]
+    __attribute__((section(".bss.preoverlay.status")));
 uint8_t gFrameBuffer[FRAME_LINES][LCD_WIDTH];
 
 static void SPI_Init()
@@ -354,7 +356,9 @@ const uint8_t cmds[] = {
                 ST7565_WriteByte(ST7565_CMD_INVERSE_DISPLAY | gSetting_set_inv);
                 break;
             case 7:
-                ST7565_WriteByte(21 + gSetting_set_ctr);
+                /* Preserve the stock K10 contrast (EV=0x1F) at the default
+                 * SetCtr value 10, while restoring the user range around it. */
+                ST7565_WriteByte(21u + gSetting_set_ctr);
                 break;
             default:
                 ST7565_WriteByte(cmds[i]);
@@ -365,14 +369,15 @@ const uint8_t cmds[] = {
     void ST7565_ContrastAndInv(void)
     {
         CS_Assert();
-        ST7565_WriteByte(ST7565_CMD_SOFTWARE_RESET);   // software reset
 
-        for(uint8_t i = 0; i < 8; i++)
-        {
-            ST7565_Cmd(i);
-        }
+        /* Updating these settings must not reset the controller.  On the K10,
+         * 0xE2 disables the display and leaves the previous LCD charge as a
+         * ghost until a later full reinitialisation. */
+        ST7565_Cmd(3);   // inverse / normal display
+        ST7565_Cmd(6);   // electronic-volume command
+        ST7565_Cmd(7);   // contrast value
 
-        // TODO: Release CS??
+        CS_Release();
     }
     #endif
 

@@ -30,29 +30,42 @@
 #endif
 #include "driver/keyboard.h"
 #include "driver/bk4819.h"
-#ifdef ENABLE_FLASHLIGHT
-#include "driver/gpio.h"
-#endif
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG_K5VIEWER
 #include "app/rxtx_log.h"
 #endif
 
+enum {
+    K5VIEWER_CHUNK_SIZE = 8,
+    K5VIEWER_CHUNKS_PER_LINE = 16,
+    K5VIEWER_CHUNK_COUNT = (FRAME_LINES + 1) * K5VIEWER_CHUNKS_PER_LINE,
+    K5VIEWER_GROUP_CHUNKS = 2,
+    K5VIEWER_GROUP_COUNT = K5VIEWER_CHUNK_COUNT / K5VIEWER_GROUP_CHUNKS,
+    K5VIEWER_HALF_LINE_COLUMNS = LCD_WIDTH / 2,
+    K5VIEWER_MARKER_BASE = 0xF0,
+    K5VIEWER_TYPE_DIFF = 0x02,
+    K5VIEWER_TYPE_RXTX_LOG = 0x05,
+    K5VIEWER_TYPE_RXTX_LOG_HISTORY = 0x06,
+    K5VIEWER_FLAG_DEEP_SLEEP = 1 << 0,
+    K5VIEWER_FLAG_LED_RED = 1 << 1,
+    K5VIEWER_FLAG_LED_GREEN = 1 << 2,
+};
+
 // SRAM optimization: minimize static allocations
-// - previousHash: one fingerprint per 8-byte chunk instead of a full
-//   1024-byte copy of the previous frame (chunks are only compared,
+// - previousHash: one fingerprint per pair of 8-byte wire chunks instead of
+//   a full 1024-byte copy of the previous frame (chunks are only compared,
 //   never retransmitted from history). A 16-bit fingerprint keeps the
-//   collision odds at ~1/65536 per chunk, so a stale chunk slipping
-//   through is rare; the forcedBlock rotation repairs that residual
-//   within at most 128 frames.
+//   collision odds at ~1/65536 per group, so a stale group slipping through
+//   is rare; the forcedGroup rotation repairs that residual within at most
+//   64 frames.
 // Stack optimization: chunks are computed on demand straight from
 // gStatusLine/gFrameBuffer instead of building the whole 1024-byte
-// frame on the stack. Changed chunks are tracked in a 16-byte bitmap.
+// frame on the stack. Changed groups are tracked in an 8-byte bitmap.
 // Peak stack drops from ~1.3 KB to ~40 bytes, at the cost of
 // transforming each transmitted chunk twice (negligible next to the
 // blocking UART transfer).
-static uint16_t previousHash[128];
+static uint16_t previousHash[K5VIEWER_GROUP_COUNT];
 static uint8_t previousStateFlags = 0xFF;
-static uint8_t forcedBlock = 0;
+static uint8_t forcedGroup = 0;
 static uint8_t keepAlive = 3;
 static bool hasConnectionPing = false;
 static bool wasConnected = false;
@@ -98,14 +111,18 @@ bool K5VIEWER_GetGps(int32_t *lat_cas, int32_t *lon_cas)
     return true;
 }
 
-// FNV-1a over one 8-byte chunk, folded to 16 bits
-static uint16_t K5VIEWER_Hash(const uint8_t *data)
+// Extend an FNV-1a fingerprint with one 8-byte wire chunk. Two consecutive
+// chunks are folded together so previousHash needs only one entry per LCD row.
+static uint32_t K5VIEWER_HashChunk(uint32_t hash, const uint8_t *data)
 {
-    uint32_t h = 2166136261u;
-    for (uint8_t i = 0; i < 8; i++) {
-        h = (h ^ data[i]) * 16777619u;
-    }
-    return (uint16_t)(h ^ (h >> 16));
+    for (uint8_t i = 0; i < K5VIEWER_CHUNK_SIZE; i++)
+        hash = (hash ^ data[i]) * 16777619u;
+    return hash;
+}
+
+static uint16_t K5VIEWER_FoldHash(uint32_t hash)
+{
+    return (uint16_t)(hash ^ (hash >> 16));
 }
 
 void K5VIEWER_ParseInput(void)
@@ -155,20 +172,6 @@ static void K5VIEWER_Send(const uint8_t *buf, uint16_t len)
 #endif
 }
 
-enum {
-    K5VIEWER_CHUNK_SIZE = 8,
-    K5VIEWER_CHUNKS_PER_LINE = 16,
-    K5VIEWER_HALF_LINE_COLUMNS = LCD_WIDTH / 2,
-    K5VIEWER_MARKER_BASE = 0xF0,
-    K5VIEWER_TYPE_DIFF = 0x02,
-    K5VIEWER_TYPE_RXTX_LOG = 0x05,
-    K5VIEWER_TYPE_RXTX_LOG_HISTORY = 0x06,
-    K5VIEWER_FLAG_DEEP_SLEEP = 1 << 0,
-    K5VIEWER_FLAG_LED_RED = 1 << 1,
-    K5VIEWER_FLAG_LED_GREEN = 1 << 2,
-    K5VIEWER_FLAG_FLASHLIGHT = 1 << 3,
-};
-
 static uint8_t K5VIEWER_StateFlags(void)
 {
     uint8_t flags = 0;
@@ -178,17 +181,14 @@ static uint8_t K5VIEWER_StateFlags(void)
         flags |= K5VIEWER_FLAG_DEEP_SLEEP;
 #endif
 
-    if (BK4819_IsGpioOutSet(BK4819_GPIO5_PIN1_RED))
+    // UV-K10 Pro: the UV-K5 LED outputs are the GPS and BLE supplies there.
+    // The red TX LED follows the transmission (the PA enable), the green RX
+    // LED is its own output (see BK4819_ToggleGpioOut).
+    if (BK4819_IsGpioOutSet(BK4819_GPIO1_PIN29_PA_ENABLE))
         flags |= K5VIEWER_FLAG_LED_RED;
 
-    if (BK4819_IsGpioOutSet(BK4819_GPIO6_PIN2_GREEN))
+    if (BK4819_IsGpioOutSet(BK4819_K10_RX_LED))
         flags |= K5VIEWER_FLAG_LED_GREEN;
-
-#ifdef ENABLE_FLASHLIGHT
-    // Pin state rather than the mode, so blink and SOS show on the viewer too.
-    if (GPIO_IsOutputPinSet(GPIO_PIN_FLASHLIGHT))
-        flags |= K5VIEWER_FLAG_FLASHLIGHT;
-#endif
 
     return flags;
 }
@@ -293,6 +293,19 @@ static void K5VIEWER_Chunk(uint8_t chunkIdx, uint8_t *dest)
     }
 }
 
+static uint16_t K5VIEWER_GroupHash(uint8_t groupIdx, uint8_t *scratch)
+{
+    const uint8_t firstChunk = groupIdx * K5VIEWER_GROUP_CHUNKS;
+    uint32_t hash = 2166136261u;
+
+    for (uint8_t i = 0; i < K5VIEWER_GROUP_CHUNKS; i++) {
+        K5VIEWER_Chunk(firstChunk + i, scratch);
+        hash = K5VIEWER_HashChunk(hash, scratch);
+    }
+
+    return K5VIEWER_FoldHash(hash);
+}
+
 void K5VIEWER_Update(bool force)
 {
 #ifdef ENABLE_AIRCOPY_UART
@@ -335,24 +348,22 @@ void K5VIEWER_Update(bool force)
     const bool rfLogHistoryPending = false;
 #endif
 
-    // ==== FIRST PASS: Count changed chunks ====
+    // ==== FIRST PASS: Count changed two-chunk groups ====
     uint16_t deltaLen = 0;
-    uint8_t changedBitmap[16] = {0};  // 1 bit per chunk
-    uint8_t chunk[9];                 // [0] = index, [1..8] = payload
+    uint8_t changedBitmap[K5VIEWER_GROUP_COUNT / 8] = {0};
+    uint8_t chunk[K5VIEWER_CHUNK_SIZE + 1];  // [0] = index, then payload
 
-    for (uint8_t chunkIdx = 0; chunkIdx < 128; chunkIdx++) {
-        K5VIEWER_Chunk(chunkIdx, &chunk[1]);
-
-        bool changed = K5VIEWER_Hash(&chunk[1]) != previousHash[chunkIdx];
-        bool isForced = (chunkIdx == forcedBlock);
+    for (uint8_t groupIdx = 0; groupIdx < K5VIEWER_GROUP_COUNT; groupIdx++) {
+        bool changed = K5VIEWER_GroupHash(groupIdx, &chunk[1]) != previousHash[groupIdx];
+        bool isForced = (groupIdx == forcedGroup);
 
         if (changed || isForced || force) {
-            changedBitmap[chunkIdx >> 3] |= 1 << (chunkIdx & 7);
-            deltaLen += 9;
+            changedBitmap[groupIdx >> 3] |= 1 << (groupIdx & 7);
+            deltaLen += K5VIEWER_GROUP_CHUNKS * sizeof(chunk);
         }
     }
 
-    forcedBlock = (forcedBlock + 1) % 128;
+    forcedGroup = (forcedGroup + 1) % K5VIEWER_GROUP_COUNT;
 
     if (deltaLen == 0 && !stateChanged && !rfLogPending && !rfLogHistoryPending)
         return;
@@ -383,21 +394,23 @@ void K5VIEWER_Update(bool force)
 
         K5VIEWER_Send(header, 5);
 
-        // ==== SECOND PASS: Send only changed chunks ====
-        for (uint8_t chunkIdx = 0; chunkIdx < 128; chunkIdx++) {
-            if (!(changedBitmap[chunkIdx >> 3] & (1 << (chunkIdx & 7))))
+        // ==== SECOND PASS: Send both wire chunks of each changed group ====
+        for (uint8_t groupIdx = 0; groupIdx < K5VIEWER_GROUP_COUNT; groupIdx++) {
+            if (!(changedBitmap[groupIdx >> 3] & (1 << (groupIdx & 7))))
                 continue;
 
-            chunk[0] = chunkIdx;
-            K5VIEWER_Chunk(chunkIdx, &chunk[1]);
+            const uint8_t firstChunk = groupIdx * K5VIEWER_GROUP_CHUNKS;
+            uint32_t hash = 2166136261u;
+            for (uint8_t i = 0; i < K5VIEWER_GROUP_CHUNKS; i++) {
+                chunk[0] = firstChunk + i;
+                K5VIEWER_Chunk(chunk[0], &chunk[1]);
+                hash = K5VIEWER_HashChunk(hash, &chunk[1]);
+                K5VIEWER_Send(chunk, sizeof(chunk));
+            }
 
-            K5VIEWER_Send(chunk, 9);
-
-            // Update the fingerprint only once the chunk is actually sent,
-            // so chunks skipped by an early return stay marked as changed.
-            // Hashing the recomputed payload also keeps the fingerprint in
-            // sync if the display buffer changed between the two passes.
-            previousHash[chunkIdx] = K5VIEWER_Hash(&chunk[1]);
+            // Update only after sending both chunks, so a skipped frame stays
+            // marked as changed and the fingerprint matches the wire payload.
+            previousHash[groupIdx] = K5VIEWER_FoldHash(hash);
         }
 
         uint8_t end = 0x0A;

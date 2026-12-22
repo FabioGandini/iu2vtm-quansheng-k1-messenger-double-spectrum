@@ -1,4 +1,5 @@
 /* Copyright 2026 Armel F4HWN
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  * Licensed under the Apache License, Version 2.0.
  *
  * Labs system information overlay. Static UI strings live in the app assets;
@@ -29,6 +30,12 @@
 #define FLASH_ACR_ADDRESS 0x40022000u
 #define FLASH_OPTR_ADDRESS 0x40022020u
 #define FLASH_BORCR_ADDRESS 0x40022024u
+/* External SPI flash, identified here instead of naming a fixed chip. */
+#define SPI2_ADDRESS      0x40003800u   /* SR at +8, DR at +12 */
+#define GPIOA_ADDRESS     0x50000000u   /* BSRR at +0x18, BRR at +0x28 */
+#define SPI_SR_RXNE       (1u << 0)
+#define SPI_SR_TXE        (1u << 1)
+#define SPI_FLASH_CS      (1u << 3)     /* PA3 */
 #define ADC_SR_EOC        (1u << 1)
 #define ADC_CR2_EXTTRIG   (1u << 20)
 #define ADC_CR2_SWSTART   (1u << 22)
@@ -50,13 +57,12 @@
 #define QR_WIDTH          33u
 #define QR_X              47u
 #define UPTIME_ROW        14u
-#define RAM_FREE_FIRST_ROW 19u
-#define RAM_FREE_LAST_ROW  21u
-#define BATTERY_LEVEL_ROW  39u
+#define RAM_FREE_ROW      19u
+#define BATTERY_LEVEL_ROW 37u
 
 static const uint8_t rows[] = {
     ROW_BLANK, ROW_SECTION(0), ROW_BLANK, 0, 1, 2, 3, 4, ROW_BLANK,
-    ROW_SECTION(1), ROW_BLANK, 27, 7, 8, 21, 25, 26, 5, 6, 42, 43, 44,
+    ROW_SECTION(1), ROW_BLANK, 27, 7, 8, 21, 25, 26, 5, 6, 42,
     28, 29, 30, 31,
     32, 33, 34, 41, 35, 36, 37, 38, 39, 40,
     ROW_BLANK,
@@ -77,9 +83,6 @@ struct system_core {
     uint32_t flash_total;
     uint32_t ram_used;
     uint32_t ram_total;
-    uint32_t ram_free_now;
-    uint32_t ram_free_min;
-    uint32_t stack_used_max;
     uint32_t uid[3];
     uint32_t cpuid;
     uint32_t silicon_rev;
@@ -129,6 +132,9 @@ struct globals {
     bool suspended;
 };
 static struct globals g;
+/* Reply to the JEDEC command 0x9F: [0] unused, then maker, type and log2 of
+ * the size. Kept out of g so its fields keep their short load offsets. */
+static uint8_t spi_id[4] __attribute__((aligned(4)));
 #define A (g.api)
 
 static uint64_t divide(uint32_t n, uint32_t d)
@@ -195,19 +201,17 @@ static void refresh_power(void)
     g.core.battery_type = *(const uint8_t *)A->sys_battery_type;
 }
 
-static void refresh_memory(void)
+/* The stack left to this app. The service counts down to the end of the static
+ * RAM; an app that leaves APRS RX off may also use the RX buffers that end it
+ * (sys_debug, which a firmware built before it does not have). */
+static uint32_t stack_free(void)
 {
-    const uint32_t capacity = g.core.ram_total - g.core.ram_used;
-    uint32_t free_now = A->sys_stack_free_now();
-    uint32_t free_min = A->sys_stack_free_min();
-
-    if (free_now > capacity)
-        free_now = capacity;
-    if (free_min > capacity)
-        free_min = capacity;
-    g.core.ram_free_now = free_now;
-    g.core.ram_free_min = free_min;
-    g.core.stack_used_max = capacity - free_min;
+    uint32_t bytes = A->sys_stack_free_now();
+    if (A->api_size >= offsetof(app_api_t, sys_debug) + sizeof(void *)) {
+        const app_debug_t *const dbg = A->sys_debug;
+        bytes += (uint32_t)((uintptr_t)dbg->shared_end - (uintptr_t)dbg->static_end);
+    }
+    return bytes;
 }
 
 static bool adc_read_channel(volatile uint32_t *adc, uint8_t channel,
@@ -272,17 +276,38 @@ static void refresh_temperature(void)
     g.core.temperature_valid = true;
 }
 
+/* JEDEC ID of the external SPI flash (command 0x9F), polled on SPI2 the same
+ * way the firmware driver sends its commands. The firmware never touches the
+ * flash from an interrupt, so the bus is free while the app runs. */
+static void read_spi_flash_id(void)
+{
+    volatile uint32_t *spi = (volatile uint32_t *)SPI2_ADDRESS;
+    volatile uint32_t *gpioa = (volatile uint32_t *)GPIOA_ADDRESS;
+
+    gpioa[0x28 / 4] = SPI_FLASH_CS;                     /* CS low  */
+    for (uint8_t i = 0; i < 4u; i++) {
+        while (!(spi[2] & SPI_SR_TXE))
+            ;
+        *(volatile uint8_t *)&spi[3] = i ? 0xFFu : 0x9Fu;
+        while (!(spi[2] & SPI_SR_RXNE))
+            ;
+        spi_id[i] = *(volatile uint8_t *)&spi[3];
+    }
+    gpioa[0x18 / 4] = SPI_FLASH_CS;                     /* CS high */
+}
+
 static void load_system_info(void)
 {
     uint32_t list_mask = 0u;
     const uint32_t reset_flags =
         *(const volatile uint32_t *)RCC_CSR_ADDRESS;
 
-    g.core.flash_used = (uint32_t)(uintptr_t)A->sys_flash_end - 0x08002800u;
-    g.core.flash_total = 118u * 1024u;
+    /* UV-K10 Pro: 8 KiB bootloader, application from 0x08002000 (120 KiB). */
+    g.core.flash_used = (uint32_t)(uintptr_t)A->sys_flash_end - 0x08002000u;
+    g.core.flash_total = 120u * 1024u;
+    read_spi_flash_id();
     g.core.ram_used = (uint32_t)(uintptr_t)A->sys_ram_end - 0x20000000u;
     g.core.ram_total = 16u * 1024u;
-    refresh_memory();
     g.core.uid[0] = *(const uint32_t *)(UID_ADDRESS + 0u);
     g.core.uid[1] = *(const uint32_t *)(UID_ADDRESS + 4u);
     g.core.uid[2] = *(const uint32_t *)(UID_ADDRESS + 8u);
@@ -520,7 +545,8 @@ static void format_item_value(uint8_t item, char *out)
         break;
     }
     case 10: {
-        const uint8_t type = g.core.battery_type < 6u ? g.core.battery_type : 5u;
+        // 0..5 = BATTERY_Type_t (5 = UV-K10 Pro BP1826SA), 6 = UNKNOWN.
+        const uint8_t type = g.core.battery_type < 7u ? g.core.battery_type : 6u;
         A->asset_read(T_BATTERY + type * T_BATTERY_STRIDE, out,
                       T_BATTERY_STRIDE);
         break;
@@ -610,10 +636,16 @@ static void format_item_value(uint8_t item, char *out)
         A->asset_read(T_IWDG_STOP + ((g.core.option_modes >> 4) & 1u) *
                       T_IWDG_STOP_STRIDE, out, T_IWDG_STOP_STRIDE);
         break;
-    case 41: A->asset_read(T_SPI_FLASH, out, T_SPI_FLASH_LEN); break;
-    case 42: format_size(out, g.core.ram_free_now, 0u); break;
-    case 43: format_size(out, g.core.ram_free_min, 0u); break;
-    case 44: format_size(out, g.core.stack_used_max, 0u); break;
+    case 41: {
+        /* JEDEC ID in hex (maker, type, log2 of the size), then the size:
+         * "684016 4M" = BoyaMicro BY25Q32 (0x16: 2^22 bytes = 4 MiB). */
+        const uint32_t id = __builtin_bswap32(*(const uint32_t *)spi_id) << 8;
+        char *end = put_hex32(out, id);
+        end[-2] = ' ';
+        put_char(put_u32(end - 1, 1u << ((spi_id[3] - 20u) & 7u)), 'M');
+        break;
+    }
+    case 42: format_size(out, stack_free(), 0u); break;
     default: *out = '\0'; break;
     }
     out[10] = '\0';
@@ -714,10 +746,6 @@ static void draw(void)
     uint8_t next_row[128];
     const uint16_t first = g.scroll / ROW_HEIGHT;
     const uint8_t phase = (uint8_t)(g.scroll & (ROW_HEIGHT - 1u));
-
-    if (first <= RAM_FREE_LAST_ROW &&
-        first + VISIBLE_ROWS > RAM_FREE_FIRST_ROW)
-        refresh_memory();
 
     draw_status();
 
@@ -826,8 +854,8 @@ void app_main(const app_api_t *api)
             refresh_power();
             if ((first <= UPTIME_ROW &&
                  first + VISIBLE_ROWS > UPTIME_ROW) ||
-                (first <= RAM_FREE_LAST_ROW &&
-                 first + VISIBLE_ROWS > RAM_FREE_FIRST_ROW) ||
+                (first <= RAM_FREE_ROW &&
+                 first + VISIBLE_ROWS > RAM_FREE_ROW) ||
                 (first <= BATTERY_LEVEL_ROW &&
                  first + VISIBLE_ROWS > BATTERY_LEVEL_ROW))
                 g.dirty = true;

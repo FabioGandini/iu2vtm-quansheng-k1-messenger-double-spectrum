@@ -12,6 +12,8 @@
  *     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  *     See the License for the specific language governing permissions and
  *     limitations under the License.
+ *
+ * Copyright 2026 Johan Denoyer (F4WAT) - https://github.com/jdenoy
  */
 
 /*
@@ -23,9 +25,8 @@
  * M2 (this file): slot format + integrity validation. Each slot starts with a
  * header (magic, size, CRC32, name, version); a restore validates the header and
  * the image CRC32 *before* erasing anything, so an incompatible or corrupt image
- * can never brick the radio. There is a single firmware for both the K1 and the
- * K5v3 (the keypad difference is handled at runtime by the hidden SetNav menu),
- * so no per-model guard is needed.
+ * can never brick the radio. This UV-K10 Pro port uses the UV-K1 logical
+ * navigation layout throughout, so no runtime navigation setting is needed.
  */
 
 #ifndef DRIVER_MB_FLASH_H
@@ -35,11 +36,12 @@
 #include <stdbool.h>
 
 /* Internal flash application region (see Core/py32f071xb.ld:
- * FLASH origin 0x08002800, length 118 KiB). 0x08002800 is 256-byte aligned, so
- * the whole region can be page-erased (256 B granularity) without touching the
- * factory bootloader that lives just below it. */
-#define MB_INT_APP_BASE     0x08002800u
-#define MB_INT_APP_SIZE     0x0001D800u   /* 118 KiB */
+ * FLASH origin 0x08002000, length 120 KiB). The UV-K10 Pro factory bootloader
+ * occupies the first 8 KiB (0x08000000..0x08002000); the app starts at
+ * 0x08002000, which is 256-byte aligned, so the whole region can be page-erased
+ * (256 B granularity) without touching the bootloader just below it. */
+#define MB_INT_APP_BASE     0x08002000u
+#define MB_INT_APP_SIZE     0x0001E000u   /* 120 KiB */
 
 /* External SPI flash slot layout.
  * Each 128 KiB slot = one header sector (4 KiB) followed by the image.
@@ -48,7 +50,7 @@
  * 1..4 are the user slots managed from UV Studio. */
 #define MB_SLOT_STRIDE      0x00020000u   /* 128 KiB per slot            */
 #define MB_SLOT_IMG_OFFSET  0x00001000u   /* image starts after header sector */
-#define MB_SLOT0_EXT_BASE   0x00020000u   /* slot 0 (backup) header base  */
+#define MB_SLOT0_EXT_BASE   0x0020A000u   /* slot 0 (backup) header base             */
 #define MB_SLOT_COUNT       5u            /* slot 0 backup + slots 1..4   */
 #define MB_SLOT_BACKUP      0u            /* slot 0 = firmware base backup */
 
@@ -58,6 +60,18 @@
 #define MB_FLAG_COMMITTED   (1u << 0)     /* image written and verified */
 #define MB_NAME_LEN         16
 #define MB_VERSION_LEN      16
+
+/* UV-K10 Pro factory RF calibration (RFPARA). Back up the complete 4 KiB
+ * erase sector even though the stock firmware currently uses only its first
+ * bytes. The following sector is the recovery marker; 0x0B0000 is the first
+ * erased area after the stock font region. */
+#define MB_K10_CAL_BASE          0x00020000u
+#define MB_K10_CAL_SIZE          0x00001000u
+#define MB_K10_CAL_SECTOR_SPAN   0x00001000u
+#define MB_K10_CAL_STAGE_BASE    0x000B0000u
+#define MB_K10_CAL_MARKER_BASE   0x000B1000u
+/* Cache-safe read/modify/write workspace used by service overlay apps. */
+#define MB_APP_PATCH_SCRATCH_BASE 0x000B2000u
 
 /* Natural word alignment avoids bytewise field accesses. The on-flash layout
  * is pinned by the size/offset assertions in mb_flash.c. */
@@ -93,9 +107,25 @@ enum {
  * bitwise CRC loops in the MCU flash. */
 uint32_t MB_Crc32Bytes(const uint8_t *data, uint32_t len);
 
-#if defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_AIRCOPY_FLASH)
+/* Dedicated K10 calibration transport. Restore is power-loss recoverable:
+ * the complete sector image is staged and CRC-checked, then a validated
+ * marker is written before RFPARA is touched. Early boot resumes a pending
+ * commit before calibration is loaded. Generic raw writes stay blocked. */
+uint8_t MB_K10CalibrationCrc(uint32_t *out_crc);
+uint8_t MB_K10CalibrationRead(uint32_t offset, uint8_t *data, uint16_t len);
+uint8_t MB_K10CalibrationStageBegin(void);
+uint8_t MB_K10CalibrationStageWrite(uint32_t offset, const uint8_t *data, uint16_t len);
+uint8_t MB_K10CalibrationCommit(uint32_t expected_crc, uint32_t *out_crc);
+uint8_t MB_K10CalibrationRecover(void);
+
+#if defined(ENABLE_FEAT_F4HWN_EXT_FLASH_RW) || defined(ENABLE_AIRCOPY_FLASH) || \
+    defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
 /* CRC-32 (zlib) over a physical external-flash range. */
 uint8_t MB_ExternalFlashCrc32(uint32_t address, uint32_t length, uint32_t *out_crc);
+/* The same, continued: *crc is the CRC of the bytes before the range (0 for
+ * none) on entry, that of the bytes up to its end on return, unchanged on an
+ * error, like zlib.crc32(data, crc). */
+uint8_t MB_ExternalFlashCrc32Continue(uint32_t address, uint32_t length, uint32_t *crc);
 #endif
 
 /* Multi-slot API used by the boot selector. Validation always covers the full
@@ -138,7 +168,7 @@ uint8_t MB_SlotWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32_
  *                     MB_ERR_MISMATCH. out_header (may be NULL) gets the
  *                     header as read.
  */
-#define MB_ASSET_REGION_BASE    0x001CA000u     /* 5 zones, just below Sonic 4K     */
+#define MB_ASSET_REGION_BASE    0x003EC000u     /* 5 zones at the end of external flash */
 #define MB_ASSET_SLOT_SIZE      0x00004000u     /* 16 KiB: pack header + payload    */
 #define MB_ASSET_HEADER_SIZE    32u             /* sizeof(fw_assets_header_t)       */
 
@@ -162,25 +192,34 @@ uint8_t MB_AssetWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32
 /* independently afterwards. Bank 0 reuses the historical config region at    */
 /* 0x000000 - no migration.                                                   */
 /*                                                                            */
-/* External SPI flash (PY25Q16, 2 MiB) map:                                   */
+/* External SPI flash map. UV-K10 Pro (BY25Q32ES, 4 MiB). Stock data below   */
+/* 0x0A6000 (factory calibration at 0x020000, fonts, voice, APRS) is never    */
+/* written. 0x160000-0x1FFFFF is reserved for offline maps.                  */
+/* Firmware-managed zones are compacted from 0x200000 onward:                 */
 /*   0x000000  bank 0 config  (channels/settings)      ] per-bank             */
-/*   0x010000  calibration (512 B)                     ] shared               */
-/*   0x011000  boot logo (4 KiB)                       ] shared               */
-/*   0x018000  RX/TX log (32 KiB)                      ] shared               */
-/*   0x020000  slot 0 firmware  (BACKUP, 128 KiB)      ] firmware-managed     */
-/*   0x040000  slot 1 firmware  (128 KiB)              ]                      */
-/*   0x060000  slot 2 firmware                         ] user (UV Studio)     */
-/*   0x080000  slot 3 firmware                         ]                      */
-/*   0x0A0000  slot 4 firmware                         ]                      */
-/*   0x0C0000  bank 1 config  (64 KiB)                 ]                      */
-/*   0x0D0000  bank 2 config  (64 KiB)                 ] per-bank             */
-/*   0x0E0000  bank 3 config  (64 KiB)                 ]                      */
-/*   0x0F0000  bank 4 config  (64 KiB)                 ]                      */
-/*   0x100000  multiboot state A (4 KiB marker)        ] shared               */
-/*   0x101000  multiboot state B (4 KiB marker)        ] redundant            */
-/*   0x102000  overlay apps + expansion reserve (100 slots max)               */
-/*   0x1CA000  firmware assets, 16 KiB per firmware slot (5 x 16 KiB)         */
-/*   0x1DE000  Sonic 4K interoperability reserve through 0x1FFFFF (136 KiB)    */
+/*   0x020000  K10 factory calibration (protected; dedicated restore only)   */
+/*   0x0B0000  calibration restore staging + recovery marker (8 KiB)          */
+/*   0x0B2000  service-overlay Flash workspace (4 KiB)                        */
+/*   0x0DE000  APRS RX log (8 KiB, app/aprs.c)                                */
+/*   0x0E0000  32 big overlay-app slots (512 KiB, apps/app_overlay.h)         */
+/*   0x160000  offline GPS maps (640 KiB), through 0x1FFFFF                   */
+/*   0x200000  boot logo (4 KiB)                       ] shared               */
+/*   0x201000  RX/TX log (32 KiB)                      ] shared               */
+/*   0x209000  alignment/free sector (4 KiB)                                  */
+/*   0x20A000  slot 0 firmware  (BACKUP, 128 KiB)      ] firmware-managed     */
+/*   0x22A000  slot 1 firmware  (128 KiB)              ]                      */
+/*   0x24A000  slot 2 firmware                         ] user (UV Studio)     */
+/*   0x26A000  slot 3 firmware                         ]                      */
+/*   0x28A000  slot 4 firmware                         ]                      */
+/*   0x2AA000  bank 1 config  (64 KiB)                 ]                      */
+/*   0x2BA000  bank 2 config  (64 KiB)                 ] per-bank             */
+/*   0x2CA000  bank 3 config  (64 KiB)                 ]                      */
+/*   0x2DA000  bank 4 config  (64 KiB)                 ]                      */
+/*   0x2EA000  multiboot state A (4 KiB marker)        ] shared               */
+/*   0x2EB000  multiboot state B (4 KiB marker)        ] redundant            */
+/*   0x2EC000  128 active overlay-app slots (1 MiB), through 0x3EBFFF         */
+/*   0x3EC000  firmware assets, 16 KiB per firmware slot (5 x 16 KiB)         */
+/*   0x400000  end of external flash                                           */
 /*                                                                            */
 /* Banks are 64 KiB for headroom; the live config footprint is ~44 KiB (max   */
 /* physical config address 0x00A170). Keep the config banks past the last     */
@@ -188,9 +227,9 @@ uint8_t MB_AssetWrite(uint8_t slot, uint32_t offset, const uint8_t *data, uint32
 
 #define MB_BANK_COUNT           MB_SLOT_COUNT   /* selectable config banks (0..4)   */
 #define MB_BANK_SIZE            0x00010000u     /* 64 KiB per config bank           */
-#define MB_BANK1_EXT_BASE       0x000C0000u     /* banks 1..4, right after slot 4   */
-#define MB_STATE_A_BASE         0x00100000u     /* redundant marker sector A        */
-#define MB_STATE_B_BASE         0x00101000u     /* redundant marker sector B        */
+#define MB_BANK1_EXT_BASE       0x002AA000u     /* banks 1..4, right after slot 4   */
+#define MB_STATE_A_BASE         0x002EA000u     /* redundant marker sector A        */
+#define MB_STATE_B_BASE         0x002EB000u     /* redundant marker sector B        */
 
 /* Active-state marker: two alternating external-flash sectors, never banked,
  * outside the EEPROM logical map. A new record is verified in the inactive
@@ -254,12 +293,18 @@ uint8_t MB_SetActiveBank(uint8_t bank);
  * External flash only, never brick-critical. */
 uint8_t MB_BankErase(uint8_t bank);
 
+/* Copy a whole config bank onto another (CpyCfg): erase the destination, copy
+ * it page by page (erased pages are skipped), then compare both CRC-32s.
+ * External flash only, never brick-critical; the caller refuses the active
+ * bank as destination and saves pending settings first. progress may be NULL. */
+typedef void (*mb_progress_fn)(uint32_t done, uint32_t total);
+#ifdef ENABLE_FEAT_F4HWN_CPY_CFG
+uint8_t MB_BankCopy(uint8_t src, uint8_t dst, mb_progress_fn progress);
+#endif
+
 /* -------------------------------------------------------------------------- */
 /* Slot 0 self-backup (base firmware).                                        */
 /* -------------------------------------------------------------------------- */
-
-/* Progress callback for the (slow) slot-0 self-backup; may be NULL. */
-typedef void (*mb_progress_fn)(uint32_t done, uint32_t total);
 
 /* Does the running internal firmware carry the DECLARED identity of `slot`
  * (CRC32 over image_size == the slot header's image_crc32)? This checks the
