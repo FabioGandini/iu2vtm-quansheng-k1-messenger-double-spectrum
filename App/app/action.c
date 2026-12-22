@@ -74,6 +74,10 @@ static void ACTION_Beam(void);
 static void ACTION_ToneCall(void);
 #endif
 
+#ifdef ENABLE_MESSENGER
+static void ACTION_Messenger(void);
+#endif
+
 #if defined(ENABLE_FMRADIO_EMBEDDED)
 static void ACTION_Scan_FM(bool bRestart);
 #endif
@@ -153,6 +157,9 @@ void (*const action_opt_table[ACTION_OPT_LEN])(void) = {
     [ACTION_OPT_APRS] = &ACTION_Aprs,
     [ACTION_OPT_APRS_LOG] = &ACTION_AprsLog,
 #endif
+#ifdef ENABLE_MESSENGER
+    [ACTION_OPT_MESSENGER] = &ACTION_Messenger,
+#endif
 };
 
 static_assert(ARRAY_SIZE(action_opt_table) == ACTION_OPT_LEN);
@@ -168,6 +175,7 @@ static_assert(ACTION_OPT_GPS == 26);
 static_assert(ACTION_OPT_BLE == 27);
 static_assert(ACTION_OPT_APRS == 28);
 static_assert(ACTION_OPT_APRS_LOG == 29);
+static_assert(ACTION_OPT_MESSENGER == 30);
 
 bool ACTION_IsAvailable(uint8_t action)
 {
@@ -563,6 +571,13 @@ static void ACTION_Beam(void)
 static void ACTION_ToneCall(void)
 {
     ACTION_LaunchApp(APP_SHORTCUT_TONECALL);
+}
+#endif
+
+#ifdef ENABLE_MESSENGER
+static void ACTION_Messenger(void)
+{
+    GUI_SelectNextDisplay(DISPLAY_MSG);
 }
 #endif
 

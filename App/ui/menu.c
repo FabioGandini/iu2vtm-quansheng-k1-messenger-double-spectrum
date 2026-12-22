@@ -416,7 +416,8 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
     X(ACTION_OPT_GPS,            "GNSS") \
     X(ACTION_OPT_APRS,           "APRS") \
     X(ACTION_OPT_APRS_LOG,       "APRS LOG") \
-    X(ACTION_OPT_BLE,            "BLE")
+    X(ACTION_OPT_BLE,            "BLE") \
+    X(ACTION_OPT_MESSENGER,      "MESSENGER")
 
 #define SIDEFUNCTION_NAME_ENTRY(action, name) [action] = name,
 const char gSubMenu_SIDEFUNCTIONS[ACTION_OPT_LEN][14] FW_ASSET =
@@ -1825,6 +1826,16 @@ void UI_DisplayMenu(void)
                 FW_ASSETS_STRCPY(String, gSubMenu_SET_KEY, gSubMenuSelection);
                 break;                
         #endif
+#endif
+
+#ifdef ENABLE_MESSENGER
+        case MENU_MSG_RX:
+        case MENU_MSG_ACK:
+#ifdef ENABLE_ENCRYPTION
+        case MENU_MSG_ENC:
+#endif
+            choiceTable = gSubMenu_OFF_ON;
+            goto copy_menu_choice;
 #endif
 
         copy_menu_choice:
