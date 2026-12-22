@@ -280,6 +280,12 @@ static RegisterSpec registerSpecs[] = {
     {"MIX", BK4819_REG_13, 3, 0b11, 1},
 };
 
+// Register menu values shown in dB (same tables as app/spectrum.c);
+// index 4 (MIX) has no dB table and stays raw.
+static const int8_t LNAsOptions[] = {-19, -16, -11, 0};
+static const int8_t LNAOptions[] = {-24, -19, -14, -9, -6, -4, -2, 0};
+static const int8_t PGAOptions[] = {-33, -27, -21, -15, -9, -6, -3, 0};
+
 static uint16_t statuslineUpdateTimer = 0;
 
 static void RelaunchScan(void);
@@ -291,7 +297,22 @@ static void ResetModifiers(void);
 // -------------------------------------------------- K5 helpers, inlined
 
 // kamils' helper/measurements: rssi (half-dB units, 160dB offset) to dBm
-static int Rssi2DBm(const uint16_t rssi) { return (rssi >> 1) - 160; }
+// K10 Pro: the dBm scale uses the per-band RSSI offsets of the K10 port
+// (gK10RssiOffset), exactly like app/spectrum.c / BK4819_RssiToDbm; other
+// radios keep the fixed 160 dB offset.
+static int RssiOffset(const uint32_t f) {
+#ifdef ENABLE_K10
+  const uint8_t band = FREQUENCY_GetBand(f);
+  return gK10RssiOffset[band < 7 ? band : 6];
+#else
+  (void)f;
+  return 160;
+#endif
+}
+static int Rssi2DBm(const uint16_t rssi, const uint32_t f) {
+  return (rssi >> 1) - RssiOffset(f);
+}
+#define CUR_F() (fMeasure ? fMeasure : currentFreq)
 
 static sLevelAttributes GetSLevelAttributes(const int16_t rssi,
                                             const uint32_t frequency) {
@@ -313,7 +334,12 @@ static sLevelAttributes GetSLevelAttributes(const int16_t rssi,
   if (frequency > HF_FREQUENCY)
     s0_dBm -= 20;
 
-  att.dBmRssi = Rssi2DBm(rssi) + dBmCorrTable[FREQUENCY_GetBand(frequency)];
+#ifdef ENABLE_K10
+  att.dBmRssi = Rssi2DBm(rssi, frequency);
+  (void)dBmCorrTable;
+#else
+  att.dBmRssi = Rssi2DBm(rssi, frequency) + dBmCorrTable[FREQUENCY_GetBand(frequency)];
+#endif
   att.sLevel = MIN(MAX((att.dBmRssi - s0_dBm) / 6, 0), 9);
   att.over = MIN(MAX(att.dBmRssi - (s0_dBm + 9 * 6), 0), 99);
 
@@ -726,7 +752,7 @@ static void UpdateScanInfo(void) {
   if (scanInfo.rssi + attenuationOffset[CurrentScanIndex()] <
       scanInfo.rssiMin) {
     scanInfo.rssiMin = scanInfo.rssi;
-    settings.dbMin = Rssi2DBm(scanInfo.rssiMin);
+    settings.dbMin = Rssi2DBm(scanInfo.rssiMin, CUR_F());
     redrawStatus = true;
   }
 }
@@ -777,7 +803,7 @@ static void Measure(void) {
 
 // Update things by keypress
 
-static uint16_t dbm2rssi(int dBm) { return (dBm + 160) * 2; }
+static uint16_t dbm2rssi(int dBm) { return (dBm + RssiOffset(CUR_F())) * 2; }
 
 static void ClampRssiTriggerLevel(void) {
   settings.rssiTriggerLevel =
@@ -1076,7 +1102,7 @@ static uint8_t Rssi2PX(uint16_t rssi, uint8_t pxMin, uint8_t pxMax) {
 
   const uint8_t PX_RANGE = pxMax - pxMin;
 
-  int dbm = clamp(rssi - (160 << 1), DB_MIN, DB_MAX);
+  int dbm = clamp(rssi - (RssiOffset(CUR_F()) << 1), DB_MIN, DB_MAX);
 
   return ((dbm - DB_MIN) * PX_RANGE + DB_RANGE / 2) / DB_RANGE + pxMin;
 }
@@ -1521,7 +1547,17 @@ static void RenderStill(void) {
     sprintf(String, "%s", registerSpecs[idx].name);
     GUI_DisplaySmallest(String, offset + 2, row * 8 + 2, false,
                         menuState != idx);
-    sprintf(String, "%u", GetRegMenuValue(idx));
+    {
+      const uint16_t rv = GetRegMenuValue(idx);
+      if (idx == 1 && rv < ARRAY_SIZE(LNAsOptions))
+        sprintf(String, "%ddB", LNAsOptions[rv]);
+      else if (idx == 2 && rv < ARRAY_SIZE(LNAOptions))
+        sprintf(String, "%ddB", LNAOptions[rv]);
+      else if (idx == 3 && rv < ARRAY_SIZE(PGAOptions))
+        sprintf(String, "%ddB", PGAOptions[rv]);
+      else
+        sprintf(String, "%u", rv);
+    }
     GUI_DisplaySmallest(String, offset + 2, (row + 1) * 8 + 1, false,
                         menuState != idx);
   }

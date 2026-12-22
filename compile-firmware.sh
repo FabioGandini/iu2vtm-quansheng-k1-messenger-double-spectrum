@@ -41,9 +41,9 @@ EXTRA_ARGS=("$@")
 # ---------------------------------------------
 # Validate preset name
 # ---------------------------------------------
-if [[ ! "$PRESET" =~ ^(Custom|Fusion|Service|K10|All)$ ]]; then
+if [[ ! "$PRESET" =~ ^(Custom|Fusion|Service|K10|K10Custom|All)$ ]]; then
   echo "❌ Unknown preset: '$PRESET'"
-  echo "Valid presets are: Custom, Fusion, Service, K10, All"
+  echo "Valid presets are: Custom, Fusion, Service, K10, K10Custom, All"
   exit 1
 fi
 
