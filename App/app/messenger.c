@@ -132,6 +132,11 @@ static uint16_t sPongDedupAge10ms[PONG_DEDUP_SLOTS] = {
 
 uint8_t hasNewMessage = 0;
 
+// a second PING arriving within 3 s of the previous one is ignored: it is a
+// duplicate (repeated key event on the sender or a double decode) and would
+// otherwise make every radio answer twice
+static uint16_t sPingDedup10ms;
+
 uint8_t keyTickCounter = 0;
 
 // message-history scroll offset: 0 shows the newest lines at the bottom,
@@ -636,6 +641,9 @@ void MSG_CheckRxTimeout(void) {
 		return;
 	}
 #endif
+	if (sPingDedup10ms)
+		sPingDedup10ms--;
+
 	// deferred ACK / PONG transmission (see MSG_HandleReceive). Listen-
 	// before-talk: if the channel is busy when the countdown expires
 	// (typically another radio's reply already in the air), re-draw a fresh
@@ -886,6 +894,9 @@ void MSG_HandleReceive(){
 		// range check: someone is probing. Log who pinged, then schedule a
 		// PONG reply with random jitter so multiple radios don't all answer
 		// at the same instant.
+		if (sPingDedup10ms)
+			return;
+		sPingDedup10ms = 300;
 		moveUP(rxMessage);
 		snprintf(rxMessage[MSG_LINES - 1], PAYLOAD_LENGTH + 2, "PING< %s", dataPacket.data.payload);
 		if (gScreenToDisplay != DISPLAY_MSG) hasNewMessage = 1;
