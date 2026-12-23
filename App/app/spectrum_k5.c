@@ -607,31 +607,34 @@ static void ExitAndCopyToVfo(void) {
   isInitialized = false;
 }
 
-// persisted like the resident spectrum: 8 bytes at 0x00A148
-// (byte 4 = 0xA5 marks the K5 layout as valid)
+// Persisted in the second half (bytes 4..7) of the 8-byte "spectrum" slot at
+// 0x00A148 that the resident F4HWN spectrum also uses (it only touches bytes
+// 0..3 and preserves 4..7), so the two spectrums never overwrite each other.
+// byte 7 = 0xA5 marks the layout as valid.
 static bool LoadSettings(void) {
   uint8_t d[8];
   PY25Q16_ReadBuffer(0x00A148, d, 8);
-  if (d[4] != 0xA5)
+  if (d[7] != 0xA5)
     return false;
-  uint8_t st = d[0] >> 4;
+  uint8_t st = d[4] >> 4;
   if (st > S_STEP_100_0kHz)
     return false;
   settings.scanStepIndex = st;
-  settings.stepsCount = (d[0] >> 2) & 3;
-  settings.listenBw = d[0] & 3;
-  settings.dbMax = (int)d[2] * 5 - 130;
-  settings.rssiTriggerLevel = d[3] == 0xFF ? RSSI_MAX_VALUE : d[3];
+  settings.stepsCount = (d[4] >> 2) & 3;
+  settings.listenBw = d[4] & 3;
+  settings.dbMax = (int)d[5] * 5 - 130;
+  settings.rssiTriggerLevel = d[6] == 0xFF ? RSSI_MAX_VALUE : d[6];
   return true;
 }
 
 static void SaveSettings(void) {
-  uint8_t d[8] = {0};
-  d[0] = (settings.scanStepIndex << 4) | (settings.stepsCount << 2) |
+  uint8_t d[8];
+  PY25Q16_ReadBuffer(0x00A148, d, 8); // keep bytes 0..3 (resident spectrum)
+  d[4] = (settings.scanStepIndex << 4) | (settings.stepsCount << 2) |
          (settings.listenBw & 3);
-  d[2] = (settings.dbMax + 130) / 5;
-  d[3] = settings.rssiTriggerLevel > 254 ? 0xFF : settings.rssiTriggerLevel;
-  d[4] = 0xA5;
+  d[5] = (settings.dbMax + 130) / 5;
+  d[6] = settings.rssiTriggerLevel > 254 ? 0xFF : settings.rssiTriggerLevel;
+  d[7] = 0xA5;
   PY25Q16_WriteBuffer(0x00A148, d, 8, false);
 }
 
