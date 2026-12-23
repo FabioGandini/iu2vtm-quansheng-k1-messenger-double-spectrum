@@ -1836,7 +1836,7 @@ void UI_DisplayMenu(void)
 #ifdef ENABLE_ENCRYPTION
         case MENU_MSG_ENC:
 #endif
-            choiceTable = gSubMenu_OFF_ON;
+            MENU_SET_CHOICES(gSubMenu_OFF_ON);
             goto copy_menu_choice;
 #endif
 
