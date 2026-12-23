@@ -28,6 +28,10 @@
 #include "app/menu.h"
 #include "app/scanner.h"
 
+#ifdef ENABLE_SPECTRUM_K5
+#include "app/spectrum_k5.h"
+#endif
+
 #if defined(ENABLE_FEAT_F4HWN_GAME) && !defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
 #include "app/breakout.h"   // resident game only; the overlay path uses app_menu.h
 #endif
@@ -292,7 +296,15 @@ static void processFKeyFunction(const KEY_Code_t Key, const bool beep)
 
         case KEY_8:
             if (!beep) {
-                ACTION_BackLightOnDemand(); 
+#if defined(ENABLE_SPECTRUM_K5)
+                // F+8 (IU2VTM): kamilsss655 spectrum analyzer with channel-scan.
+                // It replaces BackLightOnDemand here; F+7 is the overlay-apps
+                // menu and the F4HWN bandscope stays on F+5.
+                APP_RunSpectrumK5();
+                gRequestDisplayScreen = DISPLAY_MAIN;
+#else
+                ACTION_BackLightOnDemand();
+#endif
             }
             else {
                 gTxVfo->FrequencyReverse = gTxVfo->FrequencyReverse == false;
@@ -328,7 +340,7 @@ static void processFKeyFunction(const KEY_Code_t Key, const bool beep)
                 bool isKeyUp = (Key == KEY_UP);
 
                 if (gScanStateDir != SCAN_OFF) {
-                    RADIO_NextValidList(isKeyUp ? 1 : -1);
+                    RADIO_NextValidList(isKeyUp ? -1 : 1);   // IU2VTM: inverted arrow keys
                     UI_MAIN_NotifyScanListChanged();
                 } else {
                     // Adjust squelch: UP increments, DOWN decrements
@@ -1108,7 +1120,7 @@ void MAIN_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             break;
         case KEY_UP:
         case KEY_DOWN:
-            MAIN_Key_UP_DOWN(bKeyPressed, bKeyHeld, Key == KEY_UP ? 1 : -1);
+            MAIN_Key_UP_DOWN(bKeyPressed, bKeyHeld, Key == KEY_UP ? -1 : 1);   // IU2VTM: inverted arrow keys
             break;
         case KEY_EXIT:
             MAIN_Key_EXIT(bKeyPressed, bKeyHeld);

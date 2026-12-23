@@ -58,7 +58,7 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
                                                 // (written directly by app/foxhunt.c; concatenated
                                                 // here so aircopy clones them with the VFOs)
 
-    _MK_MAPPING(0x00A000, 0x00A000, 0x00A178),  // Settings * 16 Bytes (ex 0x004000)        0x00A000 -> 0x00A010
+    _MK_MAPPING(0x00A000, 0x00A000, 0x00A180),  // Settings * 16 Bytes (ex 0x004000)        0x00A000 -> 0x00A010
                                                 // Settings * 16 Bytes (ex 0x005000)        0x00A010 -> 0x00A020
                                                 // Settings FM * 8 Bytes (0x006000)         0x00A020 -> 0x00A028
                                                 // MR FM * 128 Bytes (0x003000)             0x00A028 -> 0x00A0A8
@@ -71,6 +71,7 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
                                                 // Settings F4HWN * 8 Bytes (0x00C000)      0x00A158 -> 0x00A160
                                                 // Settings Version * 16 Bytes              0x00A160 -> 0x00A170
                                                 // Settings Mixed Scan Lists * 8 Bytes      0x00A170 -> 0x00A178
+                                                // IU2VTM messenger callsign * 8 Bytes      0x00A178 -> 0x00A180
 
     _MK_MAPPING(0x00A18E, 0x00A18E, 0x00A19C),  // APRS options (AprsRx/Ak/Bn) + format marker
                                                 // (APRS_SETTING_ADDR, app/aprs.c), then
@@ -79,6 +80,10 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
                                                 // (SETTINGS_RF_LOG_ADDR) 0xA19A -> 0xA19C,
                                                 // so CHIRP and AirCopy (its settings
                                                 // block at 0xA180) carry them
+
+    // IU2VTM messenger: encryption key (16 bytes at 0xA1A0) + options byte (0xA1B0),
+    // seen by CHIRP. The callsign (0xA178..0xA180) is covered by the first mapping.
+    _MK_MAPPING(0x00A1A0, 0x00A1A0, 0x00A1B1),
 
     _MK_MAPPING(0x010000, 0x00B000, 0x00B200),  // Calibration 512 Bytes!!!
 

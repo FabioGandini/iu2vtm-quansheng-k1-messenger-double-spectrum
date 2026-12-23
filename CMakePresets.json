@@ -165,6 +165,26 @@
                 "EDITION_STRING": "Fusion",
                 "TARGET": "f4hwn.fusion"
             }
+        },
+        {
+            "name": "K1Custom",
+            "inherits": "Fusion",
+            "cacheVariables": {
+                "ENABLE_MESSENGER": true,
+                "ENABLE_MESSENGER_NOTIFICATION": true,
+                "ENABLE_MESSENGER_DELIVERY_NOTIFICATION": true,
+                "ENABLE_MESSENGER_FSK_MUTE": true,
+                "ENABLE_ENCRYPTION": true,
+                "ENABLE_SPECTRUM_K5": true,
+                "ENABLE_FEAT_F4HWN_LOGO": false,
+                "ENABLE_FEAT_F4HWN_LOGO_SAV": false,
+                "ENABLE_FEAT_F4HWN_QRCODE": false,
+                "ENABLE_FEAT_F4HWN_MEM": false,
+                "EDITION_STRING": "K1 Custom",
+                "AUTHOR_STRING_2": "IU2VTM",
+                "TARGET": "iu2vtm.k1",
+                "VERSION_STRING_2": "8.0.0"
+            }
         }
     ],
     "buildPresets": [
@@ -175,6 +195,10 @@
         {
             "name": "Fusion",
             "configurePreset": "Fusion"
+        },
+        {
+            "name": "K1Custom",
+            "configurePreset": "K1Custom"
         }
     ]
 }

@@ -34,6 +34,9 @@ enum GUI_DisplayType_t
     DISPLAY_AIRCOPY,
 #endif
 
+#ifdef ENABLE_MESSENGER
+    DISPLAY_MSG,
+#endif
     DISPLAY_N_ELEM,
     DISPLAY_INVALID = 0xFFu
 };
