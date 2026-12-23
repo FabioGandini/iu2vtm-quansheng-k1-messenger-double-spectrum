@@ -44,6 +44,9 @@
 #endif
 
 #include "app/app.h"
+#ifdef ENABLE_MESSENGER
+    #include "app/messenger.h"
+#endif
 #include "app/aprs.h"
 #include "app/dtmf.h"
 
@@ -254,6 +257,10 @@ void Main(void)
         BOARD_ADC_GetBatteryInfo(&gBatteryVoltages[i], &gBatteryCurrent);
 
     BATTERY_GetReadings(false);
+
+#ifdef ENABLE_MESSENGER
+    MSG_Init();
+#endif
 
     BOOT_Mode_t  BootMode = BOOT_GetMode();
 
