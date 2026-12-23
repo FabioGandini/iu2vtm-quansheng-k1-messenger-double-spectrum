@@ -541,9 +541,6 @@ void MSG_StorePacket(const uint16_t interrupt_bits) {
 	const bool rx_fifo_almost_full = (interrupt_bits & BK4819_REG_02_FSK_FIFO_ALMOST_FULL) ? true : false;
 	const bool rx_finished         = (interrupt_bits & BK4819_REG_02_FSK_RX_FINISHED) ? true : false;
 
-#ifdef ENABLE_UART
-	printf("\nMSG : S%d, F%d, E%d | %d", rx_sync, rx_fifo_almost_full, rx_finished, gFSKWriteIndex);
-#endif
 
 	if (rx_sync) {
 		#ifdef ENABLE_MESSENGER_FSK_MUTE
@@ -767,27 +764,6 @@ void MSG_CheckRxTimeout(void) {
 				if ((squelchStuck10ms >= 500 && msgStatus == READY) ||
 				    squelchStuck10ms >= 800) {
 					squelchStuck10ms = 0;
-#ifdef ENABLE_UART
-					// diagnostic snapshot of the latched state, taken right before
-					// the re-init wipes it: log with a serial terminal (38400 8N1,
-					// Kenwood cable) to identify WHICH register actually latches
-					// hex 04X not supported by the minimal printf (only
-					// %d/%u/%o/%s/%c/%%); decimal is less readable for
-					// register bitfields but this is a serial-only
-					// diagnostic, not user-facing.
-					printf("\nSQLSTUCK 02=%u 0C=%u 67=%u 7E=%u 58=%u 59=%u 70=%u 72=%u 30=%u 47=%u 3F=%u",
-					       BK4819_ReadRegister(BK4819_REG_02),
-					       BK4819_ReadRegister(BK4819_REG_0C),
-					       BK4819_ReadRegister(BK4819_REG_67),
-					       BK4819_ReadRegister(BK4819_REG_7E),
-					       BK4819_ReadRegister(BK4819_REG_58),
-					       BK4819_ReadRegister(BK4819_REG_59),
-					       BK4819_ReadRegister(BK4819_REG_70),
-					       BK4819_ReadRegister(BK4819_REG_72),
-					       BK4819_ReadRegister(BK4819_REG_30),
-					       BK4819_ReadRegister(BK4819_REG_47),
-					       BK4819_ReadRegister(BK4819_REG_3F));
-#endif
 					BK4819_Init();
 					RADIO_SetupRegisters(false);
 				}

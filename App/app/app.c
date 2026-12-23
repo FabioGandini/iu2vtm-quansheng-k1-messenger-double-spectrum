@@ -1312,6 +1312,11 @@ static void CheckRadioInterrupts(void)
             }
         }
 #endif
+
+#ifdef ENABLE_MESSENGER
+        // messenger: FSK/AFSK packet reception (sync / FIFO / finished)
+        MSG_StorePacket(interrupts.__raw);
+#endif
     }
 }
 
@@ -1901,6 +1906,9 @@ void APP_TimeSlice10ms(void)
 
     if (gCurrentFunction != FUNCTION_POWER_SAVE || !gRxIdleMode)
         CheckRadioInterrupts();
+#ifdef ENABLE_MESSENGER
+    MSG_CheckRxTimeout();
+#endif
 #ifdef ENABLE_FEAT_F4HWN_ACTION_PICKER
     if (gActionPickerKey != 0 && FUNCTION_IsRx()) {
         gActionPickerKey = 0;
@@ -2055,6 +2063,16 @@ void cancelUserInputModes(void)
 void APP_TimeSlice500ms(void)
 {
     gNextTimeslice_500ms = false;
+#ifdef ENABLE_MESSENGER_NOTIFICATION
+    if (gPlayMSGRing) {
+        gPlayMSGRingCount = 3;
+        gPlayMSGRing = false;
+    }
+    if (gPlayMSGRingCount > 0) {
+        AUDIO_PlayBeep(BEEP_880HZ_60MS_TRIPLE_BEEP);
+        gPlayMSGRingCount--;
+    }
+#endif
 #ifdef ENABLE_FEAT_F4HWN_ACTION_PICKER
     if (gActionPickerKey != 0 && gActionPickerTimeout_500ms > 0 &&
         --gActionPickerTimeout_500ms == 0)
@@ -2379,7 +2397,7 @@ void APP_TimeSlice500ms(void)
         if (gDTMF_DecodeRingCountdown_500ms > 0) {
             // make "ring-ring" sound
             gDTMF_DecodeRingCountdown_500ms--;
-            AUDIO_PlayBeep(BEEP_880HZ_200MS);
+            AUDIO_PlayBeep(BEEP_880HZ_60MS_TRIPLE_BEEP);
         }
     } else {
         gDTMF_DecodeRingCountdown_500ms = 0;
