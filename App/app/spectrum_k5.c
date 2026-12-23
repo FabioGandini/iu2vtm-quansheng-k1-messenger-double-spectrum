@@ -197,7 +197,7 @@ static const uint16_t scanStepBWRegValues[] = {
 // 30 MHz, in 10Hz units
 #define HF_FREQUENCY 3000000
 // same cap as the K5 RAM cache; rssiHistory compresses >128 anyway
-#define MAX_SCAN_CHANNELS 200
+#define MAX_SCAN_CHANNELS 128
 #define UHF_NOISE_FLOOR 40
 
 static const uint16_t RSSI_MAX_VALUE = 65535;
@@ -244,7 +244,7 @@ static ScanInfo scanInfo;
 static KeyboardState kbd = {KEY_INVALID, KEY_INVALID, 0};
 
 #ifdef ENABLE_SCAN_RANGES
-#define BLACKLIST_SIZE 200
+#define BLACKLIST_SIZE 16
 static uint16_t blacklistFreqs[BLACKLIST_SIZE];
 static uint8_t blacklistFreqsIdx;
 static bool IsBlacklisted(uint16_t idx);
