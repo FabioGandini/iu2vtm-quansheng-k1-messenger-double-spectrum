@@ -641,14 +641,14 @@ void MSG_CheckRxTimeout(void) {
 	// (typically another radio's reply already in the air), re-draw a fresh
 	// back-off instead of transmitting on top of it.
 	if (gMsgAckCountdown10ms && --gMsgAckCountdown10ms == 0) {
-		if (g_SquelchLost)
+		if (g_SquelchLost || gCurrentFunction == FUNCTION_RECEIVE || gCurrentFunction == FUNCTION_INCOMING)
 			gMsgAckCountdown10ms = 30 + MSG_Rand() % 120;  // busy: retry in 0.3..1.5s
 		else
 			MSG_SendAck();
 	}
 
 	if (gMsgPongCountdown10ms && --gMsgPongCountdown10ms == 0) {
-		if (g_SquelchLost) {
+		if (g_SquelchLost || gCurrentFunction == FUNCTION_RECEIVE || gCurrentFunction == FUNCTION_INCOMING) {
 			gMsgPongCountdown10ms = 30 + MSG_Rand() % 120;  // busy: retry in 0.3..1.5s
 		} else {
 			MSG_SendPong();
@@ -866,6 +866,10 @@ static void MSG_SendPong(void) {
 	dataPacket.data.header = PONG_PACKET;
 	MSG_FillCallsignPayload();
 	MSG_SendPacket();
+	moveUP(rxMessage);
+	snprintf(rxMessage[MSG_LINES - 1], PAYLOAD_LENGTH + 2,
+	         VfoState[gEeprom.TX_VFO] == VFO_STATE_NORMAL ? "PONG >" : "PONG X");
+	gUpdateDisplay = true;
 }
 
 void MSG_HandleReceive(){
