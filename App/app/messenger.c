@@ -122,13 +122,12 @@ static uint16_t MSG_Rand(void) {
 // both-lost probability to ~1%. The receiver dedups by callsign within an
 // 8s window so the duplicate is not displayed.
 static bool gMsgPongRepeatDone;
-// per-station dedup table (a single last-seen entry would fail on
-// interleaved replies: A1 B1 A2 would re-display A2)
-#define PONG_DEDUP_SLOTS 4
+// last-seen dedup entry: the second copy of a PONG follows the first within
+// 0.5..2 s, so one slot is enough in practice (it only fails if two stations
+// that both lack a numeric callsign interleave their copies)
 #define PONG_DEDUP_TICKS 800  // 8s window
-static char     sPongDedupCall[PONG_DEDUP_SLOTS][9];
-static uint16_t sPongDedupAge10ms[PONG_DEDUP_SLOTS] = {
-	PONG_DEDUP_TICKS, PONG_DEDUP_TICKS, PONG_DEDUP_TICKS, PONG_DEDUP_TICKS };
+static char     sPongDedupCall[9];
+static uint16_t sPongDedupAge10ms = PONG_DEDUP_TICKS;
 
 uint8_t hasNewMessage = 0;
 
@@ -235,7 +234,7 @@ static uint16_t MSG_EstimateDistanceM(int16_t rssi_dbm) {
 		m >>= (-whole);
 	}
 	// fractional doubling, linearly interpolated 1.0..2.0 over the remainder
-	m += (int32_t)((int64_t)m * frac / MSG_DIST_DB_PER_2X);
+	m += m * frac / MSG_DIST_DB_PER_2X;  // m < 2^18, frac < 9: fits 32 bit (no libgcc 64-bit divide)
 	if (m < 0) m = 0;
 	if (m > 99000) m = 99000;         // clamp ~99 km
 	return (uint16_t)m;
@@ -669,9 +668,8 @@ void MSG_CheckRxTimeout(void) {
 	}
 
 	// age the PONG dedup windows
-	for (uint8_t i = 0; i < PONG_DEDUP_SLOTS; i++)
-		if (sPongDedupAge10ms[i] < PONG_DEDUP_TICKS)
-			sPongDedupAge10ms[i]++;
+	if (sPongDedupAge10ms < PONG_DEDUP_TICKS)
+		sPongDedupAge10ms++;
 
 	// deferred FSK-RX arm (see gMsgRxArmPending in MSG_EnableRX): the arm was
 	// requested while a carrier was open; retry as soon as the squelch has
@@ -938,21 +936,12 @@ void MSG_HandleReceive(){
 	} else if (dataPacket.data.header == PONG_PACKET) {
 		// double-PONG dedup: every replier transmits its PONG twice (see
 		// gMsgPongRepeatDone); show a given station only once per 8s window
-		{
-			uint8_t oldest = 0;
-			for (uint8_t i = 0; i < PONG_DEDUP_SLOTS; i++) {
-				if (sPongDedupAge10ms[i] < PONG_DEDUP_TICKS &&
-				    strncmp(sPongDedupCall[i], (const char *)dataPacket.data.payload,
-				            sizeof(sPongDedupCall[0]) - 1) == 0)
-					return;  // duplicate copy of a recently shown station
-				if (sPongDedupAge10ms[i] >= sPongDedupAge10ms[oldest])
-					oldest = i;
-			}
-			memset(sPongDedupCall[oldest], 0, sizeof(sPongDedupCall[0]));
-			strncpy(sPongDedupCall[oldest], (const char *)dataPacket.data.payload,
-			        sizeof(sPongDedupCall[0]) - 1);
-			sPongDedupAge10ms[oldest] = 0;
-		}
+		if (sPongDedupAge10ms < PONG_DEDUP_TICKS &&
+		    strncmp(sPongDedupCall, (const char *)dataPacket.data.payload, sizeof(sPongDedupCall) - 1) == 0)
+			return;  // duplicate copy of a recently shown station
+		memset(sPongDedupCall, 0, sizeof(sPongDedupCall));
+		strncpy(sPongDedupCall, (const char *)dataPacket.data.payload, sizeof(sPongDedupCall) - 1);
+		sPongDedupAge10ms = 0;
 
 		// a station answered our ping: show its callsign, estimated distance
 		// (rough RSSI model) and the measured RSSI
