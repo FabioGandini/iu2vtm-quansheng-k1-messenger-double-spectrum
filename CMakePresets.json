@@ -169,6 +169,32 @@
                 "EDITION_STRING": "Fusion",
                 "TARGET": "f4hwn.fusion"
             }
+        },
+        {
+            "name": "K10Custom",
+            "inherits": "Fusion",
+            "cacheVariables": {
+                "ENABLE_MESSENGER": true,
+                "ENABLE_MESSENGER_NOTIFICATION": true,
+                "ENABLE_MESSENGER_DELIVERY_NOTIFICATION": true,
+                "ENABLE_MESSENGER_FSK_MUTE": true,
+                "ENABLE_ENCRYPTION": true,
+                "ENABLE_SPECTRUM_K5": true,
+                "ENABLE_VOX": false,
+                "ENABLE_TX1750": false,
+                "ENABLE_STACK_PROBE": false,
+                "ENABLE_FEAT_F4HWN_MENU_CAT": false,
+                "ENABLE_FEAT_F4HWN_OVERLAY_INFO": false,
+                "ENABLE_FEAT_F4HWN_OVERLAY_BEAM": false,
+                "ENABLE_FEAT_F4HWN_RXTX_LOG": false,
+                "ENABLE_FEAT_F4HWN_RXTX_LOG_K5VIEWER": false,
+                "ENABLE_FEAT_F4HWN_FULL_WATCH": false,
+                "ENABLE_FEAT_F4HWN_SCAN_PROGRESS": false,
+                "EDITION_STRING": "K10 Custom",
+                "AUTHOR_STRING_2": "IU2VTM",
+                "TARGET": "iu2vtm.k10",
+                "VERSION_STRING_2": "8.0.0"
+            }
         }
     ],
     "buildPresets": [
@@ -179,6 +205,10 @@
         {
             "name": "Fusion",
             "configurePreset": "Fusion"
+        },
+        {
+            "name": "K10Custom",
+            "configurePreset": "K10Custom"
         }
     ]
 }

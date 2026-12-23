@@ -194,6 +194,13 @@ enum
     // RX/TX logging on/off. Appended to keep existing ids stable.
     MENU_RF_LOG,
 #endif
+#ifdef ENABLE_MESSENGER
+    MENU_MSG_RX,
+    MENU_MSG_ACK,
+#ifdef ENABLE_ENCRYPTION
+    MENU_MSG_ENC,
+#endif
+#endif
 };
 
 #ifdef ENABLE_FEAT_F4HWN_MENU_CAT

@@ -86,6 +86,9 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
     // AirCopy (its settings block at 0x00A180) carry them.
     _MK_MAPPING(0x00A18E, 0x00A18E, 0x00A19C),
 
+    // IU2VTM messenger: encryption key (16 bytes at 0xA1A0) + options byte (0xA1B0), seen by CHIRP.
+    _MK_MAPPING(0x00A1A0, 0x00A1A0, 0x00A1B1),
+
     // UV-K10 Pro: the factory calibration is the stock sector 0x020000 (0x010000
     // holds the stock VFOs). Keep this historical 512-byte read window for old
     // tools only. UV Studio uses the dedicated 4 KiB RFPARA protocol;

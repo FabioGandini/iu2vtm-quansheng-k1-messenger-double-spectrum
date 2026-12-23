@@ -77,6 +77,10 @@ static void ACTION_GpsInfo(void);
 #endif
 #endif
 
+#ifdef ENABLE_MESSENGER
+static void ACTION_Messenger(void);
+#endif
+
 #if defined(ENABLE_FMRADIO_EMBEDDED)
 static void ACTION_Scan_FM(bool bRestart);
 #endif
@@ -166,6 +170,9 @@ void (*const action_opt_table[ACTION_OPT_LEN])(void) = {
 #if defined(ENABLE_FEAT_F4HWN_APRS) && defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
     [ACTION_OPT_APRS] = &ACTION_Aprs,
 #endif
+#ifdef ENABLE_MESSENGER
+    [ACTION_OPT_MESSENGER] = &ACTION_Messenger,
+#endif
 };
 
 static_assert(ARRAY_SIZE(action_opt_table) == ACTION_OPT_LEN);
@@ -179,7 +186,8 @@ static_assert(ACTION_OPT_TONECALL == 23);
 static_assert(ACTION_OPT_GPS == 24);
 static_assert(ACTION_OPT_GPS_INFO == 25);
 static_assert(ACTION_OPT_APRS == 26);
-static_assert(ACTION_OPT_LEN == 27);
+static_assert(ACTION_OPT_MESSENGER == 27);
+static_assert(ACTION_OPT_LEN == 28);
 
 bool ACTION_IsAvailable(uint8_t action)
 {
@@ -633,6 +641,13 @@ void ACTION_Spectrum(void)
 #else
     ACTION_LaunchApp(APP_SHORTCUT_SPECTRUM);
 #endif
+}
+#endif
+
+#ifdef ENABLE_MESSENGER
+static void ACTION_Messenger(void)
+{
+    GUI_SelectNextDisplay(DISPLAY_MSG);
 }
 #endif
 

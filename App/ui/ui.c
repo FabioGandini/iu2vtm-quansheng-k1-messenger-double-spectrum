@@ -33,6 +33,9 @@
 #include "ui/inputbox.h"
 #include "ui/main.h"
 #include "ui/menu.h"
+#ifdef ENABLE_MESSENGER
+    #include "ui/messenger.h"
+#endif
 #include "ui/scanner.h"
 #include "ui/ui.h"
 #ifdef ENABLE_FEAT_K10_GPS
@@ -67,6 +70,9 @@ void (*const UI_DisplayFunctions[])(void) = {
     [DISPLAY_AIRCOPY] = &UI_DisplayAircopy,
 #endif
 
+#ifdef ENABLE_MESSENGER
+    [DISPLAY_MSG] = &UI_DisplayMSG,
+#endif
 };
 
 static_assert(ARRAY_SIZE(UI_DisplayFunctions) == DISPLAY_N_ELEM);

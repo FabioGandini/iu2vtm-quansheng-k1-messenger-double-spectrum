@@ -29,6 +29,9 @@
 #endif
 #include "app/app.h"
 #include "app/aprs.h"
+#ifdef ENABLE_MESSENGER
+    #include "app/messenger.h"
+#endif
 #include "app/chFrScanner.h"
 #include "app/scan_workspace.h"
 #ifdef ENABLE_FEAT_K10_GPS
@@ -115,6 +118,11 @@ static uint16_t gVoxReleaseThreshold;
 static uint16_t gVoxNoiseLowSamples[VOX_NOISE_LOW_SAMPLE_COUNT];
 #endif
 
+#ifdef ENABLE_MESSENGER
+    bool    gPlayMSGRing      = false;
+    uint8_t gPlayMSGRingCount = 0;
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN_SLEEP
 static KEY_Code_t gSleepWakeKey = KEY_INVALID;
 #endif
@@ -148,6 +156,9 @@ void (*const ProcessKeysFunctions[])(KEY_Code_t Key, bool bKeyPressed, bool bKey
     [DISPLAY_AIRCOPY] = &AIRCOPY_ProcessKeys,
 #endif
 
+#ifdef ENABLE_MESSENGER
+    [DISPLAY_MSG] = &MSG_ProcessKeys,
+#endif
 };
 
 static_assert(ARRAY_SIZE(ProcessKeysFunctions) == DISPLAY_N_ELEM);

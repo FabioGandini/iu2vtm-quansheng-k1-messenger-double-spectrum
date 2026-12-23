@@ -170,6 +170,13 @@
 
     MENU_ITEM("SetRGB",      MENU_SET_RGB       )
 
+#ifdef ENABLE_MESSENGER
+    MENU_ITEM("MsgRX",       MENU_MSG_RX        )
+    MENU_ITEM("MsgACK",      MENU_MSG_ACK       )
+#ifdef ENABLE_ENCRYPTION
+    MENU_ITEM("MsgEnc",      MENU_MSG_ENC       )
+#endif
+#endif
     // hidden menu items from here on
     // enabled if pressing both the PTT and upper side button at power-on
     MENU_ITEM("F Lock",      MENU_F_LOCK        )
