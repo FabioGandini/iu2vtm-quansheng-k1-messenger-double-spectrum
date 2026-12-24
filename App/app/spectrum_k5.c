@@ -57,6 +57,7 @@
 #include "radio.h"
 #include "settings.h"
 #include "ui/helper.h"
+#include "ui/main.h"
 
 #ifdef ENABLE_SCAN_RANGES
 #include "app/chFrScanner.h"
@@ -272,7 +273,10 @@ static SpectrumSettings settings = {
 
 static uint32_t fMeasure = 0;
 static uint32_t currentFreq, tempFreq;
-static uint16_t rssiHistory[128];
+// The scan progress bar (ui/main.c) keeps its channel maps in this memory: the
+// two never work together, and the maps are rebuilt after the spectrum.
+union SpectrumShared_t gSpectrumShared;
+#define rssiHistory gSpectrumShared.rssiHistory
 
 static uint8_t freqInputIndex = 0;
 static uint8_t freqInputDotIndex = 0;
@@ -1837,6 +1841,9 @@ void APP_RunSpectrumK5(void) {
   while (isInitialized) {
     Tick();
   }
+
+  // the spectrum used the memory of the scan progress bar
+  UI_MAIN_NotifyScanProgressDataChanged();
 }
 
 #endif // ENABLE_SPECTRUM_K5

@@ -17,6 +17,9 @@
 #include <string.h>
 #include <stdlib.h>  // abs()
 
+#ifdef ENABLE_SPECTRUM_K5
+    #include "app/spectrum_k5.h"
+#endif
 #include "app/app.h"
 #ifdef ENABLE_FEAT_F4HWN_ACTION_PICKER
     #include "app/action.h"
@@ -85,8 +88,15 @@ static uint32_t gScanProgressSessionRangeStart;
 static uint32_t gScanProgressSessionRangeStop;
 static uint32_t gScanProgressSessionStep;
 static uint16_t gScanProgressMemoryTotal;
+#ifdef ENABLE_SPECTRUM_K5
+// 256 bytes shared with the spectrum, see gSpectrumShared
+_Static_assert(SCAN_PROGRESS_MR_CHANNEL_BYTES <= sizeof(gSpectrumShared.scanMap[0]), "the maps don't fit in the shared memory");
+#define gScanProgressMemoryMap               gSpectrumShared.scanMap[0]
+#define gScanProgressMemoryExcludeOrdinalMap gSpectrumShared.scanMap[1]
+#else
 static uint8_t  gScanProgressMemoryMap[SCAN_PROGRESS_MR_CHANNEL_BYTES];
 static uint8_t  gScanProgressMemoryExcludeOrdinalMap[SCAN_PROGRESS_MR_CHANNEL_BYTES];
+#endif
 static bool     gScanProgressPrevResetVfosFlag;
 static bool     gScanProgressForceRebuild;
 static uint16_t gScanProgressLastMemoryIndex;
