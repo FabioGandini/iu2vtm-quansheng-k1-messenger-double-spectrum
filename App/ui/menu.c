@@ -320,6 +320,13 @@ const char gSubMenu_SCRAMBLER[][7] FW_ASSET =
         "KEYS\nACTIONS\nPTT"
     };
 
+    // IU2VTM: the TINY screen is now the one with the large characters
+    const char gSubMenu_SET_GUI[][8] FW_ASSET =
+    {
+        "LARGE",
+        "CLASSIC"
+    };
+
     const char gSubMenu_SET_MET[][8] FW_ASSET =
     {
         "TINY",
@@ -1753,8 +1760,11 @@ void UI_DisplayMenu(void)
             MENU_SET_CHOICES(gSubMenu_SET_LCK);
             goto copy_menu_choice;
 
-        case MENU_SET_MET:
         case MENU_SET_GUI:
+            MENU_SET_CHOICES(gSubMenu_SET_GUI);
+            goto copy_menu_choice;
+
+        case MENU_SET_MET:
             MENU_SET_CHOICES(gSubMenu_SET_MET);
             goto copy_menu_choice;
 

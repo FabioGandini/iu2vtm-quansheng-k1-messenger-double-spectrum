@@ -95,4 +95,10 @@ extern const uint8_t gFont3x5[96][3];
     #define FONT_SMALL_BOLD FONT_SMALL_NORMAL
 #endif
 
+// IU2VTM: channel names and frequencies of the dual VFO screen, and its labels
+#define FONT_NAME_WIDTHS 47
+extern const uint16_t gFontName[];
+extern const uint8_t gFontNameWidth[FONT_NAME_WIDTHS];
+extern const uint8_t gFontLabel[][5];
+
 #endif

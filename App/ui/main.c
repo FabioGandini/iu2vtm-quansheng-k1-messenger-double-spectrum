@@ -707,12 +707,8 @@ static void DrawSmallPowerBars(uint8_t *p, unsigned int level)
     if(level>6)
         level = 6;
 
-    char bar = 0b00111110;
-
     for(uint8_t i = 0; i <= level; i++) {
-        if(gSetting_set_gui) {
-            bar = (0xff << (6-i)) & 0x7F;
-        }
+        const char bar = (0xff << (6-i)) & 0x7F;
         memset(p + 2 + i*3, bar, 2);
     }
 }
@@ -995,6 +991,32 @@ void UI_DisplayAudioScope(void)
 #endif
 #endif  // ENABLE_FEAT_F4HWN_AUDIO_SCOPE || ENABLE_FEAT_F4HWN_OVERLAY_APPS
 
+// ***************************************************************************
+// IU2VTM: the screen with both VFO (SetGUI = LARGE), the same as on the K5.
+//   0..28   channel number (black box = the VFO that transmits), modulation, power, offset
+//   32..    channel name and frequency, white on black in the VFO that receives
+//   ..125   scan list, bandwidth
+// VFO A above, VFO B below, the signal level or the details of the main VFO between them.
+
+#define X_CENTER 32
+#define X_RIGHT  125
+
+static uint8_t gBandY = 24;     // row of the level
+
+static bool isLarge(void)
+{
+    return !gSetting_set_gui && !isMainOnly();
+}
+
+// 13 boxes, full up to the level, with a wider space after S9
+static void DrawLargeLevel(const char *label, unsigned int level)
+{
+    UI_PrintLabel(label, 0, 24, true);
+    for (unsigned int i = 0; i < 13; i++)
+        for (unsigned int j = 0; j < 4; j++)
+            UI_DrawColumn(X_CENTER + i * 5 + ((i < 9) ? 0 : 2) + j, gBandY, (i < level || j == 0 || j == 3) ? 0x7F : 0x41, false);
+}
+
 void DisplayRSSIBar(const bool now)
 {
 #if defined(ENABLE_RSSI_BAR)
@@ -1031,7 +1053,7 @@ void DisplayRSSIBar(const bool now)
     //sprintf(String, "%d", RxBlink);
     //UI_PrintStringSmallBold(String, 80, 0, RxLine);
 
-    if(RxLine >= 0 && center_line != CENTER_LINE_IN_USE)
+    if(!isLarge() && RxLine >= 0 && center_line != CENTER_LINE_IN_USE)
     {
         static bool clean = false;
         uint8_t *p_line0 = gFrameBuffer[RxLine + 0];
@@ -1137,19 +1159,12 @@ void DisplayRSSIBar(const bool now)
 #endif
 
 #ifdef ENABLE_FEAT_F4HWN
-    if (gSetting_set_gui)
-    {
-        sprintf(str, "%3d", display_rssi_dBm);
-        UI_PrintStringSmallNormal(str, LCD_WIDTH + 8, 0, line - 1);
-    }
+    const bool large = isLarge();
+    sprintf(str, "%3d", display_rssi_dBm);
+    if (large)
+        UI_PrintLabelRight(str, X_RIGHT, gBandY);
     else
-    {
-        sprintf(str, "% 4d %s", display_rssi_dBm, "dBm");
-        if(isMainOnly())
-            GUI_DisplaySmallest(str, 2, 41, false, true);
-        else
-            GUI_DisplaySmallest(str, 2, 25, false, true);
-    }
+        UI_PrintStringSmallNormal(str, LCD_WIDTH + 8, 0, line - 1);
 
     if(overS9Bars == 0) {
         sprintf(str, "S%d", s_level);
@@ -1158,6 +1173,9 @@ void DisplayRSSIBar(const bool now)
         sprintf(str, "+%02d", overS9dBm);
     }
 
+    if (large)
+        DrawLargeLevel(str, s_level + overS9Bars);
+    else
     UI_PrintStringSmallNormal(str, LCD_WIDTH + 38, 0, line - 1);
 #else
     if(overS9Bars == 0) {
@@ -1170,7 +1188,8 @@ void DisplayRSSIBar(const bool now)
 
     UI_PrintStringSmallNormal(str, 2, 0, line);
 #endif
-    DrawLevelBar(bar_x, line, s_level + overS9Bars, 13);
+    if (!large)
+        DrawLevelBar(bar_x, line, s_level + overS9Bars, 13);
 #ifdef ENABLE_FEAT_F4HWN
     if (now && memcmp(oldLine, p_line, LCD_WIDTH) != 0)
         ST7565_BlitLine(line);
@@ -1464,6 +1483,264 @@ static void UI_PrintActionPickerLabel(uint8_t index, uint8_t line, bool big)
 }
 #endif
 
+static void PrintLargeFrequency(uint32_t frequency, unsigned int y, unsigned int gap)
+{
+    char s[12];
+    sprintf(s, "%u.%03u", frequency / 100000, (frequency % 100000) / 100);
+    const unsigned int x = UI_PrintName(s, X_CENTER, y, gap, false);
+    if (frequency % 100)
+    {   // the last 2 digits only when they are not 0
+        sprintf(s, "%02u", frequency % 100);
+        UI_PrintLabel(s, x, y + 3, false);
+    }
+}
+
+// the big digits, the last 2 small
+static void PrintBigFrequency(char *s, unsigned int line, bool isGigaF)
+{
+    if (isGigaF)
+    {
+        UI_PrintName(s, X_CENTER, line * 8 + 1, 2, false);
+        return;
+    }
+    UI_PrintStringSmallNormal(s + 7, 113, 0, line + 1);
+    s[7] = 0;
+    UI_DisplayFrequency(s, X_CENTER, line, false);
+}
+
+static void DrawLargeVfo(unsigned int vfo_num, const VFO_Info_t *vfo, unsigned int channel, bool isActive)
+{
+    const unsigned int line      = vfo_num * 4;
+    const unsigned int y         = line * 8 + 1;
+    const bool         isMR      = IS_MR_CHANNEL(channel);
+    const bool         isMainVFO = (vfo_num == gEeprom.TX_VFO);
+    const bool         transmit  = (gCurrentFunction == FUNCTION_TRANSMIT);
+    const bool         isTx      = (transmit && isActive);
+    const bool         inputting = (gInputBoxIndex > 0 && isMainVFO && (!isMR || gScanStateDir == SCAN_OFF));
+    const uint32_t     rxFreq    = vfo->pRX->Frequency;
+    const bool         rx        = FUNCTION_IsRx() && gEeprom.RX_VFO == vfo_num;
+    unsigned int       x;
+    char               String[22];
+
+    // ************ left: channel number or band. In a black box the VFO that
+    // transmits, underlined the one that would answer now with the PTT
+
+    if (isMR)
+    {
+        if (inputting)
+            sprintf(String, "%.4s", INPUTBOX_GetAsciiAlignRight() + 4);
+        else
+            sprintf(String, "%u", channel + 1);
+    }
+    else if (IS_FREQ_CHANNEL(channel))
+        sprintf(String, (rxFreq < _1GHz_in_KHz) ? "F%u" : "F%u+", 1 + channel - FREQ_CHANNEL_FIRST);
+    else
+        sprintf(String, "N%u", 1 + channel - NOAA_CHANNEL_FIRST);
+
+    if (strlen(String) > 3)
+        UI_PrintLabel(String, 0, y + 1, true);
+    else
+    {
+        x = UI_PrintName(String, LCD_WIDTH, y, 2, false) - LCD_WIDTH - 2;
+        UI_PrintName(String, (x < 27) ? (27 - x) / 2 : 0, y, 2, false);
+    }
+
+    if (transmit ? isActive : isMainVFO)
+    {
+        for (x = 0; x < 27; x++)
+            UI_DrawColumn(x, y - 1, (x == 0 || x == 26) ? 0x7FE : 0xFFF, true);
+    }
+    else if (isActive)
+        for (x = 0; x < 27; x++)
+            UI_DrawColumn(x, y, 0x1800, false);
+
+    // the last VFO that received
+    if (!transmit && !FUNCTION_IsRx() && RxOnVfofrequency == rxFreq)
+        for (x = 0; x < 3; x++)
+            UI_DrawColumn(28 + x, y + 3, (0x040A11u >> (8 * x)) & 0xFF, false);
+
+    // ************ center: name and frequency
+
+    const enum VfoState_t state     = VfoState[vfo_num];
+    const uint32_t        frequency = isTx ? vfo->pTX->Frequency : rxFreq;
+    const bool            isGigaF   = frequency >= _1GHz_in_KHz;
+    const bool            normal    = (state == VFO_STATE_NORMAL || state >= _VFO_STATE_LAST_ELEMENT);
+    const bool            hasName   = !normal || (isMR && gEeprom.CHANNEL_DISPLAY_MODE != MDF_FREQUENCY);
+    char                  right[8]  = "";
+
+    // reverse and scan list, beside the name
+    {
+        char *p = right;
+        const ChannelAttributes_t *att = isMR ? MR_GetChannelAttributes(channel) : NULL;
+        if (vfo->FrequencyReverse)
+            *p++ = 'R';
+        *p = 0;
+        if (isMainVFO && gMonitor)
+            strcpy(p, "MONI");
+        else if (att == NULL)
+            ;
+        else if (att->exclude)
+            strcpy(p, "EX");
+        else if (att->scanlist == SCAN_LIST_MODE_ALL)
+            strcpy(p, "ALL");
+        else if (att->scanlist > 0 && att->scanlist < SCAN_LIST_MODE_ALL)
+        {
+            const char *name = gListName[att->scanlist - 1];
+            if (IsEmptyName(name, sizeof(gListName[0])))
+                sprintf(p, "%u", att->scanlist);
+            else
+                sprintf(p, "%.3s", name);
+        }
+    }
+    const unsigned int rightLen = strlen(right);
+    bool below = false;     // the name takes the row: they go beside the bandwidth
+
+    if (hasName)
+    {
+        String[0] = 0;
+        if (!normal)
+            UI_LoadText(String, sizeof(String), (UI_Text_t)(UI_TEXT_VFO_NORMAL + state));
+        else if (gEeprom.CHANNEL_DISPLAY_MODE != MDF_CHANNEL)
+            SETTINGS_FetchChannelName(String, channel);
+        if (String[0] == 0)     // no channel name, show the channel number instead
+            sprintf(String, "CH-%04u", channel + 1);
+        String[10] = 0;
+
+        // the name is bold while waiting. White on black it already looks heavier: normal.
+        // The letters are closer only when a long name does not fit
+        const unsigned int gap = (UI_PrintName(String, LCD_WIDTH, y, 2, false) > LCD_WIDTH + 96) ? 1 : 2;
+        x     = UI_PrintName(String, LCD_WIDTH, y, gap, false) - LCD_WIDTH;
+        below = rightLen > 0 && x > 92 - rightLen * 6;
+        UI_PrintName(String, X_CENTER, y, gap, !rx);
+        if (!normal || gEeprom.CHANNEL_DISPLAY_MODE == MDF_NAME_FREQ)
+            PrintLargeFrequency(frequency, y + 12, (below && frequency % 100) ? 1 : 2);
+    }
+    else
+    {
+        if (inputting && !isMR)
+        {   // user entering a frequency
+            const char *ascii = INPUTBOX_GetAscii();
+            sprintf(String, "%.*s.%.3s  ", 3 + isGigaF, ascii, ascii + 3 + isGigaF);
+        }
+        else
+            UI_FormatFrequency(frequency, String);
+        PrintBigFrequency(String, line, isGigaF);
+        if (!isMR && MR_GetChannelAttributes(channel)->compander)
+            FW_ASSETS_COPY(gFrameBuffer[line] + 120, BITMAP_compand);
+    }
+
+    // ************ left, below: modulation or tone, power, offset
+
+    const FREQ_Config_t *pConfig = isTx ? vfo->pTX : vfo->pRX;
+#ifdef ENABLE_FEAT_F4HWN_SCAN_FASTER
+    const VFO_Info_t *scanVfo = CHFRSCANNER_GetScanDisplayVfo();
+    if (vfo_num == gEeprom.RX_VFO && scanVfo != NULL)
+    {
+        vfo     = scanVfo;
+        pConfig = vfo->pRX;
+    }
+#endif
+
+#if defined(ENABLE_FEAT_F4HWN_SCAN_FASTER) && defined(ENABLE_FEAT_F4HWN_SCAN_RSSI)
+    if (gScanStateDir != SCAN_OFF && !FUNCTION_IsRx() && vfo_num == gEeprom.RX_VFO && CHFRSCANNER_HasScanRssiSparkline())
+        UI_MAIN_DrawScanRssiSparkline(line + 2);
+    else
+#endif
+    {
+        const char *mod = gModulationStr[vfo->Modulation];
+        if (vfo->Modulation == MODULATION_FM && pConfig->CodeType != CODE_TYPE_OFF)
+            mod = (pConfig->CodeType == CODE_TYPE_CONTINUOUS_TONE) ? "CT" : "DC";
+        if (isTx)
+            mod = "TX";
+        x = UI_PrintLabel(mod, isTx, y + 15, false);
+        if (isTx)
+            for (unsigned int i = 0; i < 13; i++)
+                UI_DrawColumn(i, y + 14, 0x1FF, true);
+        x = (x < 18) ? 15 : 19;     // 2 or 3 letters
+
+        if (vfo->TX_LOCK && TX_freq_check(rxFreq) != 0)
+            UI_PrintLabel("*", x, y + 15, false);
+        else
+        {
+            unsigned int power = vfo->OUTPUT_POWER % 8;
+            if (power == OUTPUT_POWER_USER)
+            {   // the power of SetPwr: a line above it
+                power = gSetting_set_pwr + 1;
+                for (unsigned int i = 0; i < 5; i++)
+                    UI_DrawColumn(x + i, y + 13, 1, false);
+            }
+            String[0] = " 12345MH"[power];
+            String[1] = 0;
+            if (vfo->freq_config_RX.Frequency != vfo->freq_config_TX.Frequency)
+            {
+                String[1] = " +-"[vfo->TX_OFFSET_FREQUENCY_DIRECTION % 3];
+#ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
+                if (gRemoveOffset && vfo == gTxVfo && vfo->TX_OFFSET_FREQUENCY_DIRECTION != 0 &&
+                    vfo->pTX == &vfo->freq_config_RX && !vfo->FrequencyReverse)
+                    String[1] = 'D';
+#endif
+                String[2] = 0;
+            }
+            UI_PrintLabel(String, x, y + 15, false);
+        }
+    }
+
+    // ************ right: bandwidth, scan list. The big digits take the row:
+    // with them the scan list is below, in the center
+
+    {
+        unsigned int bw = vfo->CHANNEL_BANDWIDTH;
+#ifdef ENABLE_FEAT_F4HWN_NARROWER
+        if (bw == BANDWIDTH_NARROW && gSetting_set_nfm == 1)
+            bw++;
+#endif
+        // beside a long scan list there is place for W (25k), N (12.5k), n (6.25k)
+        if (below && rightLen > 1)
+            strcpy(String, (bw == 0) ? "W" : (bw == 1) ? "N" : "N+");
+        else
+            strcpy(String, (bw == 0) ? "25k" : (bw == 1) ? (below ? "12k" : "12.5k") : (below ? "6k" : "6.25k"));
+        UI_PrintLabelRight(String, X_RIGHT, y + 15);
+        x = UI_PrintLabel(String, LCD_WIDTH, y, false) - LCD_WIDTH;
+    }
+
+    if (!hasName)
+        UI_PrintLabel(right, X_CENTER + 2, y + 15, false);
+    else if (!below)
+        UI_PrintLabelRight(right, X_RIGHT, y + 3);
+    else
+        UI_PrintLabelRight(right, X_RIGHT - 2 - x, y + 15);
+
+    // ************ white on black the VFO that is receiving
+
+    if (rx && normal)
+        for (x = X_CENTER - 2; x < LCD_WIDTH; x++)
+            UI_DrawColumn(x, y - 1, 0xFFFFFF, true);
+}
+
+// between the VFO while waiting: squelch, step and tone of the main one
+static void DrawLargeDetails(void)
+{
+    char                 String[16];
+    const VFO_Info_t    *vfo     = &gEeprom.VfoInfo[gEeprom.TX_VFO];
+    const FREQ_Config_t *pConfig = vfo->pRX;
+
+    sprintf(String, "SQ%u", gEeprom.SQUELCH_LEVEL);
+    UI_PrintLabel(String, 0, 24, false);
+
+    sprintf(String, "STEP %u.%02u", vfo->StepFrequency / 100, vfo->StepFrequency % 100);
+    if (vfo->StepFrequency % 100 == 0)
+        String[strlen(String) - 3] = 0;
+    UI_PrintLabel(String, X_CENTER + 1, 24, false);
+
+    if (pConfig->CodeType == CODE_TYPE_OFF)
+        return;
+    if (pConfig->CodeType == CODE_TYPE_CONTINUOUS_TONE)
+        sprintf(String, "%u.%u", CTCSS_Options[pConfig->Code] / 10, CTCSS_Options[pConfig->Code] % 10);
+    else
+        sprintf(String, "%03o%c", DCS_GetOption(pConfig->Code), (pConfig->CodeType == CODE_TYPE_DIGITAL) ? 'N' : 'I');
+    UI_PrintLabelRight(String, X_RIGHT, 24);
+}
+
 void UI_DisplayMain(void)
 {
     char               String[22];
@@ -1522,6 +1799,10 @@ void UI_DisplayMain(void)
 #endif
 
     unsigned int activeTxVFO = gRxVfoIsActive ? gEeprom.RX_VFO : gEeprom.TX_VFO;
+    const bool large = isLarge();
+
+    // 1 empty pixel between the level and the white on black VFO
+    gBandY = (large && FUNCTION_IsRx() && gEeprom.RX_VFO == 0) ? 25 : 24;
 
     for (unsigned int vfo_num = 0; vfo_num < 2; vfo_num++)
     {
@@ -1690,10 +1971,10 @@ void UI_DisplayMain(void)
             }
 
             // highlight the selected/used VFO with a marker
-            if (isMainVFO)
+            if (isMainVFO && !large)
                 FW_ASSETS_COPY(p_line0 + 0, BITMAP_VFO_Default);
         }
-        else // active TX VFO
+        else if (!large) // active TX VFO
         {   // highlight the selected/used VFO with a marker
             if (isMainVFO)
                 FW_ASSETS_COPY(p_line0 + 0, BITMAP_VFO_Default);
@@ -1711,7 +1992,8 @@ void UI_DisplayMain(void)
                 {   // show the TX symbol
                     mode = VFO_MODE_TX;
                     //UI_PrintStringSmallBold("TX", 8, 0, line);
-                    GUI_DisplaySmallest("TX", 10, line == 0 ? 1 : 33, false, true);
+                    if (!large)
+                        GUI_DisplaySmallest("TX", 10, line == 0 ? 1 : 33, false, true);
 
                 }
             }
@@ -1755,7 +2037,8 @@ void UI_DisplayMain(void)
                             #endif
                         }
 
-                        GUI_DisplaySmallest(String, 10, RxLine == 0 ? 1 : 33, false, true);
+                        if (!large)
+                            GUI_DisplaySmallest(String, 10, RxLine == 0 ? 1 : 33, false, true);
                         //UI_PrintStringSmallBold("RX", 8, 0, RxLine);
                     // }
 #else
@@ -1769,7 +2052,7 @@ void UI_DisplayMain(void)
                 }
             }
             else {
-                if(RxOnVfofrequency == frequency && !isMainOnly()
+                if(!large && RxOnVfofrequency == frequency && !isMainOnly()
 #if defined(ENABLE_FEAT_F4HWN_SCAN_FASTER) && defined(ENABLE_FEAT_F4HWN_SCAN_RSSI)
                     && !CHFRSCANNER_HasScanRssiSparkline()
 #endif
@@ -1782,6 +2065,12 @@ void UI_DisplayMain(void)
                     RxBlinkLed = 2;
             }
 #endif
+        }
+
+        if (large)
+        {
+            DrawLargeVfo(vfo_num, displayVfo, displayChannel, activeTxVFO == vfo_num);
+            continue;
         }
 
         if((gScanStateDir == SCAN_OFF || vfo_num != gEeprom.RX_VFO) && TX_freq_check(frequency) != 0 && displayVfo->TX_LOCK == true)
@@ -2203,40 +2492,25 @@ void UI_DisplayMain(void)
             shift = -10;
         }
 
-        if (gSetting_set_gui)
-        {
-            UI_PrintStringSmallNormal(s, LCD_WIDTH + 22, 0, line + 1);
-            UI_PrintStringSmallNormal(t, LCD_WIDTH + 2, 0, line + 1);
+        UI_PrintStringSmallNormal(s, LCD_WIDTH + 22, 0, line + 1);
+        UI_PrintStringSmallNormal(t, LCD_WIDTH + 2, 0, line + 1);
 
-            if (isMainOnly() && !gDTMF_InputMode)
+        if (isMainOnly() && !gDTMF_InputMode)
+        {
+            if(shift == 0)
             {
-                if(shift == 0)
-                {
-                    UI_PrintStringSmallNormal(String, 2, 0, 6);
-                }
-
-                if((vfoInfo->StepFrequency / 100) < 100)
-                {
-                    sprintf(String, "%d.%02uK", vfoInfo->StepFrequency / 100, vfoInfo->StepFrequency % 100);
-                }
-                else
-                {
-                    sprintf(String, "%dK", vfoInfo->StepFrequency / 100);               
-                }
-                UI_PrintStringSmallNormal(String, 46, 0, 6);
-            }
-        }
-        else
-        {
-            if ((s != NULL) && (s[0] != '\0')) {
-                GUI_DisplaySmallest(s, 58, line == 0 ? 17 : 49, false, true);
+                UI_PrintStringSmallNormal(String, 2, 0, 6);
             }
 
-            if ((t != NULL) && (t[0] != '\0')) {
-                GUI_DisplaySmallest(t, 3, line == 0 ? 17 : 49, false, true);
+            if((vfoInfo->StepFrequency / 100) < 100)
+            {
+                sprintf(String, "%d.%02uK", vfoInfo->StepFrequency / 100, vfoInfo->StepFrequency % 100);
             }
-
-            GUI_DisplaySmallest(String, 68 + shift, line == 0 ? 17 : 49, false, true);
+            else
+            {
+                sprintf(String, "%dK", vfoInfo->StepFrequency / 100);               
+            }
+            UI_PrintStringSmallNormal(String, 46, 0, 6);
         }
 #else
         UI_PrintStringSmallNormal(s, LCD_WIDTH + 24, 0, line + 1);
@@ -2259,20 +2533,12 @@ void UI_DisplayMain(void)
                 userPower = false;
             }
 
-            if (gSetting_set_gui)
-            {
-                const char pwr_short[][3] = {"L1", "L2", "L3", "L4", "L5", "M", "H"};
-                //sprintf(String, "%s", pwr_short[currentPower]);
-                //UI_PrintStringSmallNormal(String, LCD_WIDTH + 42, 0, line + 1);
-                UI_PrintStringSmallNormal(pwr_short[currentPower], LCD_WIDTH + 42, 0, line + 1);
+            const char pwr_short[][3] = {"L1", "L2", "L3", "L4", "L5", "M", "H"};
+            //sprintf(String, "%s", pwr_short[currentPower]);
+            //UI_PrintStringSmallNormal(String, LCD_WIDTH + 42, 0, line + 1);
+            UI_PrintStringSmallNormal(pwr_short[currentPower], LCD_WIDTH + 42, 0, line + 1);
 
-                arrowPos = 38;
-            }
-            else
-            {
-                const char pwr_long[][5] = {"LOW1", "LOW2", "LOW3", "LOW4", "LOW5", "MID", "HIGH"};
-                GUI_DisplaySmallest(pwr_long[currentPower], 24, line == 0 ? 17 : 49, false, true);
-            }
+            arrowPos = 38;
 
             if(userPower == true)
             {
@@ -2300,23 +2566,7 @@ void UI_DisplayMain(void)
             #endif
 
 #if ENABLE_FEAT_F4HWN
-        if (gSetting_set_gui)
-        {
-            UI_PrintStringSmallNormal(dir_list[i], LCD_WIDTH + 60, 0, line + 1);
-        }
-        else
-        {
-            #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
-            if(i == 3)
-                GUI_DisplaySmallest(dir_list[i], 43, line == 0 ? 17 : 49, false, true);
-            else
-            {
-            #endif
-            UI_PrintStringSmallNormal(dir_list[i], LCD_WIDTH + 41, 0, line + 1);
-            #ifdef ENABLE_FEAT_F4HWN_RESCUE_OPS
-            }
-            #endif
-        }
+        UI_PrintStringSmallNormal(dir_list[i], LCD_WIDTH + 60, 0, line + 1);
 #else
             UI_PrintStringSmallNormal(dir_list[i], LCD_WIDTH + 54, 0, line + 1);
 #endif
@@ -2326,14 +2576,7 @@ void UI_DisplayMain(void)
         if (vfoInfo->FrequencyReverse)
 #if ENABLE_FEAT_F4HWN
         {
-            if (gSetting_set_gui)
-            {
-                UI_PrintStringSmallNormal("R", LCD_WIDTH + 68, 0, line + 1);
-            }
-            else
-            {
-                GUI_DisplaySmallest("R", 51, line == 0 ? 17 : 49, false, true);
-            }
+            UI_PrintStringSmallNormal("R", LCD_WIDTH + 68, 0, line + 1);
         }
 #else
             UI_PrintStringSmallNormal("R", LCD_WIDTH + 62, 0, line + 1);
@@ -2350,27 +2593,11 @@ void UI_DisplayMain(void)
                 narrower = 1;
             }
 
-            if (gSetting_set_gui)
-            {
-                const char *bandWidthNames[] = {"W", "N", "N+"};
-                UI_PrintStringSmallNormal(bandWidthNames[displayBandwidth + narrower], LCD_WIDTH + 80, 0, line + 1);
-            }
-            else
-            {
-                const char *bandWidthNames[] = {"WIDE", "NAR", "NAR+"};
-                GUI_DisplaySmallest(bandWidthNames[displayBandwidth + narrower], 91, line == 0 ? 17 : 49, false, true);
-            }
+            const char *bandWidthNames[] = {"W", "N", "N+"};
+            UI_PrintStringSmallNormal(bandWidthNames[displayBandwidth + narrower], LCD_WIDTH + 80, 0, line + 1);
         #else
-            if (gSetting_set_gui)
-            {
-                const char *bandWidthNames[] = {"W", "N"};
-                UI_PrintStringSmallNormal(bandWidthNames[displayBandwidth], LCD_WIDTH + 80, 0, line + 1);
-            }
-            else
-            {
-                const char *bandWidthNames[] = {"WIDE", "NAR"};
-                GUI_DisplaySmallest(bandWidthNames[displayBandwidth], 91, line == 0 ? 17 : 49, false, true);
-            }
+            const char *bandWidthNames[] = {"W", "N"};
+            UI_PrintStringSmallNormal(bandWidthNames[displayBandwidth], LCD_WIDTH + 80, 0, line + 1);
         #endif
 #else
         if (vfoInfo->CHANNEL_BANDWIDTH == BANDWIDTH_NARROW)
@@ -2398,22 +2625,11 @@ void UI_DisplayMain(void)
                 sprintf(String, "%s", "MONI");
             }
             
-            if (gSetting_set_gui)
+            if(!gMonitor)
             {
-                if(!gMonitor)
-                {
-                    sprintf(String, "SQL%d", gEeprom.SQUELCH_LEVEL);
-                }
-                UI_PrintStringSmallNormal(String, LCD_WIDTH + 98, 0, line + 1);
+                sprintf(String, "SQL%d", gEeprom.SQUELCH_LEVEL);
             }
-            else
-            {
-                if(!gMonitor)
-                {
-                    sprintf(String, "SQL%d", gEeprom.SQUELCH_LEVEL);
-                }
-                GUI_DisplaySmallest(String, 110, line == 0 ? 17 : 49, false, true);
-            }
+            UI_PrintStringSmallNormal(String, LCD_WIDTH + 98, 0, line + 1);
         }
         */
         if (isMainVFO) {
@@ -2423,11 +2639,7 @@ void UI_DisplayMain(void)
                 sprintf(String, "SQL%d", gEeprom.SQUELCH_LEVEL);
            }
 
-           if (gSetting_set_gui) {
-                UI_PrintStringSmallNormal(String, LCD_WIDTH + 98, 0, line + 1);
-           } else {
-                GUI_DisplaySmallest(String, 110, line == 0 ? 17 : 49, false, true);
-           }
+            UI_PrintStringSmallNormal(String, LCD_WIDTH + 98, 0, line + 1);
         }
 
         // IU2VTM: highlight the VFO currently receiving in dual-VFO view:
@@ -2454,7 +2666,8 @@ void UI_DisplayMain(void)
 
 #if defined(ENABLE_FEAT_F4HWN_SCAN_FASTER) && defined(ENABLE_FEAT_F4HWN_SCAN_RSSI)
     if (gScanStateDir != SCAN_OFF && !FUNCTION_IsRx())
-        UI_MAIN_DrawScanRssiSparkline(isMainOnly() ? 0 : (uint8_t)(gEeprom.RX_VFO * 4u));
+        if (!large)
+            UI_MAIN_DrawScanRssiSparkline(isMainOnly() ? 0 : (uint8_t)(gEeprom.RX_VFO * 4u));
 #endif
 
 #ifdef ENABLE_AGC_SHOW_DATA
@@ -2589,6 +2802,13 @@ void UI_DisplayMain(void)
     //if(gEeprom.MENU_LOCK == false)
     //{
     //#endif
+    if (large && center_line == CENTER_LINE_NONE && gCurrentFunction != FUNCTION_TRANSMIT && gKeypadLocked == 0
+#ifdef ENABLE_FEAT_F4HWN_FULL_WATCH
+        && !gFullWatchArrowsVisible
+#endif
+    )
+        DrawLargeDetails();
+
     if (isMainOnly() && !gDTMF_InputMode)
     {
         sprintf(String, "VFO %s", activeTxVFO ? "B" : "A");

@@ -482,3 +482,119 @@ void UI_DrawMenuKeyHints(const char *act_menu, const char *act_exit)
     GUI_DisplaySmallest(act_exit, (uint8_t)(xe + 16u + sp), 49, false, true);
 }
 #endif
+
+// up to 24 pixels of a column at any height: added to the display or inverted
+void UI_DrawColumn(unsigned int x, unsigned int y, uint32_t bits, bool invert)
+{
+    if (x >= LCD_WIDTH)
+        return;
+    bits <<= y & 7u;
+    for (y >>= 3; bits != 0 && y < ARRAY_SIZE(gFrameBuffer); y++, bits >>= 8)
+    {
+        if (invert)
+            gFrameBuffer[y][x] ^= (uint8_t)bits;
+        else
+            gFrameBuffer[y][x] |= (uint8_t)bits;
+    }
+}
+
+// text in the font of the channel names, returns the x after it (x >= LCD_WIDTH: only measure).
+// Digits all take the same width. Bold: the horizontal strokes too are 2 pixels thick
+unsigned int UI_PrintName(const char *s, unsigned int x, unsigned int y, unsigned int gap, bool bold)
+{
+    uint8_t widths[FONT_NAME_WIDTHS];
+    FW_ASSETS_Read(gFontNameWidth, widths, sizeof(widths));
+
+    for (; *s; s++)
+    {
+        const unsigned int index = (uint8_t)*s - '!';
+        const bool         digit = *s >= '0' && *s <= '9';
+        if (index >= 94)
+        {
+            x += 5;
+            continue;
+        }
+        const uint16_t *p = gFontName;
+        unsigned int    w = 0;
+        for (unsigned int i = 0; i <= index; i++)
+        {
+            p += w;
+            w  = (widths[i / 2] >> ((i & 1u) * 4)) & 15u;
+        }
+        const unsigned int cell = digit ? 7 : w;
+        if (x < LCD_WIDTH)
+        {
+            uint16_t glyph[15];
+            FW_ASSETS_Read(p, glyph, w * 2);
+            for (unsigned int i = 0; i < w; i++)
+            {
+                unsigned int v = glyph[i];
+                if (bold)
+                {
+                    if (*s == 'g' || *s == 'p' || *s == 'q' || *s == 'y')       // 1 pixel higher
+                        v |= (v & 0x0004u) << 1 | (v & 0x0100u) >> 1;
+                    else
+                    if (digit || (*s >= 'A' && *s <= 'Z') || (*s >= 'a' && *s <= 'z'))
+                        v |= (v & 0x0019u) << 1 | (v & 0x0220u) >> 1;
+                }
+                UI_DrawColumn(x + (cell - w) / 2 + i, y, v, false);
+            }
+        }
+        x += cell + gap;
+    }
+    return x;
+}
+
+// 5x7 text, returns the x after it (x >= LCD_WIDTH: only measure). '*' is a padlock,
+// the characters that the font does not have come from the small one
+unsigned int UI_PrintLabel(const char *s, unsigned int x, unsigned int y, bool bold)
+{
+    for (; *s; s++)
+    {
+        unsigned int c = (uint8_t)*s;
+        unsigned int w = 5;
+        uint8_t      glyph[6];
+        if (c == ' ')
+        {
+            x += 3;
+            continue;
+        }
+        if (c == '.')
+        {
+            glyph[0] = glyph[1] = 0x60;
+            w = 2;
+        }
+        else
+        {
+            const char *const others = "+-k*";
+            const char *const o      = strchr(others, (int)c);
+            const uint8_t    *p;
+            if (c >= '0' && c <= '9')
+                p = gFontLabel[c - '0'];
+            else if (c >= 'A' && c <= 'Z')
+                p = gFontLabel[c - 'A' + 10];
+            else if (o)
+                p = gFontLabel[36 + (o - others)];
+            else
+            {
+                p = gFontSmall[(c - '!') % 94u];
+                w = 6;
+            }
+            FW_ASSETS_Read(p, glyph, w);
+        }
+        for (unsigned int i = 0; i < w; i++, x++)
+        {
+            UI_DrawColumn(x, y, glyph[i], false);
+            if (bold)
+                UI_DrawColumn(x + 1, y, glyph[i], false);
+        }
+        x += 1 + bold;
+    }
+    return x;
+}
+
+// the same, ending at 'right'
+void UI_PrintLabelRight(const char *s, unsigned int right, unsigned int y)
+{
+    UI_PrintLabel(s, right + 2 - (UI_PrintLabel(s, LCD_WIDTH, y, false) - LCD_WIDTH), y, false);
+}
