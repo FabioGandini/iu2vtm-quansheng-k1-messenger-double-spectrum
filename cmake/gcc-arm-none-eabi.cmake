@@ -30,7 +30,12 @@ set(CMAKE_ASM_FLAGS "${CMAKE_C_FLAGS} -x assembler-with-cpp -MMD -MP")
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -fdata-sections -ffunction-sections")
 
 set(CMAKE_C_FLAGS_DEBUG "-O0 -g3")
-set(CMAKE_C_FLAGS_RELEASE "-Os -g0")
+# Size options (IU2VTM): the globals of a module are addressed from a common
+# anchor, which needs them in one section and the LTO in one partition; the
+# other passes make the code bigger on a Cortex-M0+ with -Os.
+set(CMAKE_C_FLAGS_RELEASE "-Os -g0 -fno-data-sections -fsection-anchors -flto-partition=one \
+-fno-inline-small-functions -fno-tree-dominator-opts -fno-tree-loop-im -fno-move-loop-invariants \
+-fno-schedule-insns2 -fno-reorder-blocks")
 set(CMAKE_CXX_FLAGS_DEBUG "-O0 -g3")
 set(CMAKE_CXX_FLAGS_RELEASE "-Os -g0")
 

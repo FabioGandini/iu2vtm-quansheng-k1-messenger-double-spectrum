@@ -629,14 +629,16 @@ static size_t _ntoa_minimal(out_fct_type out, char* buffer, size_t idx, size_t m
 }
 
 
-// Direct, unbounded buffer path used by the firmware sprintf() profile: it
-// writes through a pointer instead of calling out() for every character.
+// Direct buffer path used by the firmware sprintf() and snprintf() profile: it
+// writes through a pointer instead of calling out() for every character, and
+// drops (but counts) the characters from `end` on.
 // It accepts exactly the formats of the minimal _vsnprintf() below (keep the
-// two parsers in step), but the buffer must not be NULL: there is no
-// length-only mode, count digits by hand instead.
-// Bounded and callback APIs keep the generic _vsnprintf() path; while no
-// firmware code calls them, --gc-sections drops that path from the image.
-static char* _ntoa_minimal_buffer(char* out, unsigned int value, bool negative,
+// two parsers in step), but the buffer must not be NULL.
+// The callback APIs keep the generic _vsnprintf() path; while no firmware
+// code calls them, --gc-sections drops that path from the image.
+#define PUT(c) do { const char ch_ = (c); if (out < end) *out = ch_; out++; } while (0)
+
+static char* _ntoa_minimal_buffer(char* out, const char* end, unsigned int value, bool negative,
                                   unsigned int base, unsigned int width,
                                   unsigned int flags)
 {
@@ -662,38 +664,40 @@ static char* _ntoa_minimal_buffer(char* out, unsigned int value, bool negative,
   const unsigned int field_len = len + (sign != 0);
   if (!(flags & FLAGS_ZEROPAD)) {
     while (field_len < width) {
-      *out++ = ' ';
+      PUT(' ');
       width--;
     }
   }
 
   if (sign) {
-    *out++ = sign;
+    PUT(sign);
   }
 
   if (flags & FLAGS_ZEROPAD) {
     while (field_len < width) {
-      *out++ = '0';
+      PUT('0');
       width--;
     }
   }
 
   while (len) {
-    *out++ = buf[--len];
+    PUT(buf[--len]);
   }
 
   return out;
 }
 
 
-static int _vsprintf_minimal(char* buffer, const char* format, va_list va)
+static int _vsprintf_minimal(char* buffer, size_t maxlen, const char* format, va_list va)
 {
-  char* out = buffer;
+  char*       out = buffer;
+  // the last character is kept for the terminator; sprintf() has no limit
+  const char* end = (maxlen == (size_t)-1) ? (const char*)UINTPTR_MAX : buffer + maxlen - (maxlen != 0U);
 
   while (*format)
   {
     if (*format != '%') {
-      *out++ = *format++;
+      PUT(*format++);
       continue;
     }
     format++;
@@ -740,7 +744,7 @@ static int _vsprintf_minimal(char* buffer, const char* format, va_list va)
         const int value = va_arg(va, int);
         const bool negative = value < 0;
         const unsigned int magnitude = negative ? 0U - (unsigned int)value : (unsigned int)value;
-        out = _ntoa_minimal_buffer(out, magnitude, negative, 10U, width, flags);
+        out = _ntoa_minimal_buffer(out, end, magnitude, negative, 10U, width, flags);
         format++;
         break;
       }
@@ -748,7 +752,7 @@ static int _vsprintf_minimal(char* buffer, const char* format, va_list va)
       case 'u':
       case 'o':
         flags &= ~(FLAGS_PLUS | FLAGS_SPACE);
-        out = _ntoa_minimal_buffer(out, va_arg(va, unsigned int), false,
+        out = _ntoa_minimal_buffer(out, end, va_arg(va, unsigned int), false,
                                    *format == 'o' ? 8U : 10U, width, flags);
         format++;
         break;
@@ -756,9 +760,9 @@ static int _vsprintf_minimal(char* buffer, const char* format, va_list va)
       case 'c': {
         unsigned int len = 1U;
         while (len++ < width) {
-          *out++ = ' ';
+          PUT(' ');
         }
-        *out++ = (char)va_arg(va, int);
+        PUT((char)va_arg(va, int));
         format++;
         break;
       }
@@ -767,22 +771,22 @@ static int _vsprintf_minimal(char* buffer, const char* format, va_list va)
         const char* str = va_arg(va, char*);
         const unsigned int len = _strnlen_s(str, has_precision ? precision : (size_t)-1);
         for (unsigned int i = len; i < width; i++) {
-          *out++ = ' ';
+          PUT(' ');
         }
         for (unsigned int i = 0; i < len; i++) {
-          *out++ = str[i];
+          PUT(str[i]);
         }
         format++;
         break;
       }
 
       case '%':
-        *out++ = '%';
+        PUT('%');
         format++;
         break;
 
       default:
-        *out++ = *format;
+        PUT(*format);
         if (*format) {
           format++;
         }
@@ -790,7 +794,9 @@ static int _vsprintf_minimal(char* buffer, const char* format, va_list va)
     }
   }
 
-  *out = '\0';
+  if (maxlen) {
+    *(char*)(out < end ? out : end) = '\0';
+  }
   return (int)(out - buffer);
 }
 
@@ -1214,7 +1220,7 @@ int sprintf_(char* buffer, const char* format, ...)
   va_list va;
   va_start(va, format);
 #if defined(PRINTF_USE_MINIMAL)
-  const int ret = _vsprintf_minimal(buffer, format, va);
+  const int ret = _vsprintf_minimal(buffer, (size_t)-1, format, va);
 #else
   const int ret = _vsnprintf(_out_buffer, buffer, (size_t)-1, format, va);
 #endif
@@ -1227,7 +1233,11 @@ int snprintf_(char* buffer, size_t count, const char* format, ...)
 {
   va_list va;
   va_start(va, format);
+#if defined(PRINTF_USE_MINIMAL)
+  const int ret = _vsprintf_minimal(buffer, count, format, va);
+#else
   const int ret = _vsnprintf(_out_buffer, buffer, count, format, va);
+#endif
   va_end(va);
   return ret;
 }

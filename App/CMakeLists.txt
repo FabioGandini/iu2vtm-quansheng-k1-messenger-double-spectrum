@@ -172,7 +172,6 @@ enable_feature(ENABLE_MESSENGER_DELIVERY_NOTIFICATION)
 enable_feature(ENABLE_MESSENGER_FSK_MUTE)
 enable_feature(ENABLE_MESSENGER_NOTIFICATION)
 enable_feature(ENABLE_ENCRYPTION
-    external/chacha/chacha.c
     helper/crypto.c
 )
 enable_feature(ENABLE_BIG_FREQ)

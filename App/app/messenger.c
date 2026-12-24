@@ -235,7 +235,7 @@ static uint16_t MSG_EstimateDistanceM(int16_t rssi_dbm) {
 		m >>= (-whole);
 	}
 	// fractional doubling, linearly interpolated 1.0..2.0 over the remainder
-	m += (int32_t)((int64_t)m * frac / MSG_DIST_DB_PER_2X);
+	m += m * frac / MSG_DIST_DB_PER_2X;  // m < 2^18, frac < 9: fits 32 bit (no libgcc 64-bit divide)
 	if (m < 0) m = 0;
 	if (m > 99000) m = 99000;         // clamp ~99 km
 	return (uint16_t)m;
