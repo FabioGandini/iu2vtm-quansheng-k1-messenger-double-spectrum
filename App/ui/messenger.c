@@ -92,9 +92,10 @@ void UI_DisplayMSG(void) {
 
 	// compose line (page 6), showing the tail so the cursor stays in view
 	{
-		char inp[20];
+		// 15 characters and the cursor: more would go past the end of the frame buffer
+		char inp[17];
 		size_t L = strlen(cMessage);
-		const char *src = (L > 17) ? cMessage + (L - 17) : cMessage;
+		const char *src = (L > 15) ? cMessage + (L - 15) : cMessage;
 		snprintf(inp, sizeof(inp), "%s_", src);
 		UI_PrintStringSmallNormal(inp, 12, 0, 6);  // left-aligned (End=0)
 	}
