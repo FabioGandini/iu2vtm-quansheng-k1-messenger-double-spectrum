@@ -100,6 +100,12 @@ static inline void CS_Assert()
 static inline void CS_Release()
 {
     GPIO_SetOutputPin(CS_PIN);
+    /* IU2VTM: the flash wants CS# high for at least 30 ns (tSHSL) between two
+     * commands. A GPIO store takes one cycle, 21 ns at 48 MHz: when the
+     * compiler puts the next CS_Assert() right after this one, the chip may
+     * miss the Write Enable, and the page program that follows is ignored
+     * (the sector stays erased). Six cycles more, whatever the compiler does. */
+    __asm volatile("nop\n nop\n nop\n nop\n nop\n nop");
 }
 
 static void SPI_Init()
