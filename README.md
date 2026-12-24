@@ -1,3 +1,10 @@
+# K1 Custom, compact version (branch `k1-slim`)
+Same firmware as `k1-v8` (F4HWN v8.0.0 + messenger + F+8 spectrum) with about 5 KB of flash recovered. The space brings back the functions that had been turned off: VOX, 1750 Hz tone, scan progress bar, boot logo, screen saver (`SetSav`), QR codes and memory usage in `SysInf`. About 2 KB of flash are still free.
+
+* The code follows armel's: the space comes from the compiler options (`cmake/gcc-arm-none-eabi.cmake`), one formatter for `sprintf()`/`snprintf()`, a compact ChaCha20 and the BK4829 bus delay in a function, so a merge from upstream stays easy.
+* RAM: keep the end of `.bss` (`_ebss`) below `0x20003780`. The APRS app needs about 1.9 KB of stack above it.
+* Build: `cmake --preset K1Custom && cmake --build --preset K1Custom`. Flash the `iu2vtm.k1.bin` package with UV Studio: it writes the firmware and its assets (fonts, texts), which only work with the same build.
+
 # Stats
 
 ![Alt](https://repobeats.axiom.co/api/embed/ecdd86aa536b716f088339a0c5ee734558f78c28.svg "Repobeats analytics image")
