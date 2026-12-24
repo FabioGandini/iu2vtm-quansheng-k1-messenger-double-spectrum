@@ -40,10 +40,11 @@ static const uint16_t FSK_RogerTable[7] = {0xF1A2, 0x7446, 0x61A4, 0x6544, 0x4E8
 static uint16_t gBK4819_GpioOutState;
 
 // 40 cycles (0.83 us) as before, but in a function: inline it took 80 bytes for
-// each of the 15 calls. The bl and the bx lr take 5 cycles, the nops 35.
+// each of the 15 calls. The bl and the bx lr take 5 cycles, plus
+// the 2 wait states of the flash; the nops 33.
 static __attribute__((noinline)) void SHORT_DELAY(void)
 {
-    __asm volatile(".rept 35\n nop\n .endr");
+    __asm volatile(".rept 33\n nop\n .endr");
 }
 
 bool gRxIdleMode;

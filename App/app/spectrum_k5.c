@@ -214,7 +214,14 @@ static uint8_t gainOffset[129];
 static uint8_t attenuationOffset[129];
 
 // channel scan mode
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+// In the sector cache of the flash driver, as the overlay apps: 256 bytes of
+// RAM more for the stack. The spectrum writes the flash only while it exits,
+// when the list isn't needed any more.
+#define scanChannel (*(uint16_t (*)[MAX_SCAN_CHANNELS])PY25Q16_OverlayBuffer())
+#else
 static uint16_t scanChannel[MAX_SCAN_CHANNELS];
+#endif
 static uint8_t scanChannelsCount;
 static bool scanListAll = true;
 static uint32_t lastPeakFrequency;
@@ -1046,6 +1053,9 @@ static void ToggleNormalizeRssi(bool on) {
 // channel scan support: the valid-channel list holds channel indexes
 // only; frequencies are fetched from flash while scanning
 static void LoadValidMemoryChannels(void) {
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+  PY25Q16_InvalidateCache();   // the list takes its place
+#endif
   memset(scanChannel, 0, sizeof(scanChannel));
   scanChannelsCount = 0;
   for (uint16_t ch = MR_CHANNEL_FIRST;
@@ -1739,6 +1749,8 @@ static void Tick(void) {
 
   if (!preventKeypress) {
     HandleUserInput();
+    if (!isInitialized)
+      return;   // leaving: the registers are restored and scanChannel is gone
   }
   if (newScanStart) {
     InitScan();

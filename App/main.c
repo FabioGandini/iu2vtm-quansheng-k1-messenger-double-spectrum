@@ -90,7 +90,9 @@ void _putchar(__attribute__((unused)) char c)
 
 }
 
-void Main(void)
+// IU2VTM: the boot is not inlined in Main(), whose stack frame stays in use as
+// long as the radio is on: it was 290 bytes, taken away from the overlay apps.
+static __attribute__((noinline)) void Boot(void)
 {
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_INFO
     STACK_WatermarkInit();
@@ -390,6 +392,12 @@ void Main(void)
         gUpdateDisplay = true;
     }
 #endif
+
+}
+
+void Main(void)
+{
+    Boot();
 
     while (true) {
         APP_Update();
