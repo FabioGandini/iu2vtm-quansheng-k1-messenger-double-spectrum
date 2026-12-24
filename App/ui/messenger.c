@@ -51,20 +51,16 @@ void UI_DisplayMSG(void) {
 	UI_DrawLineDottedBuffer(gFrameBuffer, 100, 3, 126, 3, true);
 
 	// message history: MSG_VISIBLE_LINES lines in the bigger font, scrollable
-	// with UP/DOWN (gMsgScroll = newest messages skipped). A message longer than
+	// with DOWN/UP (gMsgScroll = newest messages skipped). A message longer than
 	// the display (18 characters) goes on in a second line, so all of it is readable.
 	{
 		int8_t row = MSG_VISIBLE_LINES - 1;
 		int8_t idx, rows = 0;
-		// don't scroll more than needed to see the oldest message
-		for (idx = 0; idx < MSG_LINES; idx++) {
+		// the oldest message was already visible one step before: back to the newest
+		for (idx = 0; idx < MSG_LINES && idx <= MSG_LINES - gMsgScroll; idx++)
 			rows += MSG_Rows(rxMessage[idx]);
-			if (idx > MSG_LINES - 1 - gMsgScroll) {
-				if (rows > MSG_VISIBLE_LINES)
-					break;
-				gMsgScroll--;
-			}
-		}
+		if (rows <= MSG_VISIBLE_LINES)
+			gMsgScroll = 0;
 		// from the bottom up
 		for (idx = MSG_LINES - 1 - gMsgScroll; idx >= 0 && row >= 0; idx--) {
 			const uint8_t n = MSG_Rows(rxMessage[idx]);
@@ -78,7 +74,7 @@ void UI_DisplayMSG(void) {
 
 	// "scrolled back" marker
 	if (gMsgScroll > 0)
-		GUI_DisplaySmallest("^", 123, 9, false, true);
+		GUI_DisplaySmallest("^", 123, 43, false, true);   // below the list: the lines may be full
 
 	// divider above the compose line (page 5 / y40)
 	UI_DrawLineDottedBuffer(gFrameBuffer, 0, 40, 127, 40, true);

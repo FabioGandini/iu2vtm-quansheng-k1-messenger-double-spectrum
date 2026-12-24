@@ -1140,15 +1140,15 @@ void  MSG_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld) {
 				processBackspace();
 				break;
 			case KEY_UP:
-				// scroll back into older history (disabled while editing callsign)
-				if (!gMsgEditCallsign && gMsgScroll < MSG_LINES - 1)   // UI_DisplayMSG stops at the oldest
-					gMsgScroll++;
+				// back toward the newest (disabled while editing callsign)
+				if (!gMsgEditCallsign && gMsgScroll > 0)
+					gMsgScroll--;
 				gUpdateDisplay = true;
 				break;
 			case KEY_DOWN:
-				// scroll toward the newest
-				if (!gMsgEditCallsign && gMsgScroll > 0)
-					gMsgScroll--;
+				// older messages, same as the K5
+				if (!gMsgEditCallsign)
+					gMsgScroll++;       // UI_DisplayMSG goes back to 0 after the oldest
 				gUpdateDisplay = true;
 				break;
 			case KEY_MENU:
