@@ -859,6 +859,32 @@ void UI_DisplayAudioBar(void)
 }
 #endif
 
+// ***************************************************************************
+// IU2VTM: the screen with both VFO (SetGUI = LARGE), the same as on the K5.
+//   0..28   channel number (black box = the VFO that transmits), modulation, power, offset
+//   32..    channel name and frequency, white on black in the VFO that receives
+//   ..125   scan list, bandwidth
+// VFO A above, VFO B below, the signal level or the details of the main VFO between them.
+
+#define X_CENTER 32
+#define X_RIGHT  125
+
+static uint8_t gBandY = 24;     // row of the level
+
+static bool isLarge(void)
+{
+    return !gSetting_set_gui && !isMainOnly();
+}
+
+// 13 boxes, full up to the level, with a wider space after S9
+static void DrawLargeLevel(const char *label, unsigned int level)
+{
+    UI_PrintLabel(label, 0, 24, true);
+    for (unsigned int i = 0; i < 13; i++)
+        for (unsigned int j = 0; j < 4; j++)
+            UI_DrawColumn(X_CENTER + i * 5 + ((i < 9) ? 0 : 2) + j, gBandY, (i < level || j == 0 || j == 3) ? 0x7F : 0x41, false);
+}
+
 #if defined(ENABLE_FEAT_F4HWN_AUDIO_SCOPE) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
 #define SCOPE_SAMPLES        43   // number of columns (43 × 3px = 128px wide)
 #define SCOPE_NOISE_GATE     50u  // minimum range below which the display shows baseline
@@ -985,37 +1011,24 @@ void UI_DisplayAudioScope(void)
     RxBlinkLedCounter = 0;
     BK4819_ToggleGpioOut(BK4819_GPIO6_PIN2_GREEN, false);
 #endif
-    UI_DisplayAudioScopeOverlay((uint8_t)line, true);
+    if (isLarge())
+    {   // the same bar as on the K5, not linear to be more sensitive at the low values
+        static uint8_t bars, tick;
+        if ((tick++ & 7u) == 0)     // every 160 ms
+        {
+            const uint32_t level = BK4819_GetVoiceAmplitudeOut() * 8u;
+            for (bars = 0; bars < 13 && (bars + 1u) * (bars + 1u) * 91u <= level; )
+                bars++;
+        }
+        memset(gFrameBuffer[3], 0, LCD_WIDTH);
+        DrawLargeLevel("TX", bars);
+    }
+    else
+        UI_DisplayAudioScopeOverlay((uint8_t)line, true);
     ST7565_BlitLine(line);
 }
 #endif
 #endif  // ENABLE_FEAT_F4HWN_AUDIO_SCOPE || ENABLE_FEAT_F4HWN_OVERLAY_APPS
-
-// ***************************************************************************
-// IU2VTM: the screen with both VFO (SetGUI = LARGE), the same as on the K5.
-//   0..28   channel number (black box = the VFO that transmits), modulation, power, offset
-//   32..    channel name and frequency, white on black in the VFO that receives
-//   ..125   scan list, bandwidth
-// VFO A above, VFO B below, the signal level or the details of the main VFO between them.
-
-#define X_CENTER 32
-#define X_RIGHT  125
-
-static uint8_t gBandY = 24;     // row of the level
-
-static bool isLarge(void)
-{
-    return !gSetting_set_gui && !isMainOnly();
-}
-
-// 13 boxes, full up to the level, with a wider space after S9
-static void DrawLargeLevel(const char *label, unsigned int level)
-{
-    UI_PrintLabel(label, 0, 24, true);
-    for (unsigned int i = 0; i < 13; i++)
-        for (unsigned int j = 0; j < 4; j++)
-            UI_DrawColumn(X_CENTER + i * 5 + ((i < 9) ? 0 : 2) + j, gBandY, (i < level || j == 0 || j == 3) ? 0x7F : 0x41, false);
-}
 
 void DisplayRSSIBar(const bool now)
 {
@@ -1650,12 +1663,7 @@ static void DrawLargeVfo(unsigned int vfo_num, const VFO_Info_t *vfo, unsigned i
         const char *mod = gModulationStr[vfo->Modulation];
         if (vfo->Modulation == MODULATION_FM && pConfig->CodeType != CODE_TYPE_OFF)
             mod = (pConfig->CodeType == CODE_TYPE_CONTINUOUS_TONE) ? "CT" : "DC";
-        if (isTx)
-            mod = "TX";
-        x = UI_PrintLabel(mod, isTx, y + 15, false);
-        if (isTx)
-            for (unsigned int i = 0; i < 13; i++)
-                UI_DrawColumn(i, y + 14, 0x1FF, true);
+        x = UI_PrintLabel(mod, 0, y + 15, false);
         x = (x < 18) ? 15 : 19;     // 2 or 3 letters
 
         if (vfo->TX_LOCK && TX_freq_check(rxFreq) != 0)
