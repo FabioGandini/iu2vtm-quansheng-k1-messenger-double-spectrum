@@ -34,6 +34,13 @@
 #include "ui/inputbox.h"
 #include "ui/ui.h"
 
+#define MSG_COLUMNS 18
+
+// display lines taken by a message
+static uint8_t MSG_Rows(const char *msg) {
+	return (msg[0] == 0) ? 0 : (strlen(msg) > MSG_COLUMNS) ? 2 : 1;
+}
+
 void UI_DisplayMSG(void) {
 	
 	memset(gFrameBuffer, 0, sizeof(gFrameBuffer));
@@ -44,18 +51,28 @@ void UI_DisplayMSG(void) {
 	UI_DrawLineDottedBuffer(gFrameBuffer, 100, 3, 126, 3, true);
 
 	// message history: MSG_VISIBLE_LINES lines in the bigger font, scrollable
-	// with UP/DOWN (gMsgScroll). Each line is truncated to the display width so
-	// it can never overflow past the 128px framebuffer row.
+	// with UP/DOWN (gMsgScroll = newest messages skipped). A message longer than
+	// the display (18 characters) goes on in a second line, so all of it is readable.
 	{
-		char line[19];
-		int top = (int)(MSG_LINES - MSG_VISIBLE_LINES) - (int)gMsgScroll;
-		for (uint8_t row = 0; row < MSG_VISIBLE_LINES; row++) {
-			int idx = top + (int)row;
-			if (idx < 0 || idx >= MSG_LINES || rxMessage[idx][0] == 0)
-				continue;
-			strncpy(line, rxMessage[idx], 18);
-			line[18] = 0;
-			UI_PrintStringSmallNormal(line, 1, 0, 1 + row);  // left-aligned (End=0)
+		int8_t row = MSG_VISIBLE_LINES - 1;
+		int8_t idx, rows = 0;
+		// don't scroll more than needed to see the oldest message
+		for (idx = 0; idx < MSG_LINES; idx++) {
+			rows += MSG_Rows(rxMessage[idx]);
+			if (idx > MSG_LINES - 1 - gMsgScroll) {
+				if (rows > MSG_VISIBLE_LINES)
+					break;
+				gMsgScroll--;
+			}
+		}
+		// from the bottom up
+		for (idx = MSG_LINES - 1 - gMsgScroll; idx >= 0 && row >= 0; idx--) {
+			const uint8_t n = MSG_Rows(rxMessage[idx]);
+			for (uint8_t part = n; part-- > 0 && row >= 0; row--) {
+				char line[MSG_COLUMNS + 1];
+				snprintf(line, sizeof(line), part ? "  %s" : "%s", rxMessage[idx] + part * MSG_COLUMNS);
+				UI_PrintStringSmallNormal(line, 1, 0, 1 + row);  // left-aligned (End=0)
+			}
 		}
 	}
 

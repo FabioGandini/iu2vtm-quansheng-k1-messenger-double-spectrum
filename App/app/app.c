@@ -2068,7 +2068,9 @@ void APP_TimeSlice500ms(void)
         gPlayMSGRingCount = 3;
         gPlayMSGRing = false;
     }
-    if (gPlayMSGRingCount > 0) {
+    // not while talking (the beep stops the transmission) or receiving (it is lost): later
+    if (gPlayMSGRingCount > 0 && msgStatus == READY && !g_SquelchLost &&
+        (gCurrentFunction == FUNCTION_FOREGROUND || gCurrentFunction == FUNCTION_POWER_SAVE)) {
         AUDIO_PlayBeep(BEEP_880HZ_60MS_TRIPLE_BEEP);
         gPlayMSGRingCount--;
     }
