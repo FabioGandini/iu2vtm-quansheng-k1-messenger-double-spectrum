@@ -112,6 +112,12 @@ void AUDIO_PlayBeep(BEEP_Type_t Beep)
     SYSTEM_DelayMs(5);
     BK4819_WriteRegister(BK4819_REG_71, ToneConfig);
 
+#ifdef ENABLE_MESSENGER
+    // the tone generator also gives the bit rate to the modem: back as MSG_ConfigureFSK
+    if (gEeprom.MESSENGER_CONFIG.data.receive)
+        BK4819_WriteRegister(BK4819_REG_70, (1u << 7) | 96);
+#endif
+
 #ifdef ENABLE_FMRADIO_EMBEDDED
     const bool isFmRadio = gFmRadioMode;
     

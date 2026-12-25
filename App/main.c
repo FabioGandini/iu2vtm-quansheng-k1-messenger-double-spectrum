@@ -43,6 +43,10 @@
 #endif
 
 #include "app/app.h"
+#ifdef ENABLE_MESSENGER
+    #include "app/messenger.h"
+#endif
+#include "app/aprs.h"
 #include "app/dtmf.h"
 
 #include "driver/backlight.h"
@@ -86,7 +90,9 @@ void _putchar(__attribute__((unused)) char c)
 
 }
 
-void Main(void)
+// IU2VTM: the boot is not inlined in Main(), whose stack frame stays in use as
+// long as the radio is on: it was 290 bytes, taken away from the overlay apps.
+static __attribute__((noinline)) void Boot(void)
 {
 #ifdef ENABLE_FEAT_F4HWN_OVERLAY_INFO
     STACK_WatermarkInit();
@@ -134,6 +140,10 @@ void Main(void)
     SETTINGS_InitEEPROM();
 #endif
 
+#ifdef ENABLE_FEAT_F4HWN_APRS
+    APRS_Init();  // AprsRx setting and APRS log, before an app resumes; the main loop starts RX when AprsRx is on
+#endif
+
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     RXTX_LOG_Init();
 #endif
@@ -156,6 +166,10 @@ void Main(void)
         BOARD_ADC_GetBatteryInfo(&gBatteryVoltages[i], &gBatteryCurrent);
 
     BATTERY_GetReadings(false);
+
+#ifdef ENABLE_MESSENGER
+    MSG_Init();
+#endif
 
     BOOT_Mode_t  BootMode = BOOT_GetMode();
 
@@ -379,8 +393,16 @@ void Main(void)
     }
 #endif
 
+}
+
+void Main(void)
+{
+    Boot();
+
     while (true) {
         APP_Update();
+
+        APRS_BgPoll();   /* background Bell 202 APRS decode (no-op unless armed) */
 
         if (gNextTimeslice) {
 

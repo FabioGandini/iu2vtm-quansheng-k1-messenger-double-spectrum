@@ -8,7 +8,7 @@
 
 It talks to its twin for the [UV-K5 V1](https://github.com/FabioGandini/uv-k5-iu2vtm): same screens, same keys, same messages.
 
-**[⬇ Download](download/iu2vtm-k1-display.bin)** · [What is new](#what-it-adds-to-f4hwn) · [Screens](#screens) · [Messenger](#messenger) · [Spectrum](#spectrum) · [Install](#install)
+**[⬇ Download](https://github.com/FabioGandini/iu2vtm-quansheng-k1-messenger-double-spectrum/releases/latest/download/iu2vtm-k1-display.bin)** · [What is new](#what-it-adds-to-f4hwn) · [Screens](#screens) · [Messenger](#messenger) · [Spectrum](#spectrum) · [Install](#install)
 
 > [!WARNING]
 > Experimental firmware, use it at your own risk. Save the calibration and the configuration of the radio before you start. Most checks were made in a simulator, not on many different radios.
@@ -133,8 +133,10 @@ Up to 128 channels for each scan. The F4HWN bandscope is still on `F`+`5`, the a
 
 | File | Display |
 |:--|:--|
-| [`iu2vtm-k1-display.bin`](download/iu2vtm-k1-display.bin) | **new, large characters** |
-| [`iu2vtm-k1-classic-display.bin`](download/iu2vtm-k1-classic-display.bin) | the previous one, with the same functions |
+| [`iu2vtm-k1-display.bin`](https://github.com/FabioGandini/iu2vtm-quansheng-k1-messenger-double-spectrum/releases/latest/download/iu2vtm-k1-display.bin) | **new, large characters** |
+| [`iu2vtm-k1-classic-display.bin`](https://github.com/FabioGandini/iu2vtm-quansheng-k1-messenger-double-spectrum/releases/latest/download/iu2vtm-k1-classic-display.bin) | the previous one, with the same functions |
+
+All the versions are in the [Releases](https://github.com/FabioGandini/iu2vtm-quansheng-k1-messenger-double-spectrum/releases).
 
 1. Save calibration and configuration with [UV Studio](https://armel.github.io/uvstudio/).
 2. Switch the radio off, hold `PTT` and switch it on: it is in flash mode.
@@ -148,10 +150,8 @@ Up to 128 channels for each scan. The F4HWN bandscope is still on `F`+`5`, the a
 
 | Branch | Content |
 |:--|:--|
-| [`k1-display`](https://github.com/FabioGandini/iu2vtm-quansheng-k1-messenger-double-spectrum/tree/k1-display) | new display (the firmware of this page) |
-| [`k1-slim`](https://github.com/FabioGandini/iu2vtm-quansheng-k1-messenger-double-spectrum/tree/k1-slim) | previous display |
-| [`k1-v8`](https://github.com/FabioGandini/iu2vtm-quansheng-k1-messenger-double-spectrum/tree/k1-v8) | first version on F4HWN v8.0.0 |
-| [`main`](https://github.com/FabioGandini/iu2vtm-quansheng-k1-messenger-double-spectrum/tree/main) | old version, on F4HWN v7.0.0 |
+| [`main`](https://github.com/FabioGandini/iu2vtm-quansheng-k1-messenger-double-spectrum/tree/main) | the firmware of this page |
+| [`k1-slim`](https://github.com/FabioGandini/iu2vtm-quansheng-k1-messenger-double-spectrum/tree/k1-slim) | the same with the previous display |
 
 To build it: `cmake --preset K1Custom && cmake --build --preset K1Custom`. All the F4HWN functions are described in the [original page](README.F4HWN.md).
 

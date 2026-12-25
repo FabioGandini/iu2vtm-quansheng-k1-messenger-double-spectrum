@@ -58,7 +58,7 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
                                                 // (written directly by app/foxhunt.c; concatenated
                                                 // here so aircopy clones them with the VFOs)
 
-    _MK_MAPPING(0x00A000, 0x00A000, 0x00A178),  // Settings * 16 Bytes (ex 0x004000)        0x00A000 -> 0x00A010
+    _MK_MAPPING(0x00A000, 0x00A000, 0x00A180),  // Settings * 16 Bytes (ex 0x004000)        0x00A000 -> 0x00A010
                                                 // Settings * 16 Bytes (ex 0x005000)        0x00A010 -> 0x00A020
                                                 // Settings FM * 8 Bytes (0x006000)         0x00A020 -> 0x00A028
                                                 // MR FM * 128 Bytes (0x003000)             0x00A028 -> 0x00A0A8
@@ -71,6 +71,19 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
                                                 // Settings F4HWN * 8 Bytes (0x00C000)      0x00A158 -> 0x00A160
                                                 // Settings Version * 16 Bytes              0x00A160 -> 0x00A170
                                                 // Settings Mixed Scan Lists * 8 Bytes      0x00A170 -> 0x00A178
+                                                // IU2VTM messenger callsign * 8 Bytes      0x00A178 -> 0x00A180
+
+    _MK_MAPPING(0x00A18E, 0x00A18E, 0x00A19C),  // APRS options (AprsRx/Ak/Bn) + format marker
+                                                // (APRS_SETTING_ADDR, app/aprs.c), then
+                                                // MyCall (SETTINGS_MY_CALL_ADDR) 0xA190 ->
+                                                // 0xA19A and RfLog + format marker
+                                                // (SETTINGS_RF_LOG_ADDR) 0xA19A -> 0xA19C,
+                                                // so CHIRP and AirCopy (its settings
+                                                // block at 0xA180) carry them
+
+    // IU2VTM messenger: encryption key (16 bytes at 0xA1A0) + options byte (0xA1B0),
+    // seen by CHIRP. The callsign (0xA178..0xA180) is covered by the first mapping.
+    _MK_MAPPING(0x00A1A0, 0x00A1A0, 0x00A1B1),
 
     _MK_MAPPING(0x010000, 0x00B000, 0x00B200),  // Calibration 512 Bytes!!!
 
@@ -81,6 +94,10 @@ static const AddrMapping_t ADDR_MAPPINGS[] = {
 
     // Not mapped, for documentation only (the EEPROM API uses 16-bit
     // addresses and could not reach a 32 KB window anyway):
+    //
+    // 0x188000 -> 0x18A000: APRS RX log * 8 KB / 2 sectors
+    //                       (ENABLE_FEAT_F4HWN_APRS, accessed directly by
+    //                       app/aprs.c, not through this layer)
     //
     // 0x018000 -> 0x020000: RX/TX append-only log * 32 KB / 8 sectors
     //                       (ENABLE_FEAT_F4HWN_RXTX_LOG, accessed directly
@@ -140,8 +157,21 @@ static void AddrTranslate(uint16_t EEPROM_Addr, uint16_t Size, uint32_t *PY25Q16
         }
     }
 
+    // A hole ends where the next mapping starts: clip it there, so a read or
+    // write that crosses the hole still reaches that mapping (e.g. a CHIRP
+    // block at 0x00A180 must reach the APRS record at 0x00A18E).
+    uint32_t HoleEnd = (uint32_t)EEPROM_Addr + Size;
+    for (uint32_t i = 0, N = sizeof(ADDR_MAPPINGS) / sizeof(AddrMapping_t); i < N; i++)
+    {
+        const uint32_t From = ADDR_MAPPINGS[i].EEPROM_Addr;
+        if (From > EEPROM_Addr && From < HoleEnd)
+        {
+            HoleEnd = From;
+        }
+    }
+
     *PY25Q16_Addr_out = HOLE_ADDR;
-    *Size_out = Size;
+    *Size_out = (uint16_t)(HoleEnd - EEPROM_Addr);
     return;
 
 HIT:
@@ -157,6 +187,11 @@ HIT:
 
     if (End_out && HOLE_ADDR != p->PY25Q16_Addr)
     {
-        *End_out = (Size == Rem);
+        // A write that ends a mapping may erase the rest of its sector only
+        // when the mapping ends with that sector. The settings mapping ends
+        // at 0x00A178, and the APRS option and MyCall follow it in the same
+        // sector: a CHIRP block ending there must keep them.
+        *End_out = (Size == Rem) &&
+                   ((p->PY25Q16_Addr + p->Size) & 0xFFFu) == 0u;
     }
 }

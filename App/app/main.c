@@ -28,11 +28,8 @@
 #include "app/menu.h"
 #include "app/scanner.h"
 
-#ifdef ENABLE_SPECTRUM
-#include "app/spectrum.h"
 #ifdef ENABLE_SPECTRUM_K5
 #include "app/spectrum_k5.h"
-#endif
 #endif
 
 #if defined(ENABLE_FEAT_F4HWN_GAME) && !defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
@@ -260,9 +257,8 @@ static void processFKeyFunction(const KEY_Code_t Key, const bool beep)
                 }
                 gRequestSaveVFO   = true;
                 gVfoConfigureMode = VFO_CONFIGURE_RELOAD;
-#elif defined(ENABLE_SPECTRUM)
-                APP_RunSpectrum();
-                gRequestDisplayScreen = DISPLAY_MAIN;
+#elif defined(ENABLE_SPECTRUM) || defined(ENABLE_FEAT_F4HWN_OVERLAY_APPS)
+                ACTION_Spectrum();
 #endif
             }
             else {

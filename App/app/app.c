@@ -27,6 +27,7 @@
     #include "app/beam.h"
 #endif
 #include "app/app.h"
+#include "app/aprs.h"
 #ifdef ENABLE_MESSENGER
     #include "app/messenger.h"
 #endif
@@ -135,9 +136,6 @@ void (*const ProcessKeysFunctions[])(KEY_Code_t Key, bool bKeyPressed, bool bKey
     [DISPLAY_AIRCOPY] = &AIRCOPY_ProcessKeys,
 #endif
 
-#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
-    [DISPLAY_RXTX_LOG] = &RXTX_LOG_ProcessKeys,
-#endif
 #ifdef ENABLE_MESSENGER
     [DISPLAY_MSG] = &MSG_ProcessKeys,
 #endif
@@ -1314,6 +1312,11 @@ static void CheckRadioInterrupts(void)
             }
         }
 #endif
+
+#ifdef ENABLE_MESSENGER
+        // messenger: FSK/AFSK packet reception (sync / FIFO / finished)
+        MSG_StorePacket(interrupts.__raw);
+#endif
     }
 }
 
@@ -1609,6 +1612,9 @@ void APP_Update(void)
             || gScanStateDir != SCAN_OFF
             || gCssBackgroundScan
             || gScreenToDisplay != DISPLAY_MAIN
+#ifdef ENABLE_FEAT_F4HWN_APRS
+            || gAprsRxActive      // power save calls BK4819_Sleep() which kills APRS RX
+#endif
 #ifdef ENABLE_FMRADIO_EMBEDDED
             || gFmRadioMode
 #endif
@@ -1880,9 +1886,6 @@ void APP_TimeSlice10ms(void)
 
     SETTINGS_SaveVfoIndicesFlush();
 
-#ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
-    RXTX_LOG_Task10ms();
-#endif
 
     BACKLIGHT_Update();
 
@@ -1903,6 +1906,9 @@ void APP_TimeSlice10ms(void)
 
     if (gCurrentFunction != FUNCTION_POWER_SAVE || !gRxIdleMode)
         CheckRadioInterrupts();
+#ifdef ENABLE_MESSENGER
+    MSG_CheckRxTimeout();
+#endif
 #ifdef ENABLE_FEAT_F4HWN_ACTION_PICKER
     if (gActionPickerKey != 0 && FUNCTION_IsRx()) {
         gActionPickerKey = 0;
@@ -2057,6 +2063,18 @@ void cancelUserInputModes(void)
 void APP_TimeSlice500ms(void)
 {
     gNextTimeslice_500ms = false;
+#ifdef ENABLE_MESSENGER_NOTIFICATION
+    if (gPlayMSGRing) {
+        gPlayMSGRingCount = 3;
+        gPlayMSGRing = false;
+    }
+    // not while talking (the beep stops the transmission) or receiving (it is lost): later
+    if (gPlayMSGRingCount > 0 && msgStatus == READY && !g_SquelchLost &&
+        (gCurrentFunction == FUNCTION_FOREGROUND || gCurrentFunction == FUNCTION_POWER_SAVE)) {
+        AUDIO_PlayBeep(BEEP_880HZ_60MS_TRIPLE_BEEP);
+        gPlayMSGRingCount--;
+    }
+#endif
 #ifdef ENABLE_FEAT_F4HWN_ACTION_PICKER
     if (gActionPickerKey != 0 && gActionPickerTimeout_500ms > 0 &&
         --gActionPickerTimeout_500ms == 0)
@@ -2381,7 +2399,7 @@ void APP_TimeSlice500ms(void)
         if (gDTMF_DecodeRingCountdown_500ms > 0) {
             // make "ring-ring" sound
             gDTMF_DecodeRingCountdown_500ms--;
-            AUDIO_PlayBeep(BEEP_880HZ_200MS);
+            AUDIO_PlayBeep(BEEP_880HZ_60MS_TRIPLE_BEEP);
         }
     } else {
         gDTMF_DecodeRingCountdown_500ms = 0;

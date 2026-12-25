@@ -20,9 +20,17 @@
 #ifndef SPECTRUM_K5_H
 #define SPECTRUM_K5_H
 
+#include <stdint.h>
+
 // kamilsss655 spectrum analyzer ported from the UV-K5 firmware; coexists
 // with the F4HWN bandscope (app/spectrum.c), so everything except the
 // entry point is kept private to spectrum_k5.c
 void APP_RunSpectrumK5(void);
+
+// also used by the scan progress bar, see spectrum_k5.c
+extern union SpectrumShared_t {
+    uint16_t rssiHistory[128];
+    uint8_t  scanMap[2][128];
+} gSpectrumShared;
 
 #endif

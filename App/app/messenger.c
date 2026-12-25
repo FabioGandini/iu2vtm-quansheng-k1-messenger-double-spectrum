@@ -91,6 +91,9 @@ uint16_t gMsgPongCountdown10ms;
 static int16_t gMsgLastRxRssiDbm;
 static void MSG_SendPong(void);
 
+// frequency of the packet we have to answer: no reply if the radio has moved meanwhile
+static uint32_t gMsgReplyFrequency;
+
 // small xorshift PRNG for the ACK/PONG reply jitter. An AFSK1200 packet
 // occupies the air for ~0.5s (15B preamble + sync + payload at 1200 bit/s),
 // so anti-collision windows must be several times that: with the old 0.5s
@@ -131,6 +134,11 @@ static uint16_t sPongDedupAge10ms[PONG_DEDUP_SLOTS] = {
 	PONG_DEDUP_TICKS, PONG_DEDUP_TICKS, PONG_DEDUP_TICKS, PONG_DEDUP_TICKS };
 
 uint8_t hasNewMessage = 0;
+
+// a second PING arriving within 3 s of the previous one is ignored: it is a
+// duplicate (repeated key event on the sender or a double decode) and would
+// otherwise make every radio answer twice
+static uint16_t sPingDedup10ms;
 
 uint8_t keyTickCounter = 0;
 
@@ -215,7 +223,7 @@ static void MSG_SaveCallsignEdit(void) {
 #define MSG_DIST_REF_M      (1000)
 #define MSG_DIST_DB_PER_2X  (9)
 
-static uint16_t MSG_EstimateDistanceM(int16_t rssi_dbm) {
+static uint32_t MSG_EstimateDistanceM(int16_t rssi_dbm) {
 	// distance = REF_M * 2^((REF_RSSI - rssi) / DB_PER_2X)
 	int32_t excess = (int32_t)MSG_DIST_REF_RSSI - rssi_dbm;  // dB beyond reference
 	int32_t whole  = excess / MSG_DIST_DB_PER_2X;            // integer doublings
@@ -230,15 +238,15 @@ static uint16_t MSG_EstimateDistanceM(int16_t rssi_dbm) {
 		m >>= (-whole);
 	}
 	// fractional doubling, linearly interpolated 1.0..2.0 over the remainder
-	m += (int32_t)((int64_t)m * frac / MSG_DIST_DB_PER_2X);
+	m += m * frac / MSG_DIST_DB_PER_2X;  // m < 2^18, frac < 9: fits 32 bit (no libgcc 64-bit divide)
 	if (m < 0) m = 0;
 	if (m > 99000) m = 99000;         // clamp ~99 km
-	return (uint16_t)m;
+	return m;                         // up to 99000: more than 16 bit
 }
 
 // Format the estimate as "320m" or "1.5km" into dst (>=8 bytes)
 static void MSG_FormatDistance(char *dst, uint8_t dstSize, int16_t rssi_dbm) {
-	uint16_t m = MSG_EstimateDistanceM(rssi_dbm);
+	const unsigned int m = MSG_EstimateDistanceM(rssi_dbm);
 	if (m < 1000)
 		snprintf(dst, dstSize, "%um", m);
 	else
@@ -292,7 +300,11 @@ void MSG_FSKSendData() {
 
 
 
-	SYSTEM_DelayMs(100);
+	// carrier before the data. A radio in battery save listens 100 ms and sleeps
+	// up to 500: messages and pings keep the carrier on longer than the sleep, or
+	// they are lost half of the times. The sender of the message waits for the
+	// ACK/PONG awake, so those stay short.
+	SYSTEM_DelayMs((dataPacket.data.header == ACK_PACKET || dataPacket.data.header == PONG_PACKET) ? 100 : 500);
 
 	{	// load the entire packet data into the TX FIFO buffer
 		for (size_t i = 0, j = 0; i < sizeof(dataPacket.serializedArray); i += 2, j++) {
@@ -459,8 +471,7 @@ void MSG_SendPacket() {
 		if (dataPacket.data.header == MESSAGE_PACKET || dataPacket.data.header == ENCRYPTED_MESSAGE_PACKET) {
 			moveUP(rxMessage);
 			sprintf(rxMessage[MSG_LINES - 1], "> %s", dataPacket.data.payload);
-			memset(lastcMessage, 0, sizeof(lastcMessage));
-			memcpy(lastcMessage, dataPacket.data.payload, PAYLOAD_LENGTH);
+			memcpy(lastcMessage, cMessage, PAYLOAD_LENGTH);     // without the callsign
 			cIndex = 0;
 			prevKey = 0;
 			prevLetter = 0;
@@ -509,8 +520,9 @@ void MSG_SendPacket() {
 
 		RADIO_SetVfoState(VFO_STATE_NORMAL);
 
-		// disable mic mute after TX
-		BK4819_WriteRegister(BK4819_REG_30, 0xC1FE);
+		// the mic mute ends with the TX: the return to RX above has already rewritten
+		// REG_30. (Writing here the TX value 0xC1FE left the receiver off when the
+		// messenger RX is off or the channel is busy.)
 
 		BK4819_ToggleGpioOut(BK4819_GPIO5_PIN1_RED, false);
 
@@ -541,9 +553,6 @@ void MSG_StorePacket(const uint16_t interrupt_bits) {
 	const bool rx_fifo_almost_full = (interrupt_bits & BK4819_REG_02_FSK_FIFO_ALMOST_FULL) ? true : false;
 	const bool rx_finished         = (interrupt_bits & BK4819_REG_02_FSK_RX_FINISHED) ? true : false;
 
-#ifdef ENABLE_UART
-	printf("\nMSG : S%d, F%d, E%d | %d", rx_sync, rx_fifo_almost_full, rx_finished, gFSKWriteIndex);
-#endif
 
 	if (rx_sync) {
 		#ifdef ENABLE_MESSENGER_FSK_MUTE
@@ -613,10 +622,29 @@ void MSG_StorePacket(const uint16_t interrupt_bits) {
 	}
 }
 
+// a reply (ACK or PONG) is due when its countdown ends. Listen before talk: if
+// the channel is busy (another reply, a packet coming in) or the user is talking,
+// wait a new random time
+static bool MSG_ReplyDue(uint16_t *countdown) {
+	if (*countdown == 0 || --*countdown > 0)
+		return false;
+	if (gRxVfo == NULL || gRxVfo->pRX->Frequency != gMsgReplyFrequency)
+		return false;       // no longer on the channel of the message
+	if (msgStatus != READY || g_SquelchLost || gCurrentFunction == FUNCTION_RECEIVE ||
+	    gCurrentFunction == FUNCTION_INCOMING || gCurrentFunction == FUNCTION_TRANSMIT) {
+		*countdown = 30 + MSG_Rand() % 120;  // 0.3..1.5s
+		return false;
+	}
+	return true;
+}
+
 // called every 10ms from CheckRadioInterrupts(); recovers from a stuck
 // FSK reception (sync detected but FSK_RX_FINISHED never arrives), which
 // otherwise leaves msgStatus == RECEIVING and the squelch open forever
 void MSG_CheckRxTimeout(void) {
+	if (keyTickCounter < 255)   // time since the last letter key (T9 input)
+		keyTickCounter++;
+
 #ifdef ENABLE_FMRADIO_EMBEDDED
 	// while the broadcast FM radio is playing, the speaker is fed by the
 	// BK1080 and the audio amp GPIO is ON: forcing the BK4819 AF path open
@@ -639,27 +667,19 @@ void MSG_CheckRxTimeout(void) {
 		return;
 	}
 #endif
-	// deferred ACK / PONG transmission (see MSG_HandleReceive). Listen-
-	// before-talk: if the channel is busy when the countdown expires
-	// (typically another radio's reply already in the air), re-draw a fresh
-	// back-off instead of transmitting on top of it.
-	if (gMsgAckCountdown10ms && --gMsgAckCountdown10ms == 0) {
-		if (g_SquelchLost)
-			gMsgAckCountdown10ms = 30 + MSG_Rand() % 120;  // busy: retry in 0.3..1.5s
-		else
-			MSG_SendAck();
-	}
+	if (sPingDedup10ms)
+		sPingDedup10ms--;
 
-	if (gMsgPongCountdown10ms && --gMsgPongCountdown10ms == 0) {
-		if (g_SquelchLost) {
-			gMsgPongCountdown10ms = 30 + MSG_Rand() % 120;  // busy: retry in 0.3..1.5s
-		} else {
-			MSG_SendPong();
-			if (!gMsgPongRepeatDone) {
-				// schedule the second copy (see sPongDedupCall note above)
-				gMsgPongRepeatDone = true;
-				gMsgPongCountdown10ms = 50 + MSG_Rand() % 150;  // 0.5..2.0s
-			}
+	// deferred ACK / PONG transmission (see MSG_HandleReceive)
+	if (MSG_ReplyDue(&gMsgAckCountdown10ms))
+		MSG_SendAck();
+
+	if (MSG_ReplyDue(&gMsgPongCountdown10ms)) {
+		MSG_SendPong();
+		if (!gMsgPongRepeatDone) {
+			// schedule the second copy (see sPongDedupCall note above)
+			gMsgPongRepeatDone = true;
+			gMsgPongCountdown10ms = 50 + MSG_Rand() % 150;  // 0.5..2.0s
 		}
 	}
 
@@ -767,27 +787,6 @@ void MSG_CheckRxTimeout(void) {
 				if ((squelchStuck10ms >= 500 && msgStatus == READY) ||
 				    squelchStuck10ms >= 800) {
 					squelchStuck10ms = 0;
-#ifdef ENABLE_UART
-					// diagnostic snapshot of the latched state, taken right before
-					// the re-init wipes it: log with a serial terminal (38400 8N1,
-					// Kenwood cable) to identify WHICH register actually latches
-					// hex 04X not supported by the minimal printf (only
-					// %d/%u/%o/%s/%c/%%); decimal is less readable for
-					// register bitfields but this is a serial-only
-					// diagnostic, not user-facing.
-					printf("\nSQLSTUCK 02=%u 0C=%u 67=%u 7E=%u 58=%u 59=%u 70=%u 72=%u 30=%u 47=%u 3F=%u",
-					       BK4819_ReadRegister(BK4819_REG_02),
-					       BK4819_ReadRegister(BK4819_REG_0C),
-					       BK4819_ReadRegister(BK4819_REG_67),
-					       BK4819_ReadRegister(BK4819_REG_7E),
-					       BK4819_ReadRegister(BK4819_REG_58),
-					       BK4819_ReadRegister(BK4819_REG_59),
-					       BK4819_ReadRegister(BK4819_REG_70),
-					       BK4819_ReadRegister(BK4819_REG_72),
-					       BK4819_ReadRegister(BK4819_REG_30),
-					       BK4819_ReadRegister(BK4819_REG_47),
-					       BK4819_ReadRegister(BK4819_REG_3F));
-#endif
 					BK4819_Init();
 					RADIO_SetupRegisters(false);
 				}
@@ -875,6 +874,8 @@ static void MSG_FillCallsignPayload(void) {
 
 void MSG_SendPing(void) {
 	// broadcast a range-check probe; nearby iu2vtm radios reply with a PONG
+	if (msgStatus != READY)
+		return;     // packet coming in: don't touch the buffer
 	MSG_ClearPacketBuffer();
 	dataPacket.data.header = PING_PACKET;
 	MSG_FillCallsignPayload();
@@ -890,6 +891,10 @@ static void MSG_SendPong(void) {
 	dataPacket.data.header = PONG_PACKET;
 	MSG_FillCallsignPayload();
 	MSG_SendPacket();
+	moveUP(rxMessage);
+	snprintf(rxMessage[MSG_LINES - 1], PAYLOAD_LENGTH + 2,
+	         VfoState[gEeprom.TX_VFO] == VFO_STATE_NORMAL ? "PONG >" : "PONG X");
+	gUpdateDisplay = true;
 }
 
 void MSG_HandleReceive(){
@@ -898,7 +903,12 @@ void MSG_HandleReceive(){
 		#ifdef ENABLE_MESSENGER_UART
 			UART_printf("SVC<RCPT\r\n");
 		#endif
-		rxMessage[MSG_LINES - 1][0] = '+';
+		// the last message we sent: other lines may have arrived after it
+		for (uint8_t i = MSG_LINES; i-- > 0; )
+			if (rxMessage[i][0] == '>' || rxMessage[i][0] == '+') {
+				rxMessage[i][0] = '+';
+				break;
+			}
 		gUpdateStatus = true;
 		gUpdateDisplay = true;
 	#endif
@@ -906,6 +916,10 @@ void MSG_HandleReceive(){
 		// range check: someone is probing. Log who pinged, then schedule a
 		// PONG reply with random jitter so multiple radios don't all answer
 		// at the same instant.
+		if (sPingDedup10ms)
+			return;
+		sPingDedup10ms = 300;
+		gMsgReplyFrequency = gRxVfo->pRX->Frequency;
 		moveUP(rxMessage);
 		snprintf(rxMessage[MSG_LINES - 1], PAYLOAD_LENGTH + 2, "PING< %s", dataPacket.data.payload);
 		if (gScreenToDisplay != DISPLAY_MSG) hasNewMessage = 1;
@@ -993,6 +1007,7 @@ void MSG_HandleReceive(){
 						gEncryptionKey,
 						256);
 				}
+				dataPacket.data.payload[PAYLOAD_LENGTH - 1] = 0;
 				snprintf(rxMessage[MSG_LINES - 1], PAYLOAD_LENGTH + 2, "< %s", dataPacket.data.payload);
 			#else
 				snprintf(rxMessage[MSG_LINES - 1], PAYLOAD_LENGTH + 2, "< %s", dataPacket.data.payload);
@@ -1022,6 +1037,7 @@ void MSG_HandleReceive(){
 	if (dataPacket.data.header == MESSAGE_PACKET ||
 		dataPacket.data.header == ENCRYPTED_MESSAGE_PACKET)
 	{
+		gMsgReplyFrequency = gRxVfo->pRX->Frequency;
 		if(gEeprom.MESSENGER_CONFIG.data.ack)
 			// jittered: two radios acknowledging the same broadcast must not
 			// key up together (the old fixed 700ms collided deterministically).
@@ -1123,15 +1139,22 @@ void  MSG_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld) {
 				processBackspace();
 				break;
 			case KEY_UP:
-				// scroll back into older history (disabled while editing callsign)
-				if (!gMsgEditCallsign && gMsgScroll < MSG_LINES - MSG_VISIBLE_LINES)
-					gMsgScroll++;
+				// back toward the newest messages; there, with nothing written, the
+				// last message sent comes back to be sent again or corrected
+				if (gMsgEditCallsign)
+					break;
+				if (gMsgScroll > 0)
+					gMsgScroll--;
+				else if (cIndex == 0) {
+					memcpy(cMessage, lastcMessage, PAYLOAD_LENGTH);
+					cIndex = strlen(cMessage);
+				}
 				gUpdateDisplay = true;
 				break;
 			case KEY_DOWN:
-				// scroll toward the newest
-				if (!gMsgEditCallsign && gMsgScroll > 0)
-					gMsgScroll--;
+				// older messages, same as the K5
+				if (!gMsgEditCallsign)
+					gMsgScroll++;       // UI_DisplayMSG goes back to 0 after the oldest
 				gUpdateDisplay = true;
 				break;
 			case KEY_MENU:
@@ -1183,6 +1206,12 @@ void MSG_ClearPacketBuffer()
 }
 
 void MSG_Send(const char *cMessage){
+	if (msgStatus != READY)
+		return;     // packet coming in: don't touch the buffer
+	if (cMessage[0] == 0) {   // nothing written: don't send the callsign alone
+		AUDIO_PlayBeep(BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL);
+		return;
+	}
 	MSG_ClearPacketBuffer();
 	#ifdef ENABLE_ENCRYPTION
 		if(gEeprom.MESSENGER_CONFIG.data.encrypt)
@@ -1207,7 +1236,7 @@ void MSG_Send(const char *cMessage){
 		if (plen > 0)
 			snprintf((char *)dataPacket.data.payload, sizeof(dataPacket.data.payload), "%s%s", prefix, cMessage);
 		else
-			memcpy(dataPacket.data.payload, cMessage, sizeof(dataPacket.data.payload));
+			memcpy(dataPacket.data.payload, cMessage, MAX_MSG_LENGTH);    // the last byte stays 0
 	}
 	MSG_SendPacket();
 }

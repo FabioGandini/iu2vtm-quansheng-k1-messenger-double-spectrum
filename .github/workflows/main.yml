@@ -2,7 +2,7 @@ name: Build Firmware
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, k1-slim ]
 
 jobs:
   build:
@@ -10,12 +10,17 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v3
+      uses: actions/checkout@v4
 
     - name: Compile firmware
       run: |
-        chmod +x compile-firmware.sh compile-app.sh
-        ./compile-firmware.sh All
+        docker build -q -t uvk1-uvk5v3 .
+        docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/src -w /src uvk1-uvk5v3 \
+          bash -c 'cmake --preset K1Custom && cmake --build --preset K1Custom'
+
+    - name: Compile apps
+      run: |
+        chmod +x compile-app.sh
         ./compile-app.sh All
 
     - name: Upload artifacts
@@ -23,5 +28,5 @@ jobs:
       with:
         name: firmware-artifact
         path: |
-          build/*/*.bin
+          build/K1Custom/*.bin
           build/Apps/*.app

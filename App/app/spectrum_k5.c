@@ -45,6 +45,7 @@
 #include "driver/bk4819.h"
 #include "driver/gpio.h"
 #include "driver/keyboard.h"
+#include "driver/py25q16.h"
 #include "driver/st7565.h"
 #include "driver/system.h"
 #include "driver/systick.h"
@@ -56,6 +57,7 @@
 #include "radio.h"
 #include "settings.h"
 #include "ui/helper.h"
+#include "ui/main.h"
 
 #ifdef ENABLE_SCAN_RANGES
 #include "app/chFrScanner.h"
@@ -94,7 +96,10 @@ typedef enum ScanStep {
   S_STEP_8_33kHz,
   S_STEP_10_0kHz,
   S_STEP_12_5kHz,
+  S_STEP_15_0kHz,
+  S_STEP_20_0kHz,
   S_STEP_25_0kHz,
+  S_STEP_50_0kHz,
   S_STEP_100_0kHz,
 } ScanStep;
 
@@ -148,7 +153,7 @@ static const uint8_t DrawingEndY = 40;
 static const uint16_t scanStepValues[] = {
     1,   10,  50,  100,
 
-    250, 500, 625, 833, 1000, 1250, 2500, 10000,
+    250, 500, 625, 833, 1000, 1250, 1500, 2000, 2500, 5000, 10000,
 };
 
 static const uint16_t scanStepBWRegValues[] = {
@@ -174,7 +179,13 @@ static const uint16_t scanStepBWRegValues[] = {
     0b0110110001001000, // 6.25
     // 1250
     0b0111111100001000, // 6.25
+    // 1500
+    0b0111111100001000, // 12.5
+    // 2000
+    0b0111111100001000, // 12.5
     // 2500
+    0b0011011000101000, // 25
+    // 5000
     0b0011011000101000, // 25
     // 10000
     0b0011011000101000, // 25
@@ -187,7 +198,7 @@ static const uint16_t scanStepBWRegValues[] = {
 // 30 MHz, in 10Hz units
 #define HF_FREQUENCY 3000000
 // same cap as the K5 RAM cache; rssiHistory compresses >128 anyway
-#define MAX_SCAN_CHANNELS 200
+#define MAX_SCAN_CHANNELS 128
 #define UHF_NOISE_FLOOR 40
 
 static const uint16_t RSSI_MAX_VALUE = 65535;
@@ -203,7 +214,14 @@ static uint8_t gainOffset[129];
 static uint8_t attenuationOffset[129];
 
 // channel scan mode
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+// In the sector cache of the flash driver, as the overlay apps: 256 bytes of
+// RAM more for the stack. The spectrum writes the flash only while it exits,
+// when the list isn't needed any more.
+#define scanChannel (*(uint16_t (*)[MAX_SCAN_CHANNELS])PY25Q16_OverlayBuffer())
+#else
 static uint16_t scanChannel[MAX_SCAN_CHANNELS];
+#endif
 static uint8_t scanChannelsCount;
 static bool scanListAll = true;
 static uint32_t lastPeakFrequency;
@@ -234,7 +252,7 @@ static ScanInfo scanInfo;
 static KeyboardState kbd = {KEY_INVALID, KEY_INVALID, 0};
 
 #ifdef ENABLE_SCAN_RANGES
-#define BLACKLIST_SIZE 200
+#define BLACKLIST_SIZE 16
 static uint16_t blacklistFreqs[BLACKLIST_SIZE];
 static uint8_t blacklistFreqsIdx;
 static bool IsBlacklisted(uint16_t idx);
@@ -262,7 +280,10 @@ static SpectrumSettings settings = {
 
 static uint32_t fMeasure = 0;
 static uint32_t currentFreq, tempFreq;
-static uint16_t rssiHistory[128];
+// The scan progress bar (ui/main.c) keeps its channel maps in this memory: the
+// two never work together, and the maps are rebuilt after the spectrum.
+union SpectrumShared_t gSpectrumShared;
+#define rssiHistory gSpectrumShared.rssiHistory
 
 static uint8_t freqInputIndex = 0;
 static uint8_t freqInputDotIndex = 0;
@@ -571,7 +592,39 @@ static void ExitAndCopyToVfo(void) {
   isInitialized = false;
 }
 
+// Persisted in the second half (bytes 4..7) of the 8-byte "spectrum" slot at
+// 0x00A148 that the resident F4HWN spectrum also uses (it only touches bytes
+// 0..3 and preserves 4..7), so the two spectrums never overwrite each other.
+// byte 7 = 0xA5 marks the layout as valid.
+static bool LoadSettings(void) {
+  uint8_t d[8];
+  PY25Q16_ReadBuffer(0x00A148, d, 8);
+  if (d[7] != 0xA5)
+    return false;
+  uint8_t st = d[4] >> 4;
+  if (st > S_STEP_100_0kHz)
+    return false;
+  settings.scanStepIndex = st;
+  settings.stepsCount = (d[4] >> 2) & 3;
+  settings.listenBw = d[4] & 3;
+  settings.dbMax = (int)d[5] * 5 - 130;
+  settings.rssiTriggerLevel = d[6] == 0xFF ? RSSI_MAX_VALUE : d[6];
+  return true;
+}
+
+static void SaveSettings(void) {
+  uint8_t d[8];
+  PY25Q16_ReadBuffer(0x00A148, d, 8); // keep bytes 0..3 (resident spectrum)
+  d[4] = (settings.scanStepIndex << 4) | (settings.stepsCount << 2) |
+         (settings.listenBw & 3);
+  d[5] = (settings.dbMax + 130) / 5;
+  d[6] = settings.rssiTriggerLevel > 254 ? 0xFF : settings.rssiTriggerLevel;
+  d[7] = 0xA5;
+  PY25Q16_WriteBuffer(0x00A148, d, 8, false);
+}
+
 static void DeInitSpectrum(void) {
+  SaveSettings();
   SetF(initialFreq);
   RestoreRegisters();
   gVfoConfigureMode = VFO_CONFIGURE;
@@ -1000,6 +1053,9 @@ static void ToggleNormalizeRssi(bool on) {
 // channel scan support: the valid-channel list holds channel indexes
 // only; frequencies are fetched from flash while scanning
 static void LoadValidMemoryChannels(void) {
+#ifdef ENABLE_FEAT_F4HWN_OVERLAY_APPS
+  PY25Q16_InvalidateCache();   // the list takes its place
+#endif
   memset(scanChannel, 0, sizeof(scanChannel));
   scanChannelsCount = 0;
   for (uint16_t ch = MR_CHANNEL_FIRST;
@@ -1693,6 +1749,8 @@ static void Tick(void) {
 
   if (!preventKeypress) {
     HandleUserInput();
+    if (!isInitialized)
+      return;   // leaving: the registers are restored and scanChannel is gone
   }
   if (newScanStart) {
     InitScan();
@@ -1776,9 +1834,11 @@ void APP_RunSpectrumK5(void) {
   ToggleRX(true), ToggleRX(false); // hack to prevent noise when squelch off
 
   RADIO_SetModulation(settings.modulationType = gTxVfo->Modulation);
-  BK4819_SetFilterBandwidth(settings.listenBw = gTxVfo->CHANNEL_BANDWIDTH,
-                            false);
-  settings.scanStepIndex = GetScanStepFromStepFrequency(gTxVfo->StepFrequency);
+  if (!LoadSettings()) {
+    settings.listenBw = gTxVfo->CHANNEL_BANDWIDTH;
+    settings.scanStepIndex = GetScanStepFromStepFrequency(gTxVfo->StepFrequency);
+  }
+  BK4819_SetFilterBandwidth(settings.listenBw, false);
 
   AutoAdjustFreqChangeStep();
 
@@ -1793,6 +1853,9 @@ void APP_RunSpectrumK5(void) {
   while (isInitialized) {
     Tick();
   }
+
+  // the spectrum used the memory of the scan progress bar
+  UI_MAIN_NotifyScanProgressDataChanged();
 }
 
 #endif // ENABLE_SPECTRUM_K5

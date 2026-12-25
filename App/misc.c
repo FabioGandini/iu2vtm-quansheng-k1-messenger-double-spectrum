@@ -404,7 +404,11 @@ unsigned long StrToUL(const char * str)
 // Find cache entry for given channel
 // Returns index if found, -1 if not found
 
-static int MR_FindInCache(uint16_t channel_id)
+// The channel scan reads the attributes of up to 1024 channels for each step:
+// these are the functions worth some bytes more (IU2VTM).
+#define HOT __attribute__((optimize("O2")))
+
+HOT static int MR_FindInCache(uint16_t channel_id)
 {
     for (int i = 0; i < MR_CHANNELS_CACHE_SIZE; i++) {
         if (gMR_ChannelAttributes_Cache[i].channel_id == channel_id) {
@@ -415,7 +419,7 @@ static int MR_FindInCache(uint16_t channel_id)
 }
 
 // Find oldest entry in cache (for eviction - LRU)
-static int MR_FindOldestCacheEntry(void)
+HOT static int MR_FindOldestCacheEntry(void)
 {
     int oldest_index = 0;
     uint32_t oldest_time = gMR_ChannelAttributes_Cache[0].access_time;
@@ -432,7 +436,7 @@ static int MR_FindOldestCacheEntry(void)
 
 // Find empty cache slot
 // Returns index if found, -1 if cache is full
-static int MR_FindEmptyCacheSlot(void)
+HOT static int MR_FindEmptyCacheSlot(void)
 {
     for (int i = 0; i < MR_CHANNELS_CACHE_SIZE; i++) {
         if (gMR_ChannelAttributes_Cache[i].channel_id == 0xFFFF) {
@@ -487,7 +491,7 @@ void MR_SaveChannelAttributesToFlash(uint16_t channel_id, const ChannelAttribute
 
 // Get channel attributes (from cache or Flash)
 // This is the main function used by the rest of the code
-ChannelAttributes_t* MR_GetChannelAttributes(uint16_t channel_id)
+HOT ChannelAttributes_t* MR_GetChannelAttributes(uint16_t channel_id)
 {
     // Input validation
     if (channel_id >= (MR_CHANNELS_MAX + 7)) {

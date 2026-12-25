@@ -109,4 +109,9 @@ void UI_StatusClear(void);
 void UI_DrawMenuKeyHints(const char *act_menu, const char *act_exit);
 #endif
 
+void UI_DrawColumn(unsigned int x, unsigned int y, uint32_t bits, bool invert);
+unsigned int UI_PrintName(const char *s, unsigned int x, unsigned int y, unsigned int gap, bool bold);
+unsigned int UI_PrintLabel(const char *s, unsigned int x, unsigned int y, bool bold);
+void UI_PrintLabelRight(const char *s, unsigned int right, unsigned int y);
+
 #endif
