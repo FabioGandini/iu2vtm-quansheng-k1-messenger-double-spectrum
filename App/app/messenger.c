@@ -471,8 +471,7 @@ void MSG_SendPacket() {
 		if (dataPacket.data.header == MESSAGE_PACKET || dataPacket.data.header == ENCRYPTED_MESSAGE_PACKET) {
 			moveUP(rxMessage);
 			sprintf(rxMessage[MSG_LINES - 1], "> %s", dataPacket.data.payload);
-			memset(lastcMessage, 0, sizeof(lastcMessage));
-			memcpy(lastcMessage, dataPacket.data.payload, PAYLOAD_LENGTH);
+			memcpy(lastcMessage, cMessage, PAYLOAD_LENGTH);     // without the callsign
 			cIndex = 0;
 			prevKey = 0;
 			prevLetter = 0;
@@ -1140,9 +1139,16 @@ void  MSG_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld) {
 				processBackspace();
 				break;
 			case KEY_UP:
-				// back toward the newest (disabled while editing callsign)
-				if (!gMsgEditCallsign && gMsgScroll > 0)
+				// back toward the newest messages; there, with nothing written, the
+				// last message sent comes back to be sent again or corrected
+				if (gMsgEditCallsign)
+					break;
+				if (gMsgScroll > 0)
 					gMsgScroll--;
+				else if (cIndex == 0) {
+					memcpy(cMessage, lastcMessage, PAYLOAD_LENGTH);
+					cIndex = strlen(cMessage);
+				}
 				gUpdateDisplay = true;
 				break;
 			case KEY_DOWN:

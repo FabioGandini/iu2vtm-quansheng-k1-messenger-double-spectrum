@@ -30,6 +30,9 @@
 #include "driver/mb_flash.h"
 #endif
 #include "driver/keyboard.h"
+#ifdef ENABLE_MESSENGER
+    #include "app/messenger.h"
+#endif
 #include "driver/st7565.h"
 #include "external/printf/printf.h"
 #include "functions.h"
@@ -275,6 +278,15 @@ void UI_DisplayStatus()
 #endif
 
 #ifdef ENABLE_VOX
+#ifdef ENABLE_MESSENGER
+    if (hasNewMessage) {
+        // envelope of the K5 in place of VOX: a message to read
+        static const uint8_t newMsg[7] = {0x7E, 0x46, 0x4A, 0x52, 0x4A, 0x46, 0x7E};
+        memcpy(line + x + 4, newMsg, sizeof(newMsg));
+        x1 = x + 12u;
+    }
+    else
+#endif
     // VOX indicator
     if (gEeprom.VOX_SWITCH) {
         FW_ASSETS_COPY(line + x, gFontVox);
