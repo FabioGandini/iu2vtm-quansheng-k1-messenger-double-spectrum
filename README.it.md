@@ -136,6 +136,8 @@ Fino a 128 canali per scansione. Il bandscope di F4HWN resta su `F`+`5`, il menu
 | [`iu2vtm-k1-display.bin`](download/iu2vtm-k1-display.bin) | **nuovo, caratteri grandi** |
 | [`iu2vtm-k1-classic-display.bin`](download/iu2vtm-k1-classic-display.bin) | quello precedente, con le stesse funzioni |
 
+Tutte le versioni sono nelle [Releases](https://github.com/FabioGandini/iu2vtm-quansheng-k1-messenger-double-spectrum/releases).
+
 1. Salva calibrazione e configurazione con [UV Studio](https://armel.github.io/uvstudio/).
 2. Spegni la radio, tieni premuto `PTT` e accendila: è in modalità aggiornamento.
 3. In UV Studio scegli *Flash Firmware*, carica il file `.bin` e avvia. Scrive il firmware e i suoi caratteri.

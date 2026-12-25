@@ -136,6 +136,8 @@ Up to 128 channels for each scan. The F4HWN bandscope is still on `F`+`5`, the a
 | [`iu2vtm-k1-display.bin`](download/iu2vtm-k1-display.bin) | **new, large characters** |
 | [`iu2vtm-k1-classic-display.bin`](download/iu2vtm-k1-classic-display.bin) | the previous one, with the same functions |
 
+All the versions are in the [Releases](https://github.com/FabioGandini/iu2vtm-quansheng-k1-messenger-double-spectrum/releases).
+
 1. Save calibration and configuration with [UV Studio](https://armel.github.io/uvstudio/).
 2. Switch the radio off, hold `PTT` and switch it on: it is in flash mode.
 3. In UV Studio choose *Flash Firmware*, load the `.bin` file and start. It writes the firmware and its fonts.
