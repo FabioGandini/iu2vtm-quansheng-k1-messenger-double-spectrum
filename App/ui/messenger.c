@@ -42,7 +42,12 @@ static uint8_t MSG_Rows(const char *msg) {
 }
 
 void UI_DisplayMSG(void) {
-	
+
+	if (hasNewMessage) {    // read: the icon goes away
+		hasNewMessage = 0;
+		gUpdateStatus = true;
+	}
+
 	memset(gFrameBuffer, 0, sizeof(gFrameBuffer));
 
 	// header (page 0)
