@@ -8,7 +8,7 @@
 
 Dialoga con il firmware gemello per la [UV-K5 V1](https://github.com/FabioGandini/uv-k5-iu2vtm): stesse schermate, stessi tasti, stessi messaggi.
 
-**[⬇ Scarica](https://github.com/FabioGandini/iu2vtm-quansheng-k1-messenger-double-spectrum/releases/latest/download/iu2vtm-k1-display.bin)** · [Cosa c'è in più](#cosa-aggiunge-a-f4hwn) · [Schermate](#schermate) · [Messenger](#messenger) · [Spettro](#spettro) · [Installazione](#installazione)
+**[⬇ Scarica](download/iu2vtm-k1-display.bin)** · [Cosa c'è in più](#cosa-aggiunge-a-f4hwn) · [Schermate](#schermate) · [Messenger](#messenger) · [Spettro](#spettro) · [Installazione](#installazione)
 
 > [!WARNING]
 > Firmware sperimentale: lo usi a tuo rischio. Prima di cominciare salva calibrazione e configurazione della radio. Gran parte delle verifiche è fatta in un simulatore, non su molte radio diverse.
@@ -133,10 +133,8 @@ Fino a 128 canali per scansione. Il bandscope di F4HWN resta su `F`+`5`, il menu
 
 | File | Schermo |
 |:--|:--|
-| [`iu2vtm-k1-display.bin`](https://github.com/FabioGandini/iu2vtm-quansheng-k1-messenger-double-spectrum/releases/latest/download/iu2vtm-k1-display.bin) | **nuovo, caratteri grandi** |
-| [`iu2vtm-k1-classic-display.bin`](https://github.com/FabioGandini/iu2vtm-quansheng-k1-messenger-double-spectrum/releases/latest/download/iu2vtm-k1-classic-display.bin) | quello precedente, con le stesse funzioni |
-
-Tutte le versioni sono nelle [Releases](https://github.com/FabioGandini/iu2vtm-quansheng-k1-messenger-double-spectrum/releases).
+| [`iu2vtm-k1-display.bin`](download/iu2vtm-k1-display.bin) | **nuovo, caratteri grandi** |
+| [`iu2vtm-k1-classic-display.bin`](download/iu2vtm-k1-classic-display.bin) | quello precedente, con le stesse funzioni |
 
 1. Salva calibrazione e configurazione con [UV Studio](https://armel.github.io/uvstudio/).
 2. Spegni la radio, tieni premuto `PTT` e accendila: è in modalità aggiornamento.
