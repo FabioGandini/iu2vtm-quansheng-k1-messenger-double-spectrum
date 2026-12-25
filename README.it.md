@@ -141,6 +141,8 @@ Fino a 128 canali per scansione. Il bandscope di F4HWN resta su `F`+`5`, il menu
 3. In UV Studio scegli *Flash Firmware*, carica il file `.bin` e avvia. Scrive il firmware e i suoi caratteri.
 4. Per il nuovo schermo metti `SetGUI` su `LARGE`; per aprire il messenger metti `M Long` su `MESSENGER`.
 
+**CHIRP:** usa [il driver di questo firmware](https://github.com/FabioGandini/iu2vtm-quansheng-k1-messenger-double-spectrum/tree/main/chirp) (*File → Load Module*): ha anche le impostazioni del messenger.
+
 > [!NOTE]
 > Solo per **UV-K1** e **UV-K5 V3**. Per la prima UV-K5 c'è [l'altro firmware](https://github.com/FabioGandini/uv-k5-iu2vtm).
 
